@@ -309,7 +309,7 @@ def resolve_character_selection(
     )
     game_sprite_requested = (
         str(request.generation.preferred_generation_type or "").strip().lower()
-        == "game_sprite"
+        in {"game_sprite", "real_world_intruder"}
     )
     if configured_role_requested:
         # Story cards are writing-first decorative Kirby cards, and a series
@@ -351,8 +351,8 @@ def resolve_character_selection(
             subject_mode_weights=None,
         )
     if reference_video_requested or game_sprite_requested:
-        # Reference-driven I2V and game sprites use one readable protagonist.
-        # Do not let the general Kirby config's interaction weighting add an
+        # Reference-driven I2V, game sprites and the real-world intruder use one
+        # readable protagonist. Do not let the general Kirby config's interaction weighting add an
         # unrelated second subject to these technical routes.
         configured_subject_mode = SUBJECT_MODE_SINGLE
     if reference_video_requested or game_sprite_requested:

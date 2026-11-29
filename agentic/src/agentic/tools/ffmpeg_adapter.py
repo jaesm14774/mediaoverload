@@ -14,7 +14,7 @@ from typing import IO, Iterable, Literal
 
 from PIL import Image, ImageChops, ImageStat
 
-from agentic.editorial_pacing import EDITORIAL_PACING_SPEEDS, motion_pacing_labels
+from agentic.editorial_pacing import MAX_SPEED, MIN_SPEED, motion_pacing_speeds
 
 
 FFMPEG_COMMAND_TIMEOUT_SECONDS = 600
@@ -351,7 +351,7 @@ class FFmpegAdapter:
         # Share FFmpeg's buffer and calculate each pixel difference in Pillow's C code.
         sampled_frames = memoryview(sampled.stdout)
         frame_count = len(sampled_frames) // frame_size
-        window_count = min(8, max(2, math.ceil(duration / 1.5)))
+        window_count = min(15, max(2, math.ceil(duration)))
         window_count = min(window_count, max(1, frame_count - 1))
         if window_count == 0:
             window_count = 1
@@ -387,27 +387,30 @@ class FFmpegAdapter:
             total / count if count else 0.0
             for total, count in zip(motion_totals, motion_counts)
         ]
-        labels = motion_pacing_labels(motion_scores)
-        raw_segments = []
-        for index, label in enumerate(labels):
+        speeds = motion_pacing_speeds(motion_scores)
+        raw_segments: list[dict[str, float]] = []
+        for index, speed in enumerate(speeds):
             start = duration * index / window_count
             end = duration if index == window_count - 1 else duration * (index + 1) / window_count
-            segment = {
-                "start_seconds": start,
-                "end_seconds": end,
-                "pacing": label,
-                "speed_factor": EDITORIAL_PACING_SPEEDS[label],
-                "motion_score": motion_scores[index],
-            }
-            if raw_segments and raw_segments[-1]["pacing"] == label:
-                raw_segments[-1]["end_seconds"] = end
-                raw_segments[-1]["motion_score"] = (
-                    float(raw_segments[-1]["motion_score"]) + motion_scores[index]
-                ) / 2
+            last = raw_segments[-1] if raw_segments else None
+            if last is not None and abs(last["speed_factor"] - speed) < 0.1:
+                span = last["end_seconds"] - last["start_seconds"]
+                last["speed_factor"] = (last["speed_factor"] * span + speed * (end - start)) / (
+                    span + end - start
+                )
+                last["end_seconds"] = end
+                last["motion_score"] = max(last["motion_score"], motion_scores[index])
             else:
-                raw_segments.append(segment)
+                raw_segments.append(
+                    {
+                        "start_seconds": start,
+                        "end_seconds": end,
+                        "speed_factor": speed,
+                        "motion_score": motion_scores[index],
+                    }
+                )
         return {
-            "method": "relative_motion",
+            "method": "motion_energy",
             "source_duration": duration,
             "segments": raw_segments,
         }
@@ -434,9 +437,9 @@ class FFmpegAdapter:
                 or not math.isfinite(speed)
                 or start < 0
                 or end <= start
-                or not 0.5 <= speed <= 1.5
+                or not MIN_SPEED <= speed <= MAX_SPEED
             ):
-                raise ValueError("segments must define finite, ordered times and a 0.5-1.5 speed_factor")
+                raise ValueError("segments must define finite, ordered times and a 0.5-2.0 speed_factor")
             parsed.append({"start_seconds": start, "end_seconds": end, "speed_factor": speed})
         if abs(parsed[0]["start_seconds"]) > 1e-6 or any(
             abs(left["end_seconds"] - right["start_seconds"]) > 1e-6

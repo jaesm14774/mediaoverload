@@ -21,7 +21,9 @@ from agentic.app.generation_routing import news_selection_options
 from agentic.app.main import build_runtime
 from agentic.runtime.contracts import MIN_VIDEO_DURATION_SECONDS, RunState
 from agentic.runtime.llm_client import PromptClient
+from agentic.minimax_prompting import format_h3_cut_time
 from agentic.runtime.prompt_tasks.real_world_intruder import (
+    BEAT_STARTS,
     CLIP_SECONDS,
     generate_real_world_intruder_story,
     keyframe_prompt,
@@ -48,6 +50,8 @@ def story_payload() -> dict:
     return {
         "premise": "A pink puffball wanders onto a night-market counter and tries to move a real strawberry.",
         "source_anchors": [{"source_excerpt": "新鮮草莓", "visual_mapping": "a glossy heap of fresh strawberries"}],
+        "news_mood": "busy, sweet, crowded street-food excitement",
+        "intent": "The character wants to claim the biggest strawberry for itself because the whole street is queuing for them.",
         "real_scene": "a night-market stall counter lit by warm bulbs, a glossy heap of fresh strawberries on a steel tray",
         "setup_beat": "The character shoves one strawberry across the steel tray with both stubby arms, straining.",
         "escalation_beat": "The strawberry wobbles and squishes with a juicy splat; the character bounces back and flings its arms up.",
@@ -77,7 +81,7 @@ def test_user_given_news_and_a_character_when_the_story_is_written_then_it_has_a
 
 
 @pytest.mark.parametrize(
-    "missing", ["real_scene", "setup_beat", "escalation_beat", "payoff_beat", "soundscape", "premise"]
+    "missing", ["real_scene", "setup_beat", "escalation_beat", "payoff_beat", "soundscape", "premise", "news_mood", "intent"]
 )
 def test_user_given_a_story_missing_a_part_when_it_is_written_then_it_is_rejected(missing):
     """User Given an LLM answer without the scene, the gag, the sound or the premise, When the story is written, Then it is rejected instead of padded from a template."""
@@ -97,7 +101,7 @@ def test_user_given_an_anchor_not_in_the_article_when_the_story_is_written_then_
         write_story(payload)
 
 
-@pytest.mark.parametrize("field", ["real_scene", "setup_beat", "escalation_beat", "payoff_beat", "soundscape"])
+@pytest.mark.parametrize("field", ["intent", "real_scene", "setup_beat", "escalation_beat", "payoff_beat", "soundscape"])
 def test_user_given_a_mouthless_character_when_the_story_needs_a_mouth_then_it_is_rejected(field):
     """User Given a character whose profile says it has no mouth, When any scene, gag or sound line makes it laugh or eat, Then the story is rejected so no video is asked to draw a mouth."""
     payload = story_payload()
@@ -118,17 +122,117 @@ def test_user_given_a_beat_that_ends_in_stillness_when_the_story_is_written_then
         write_story(payload)
 
 
-def test_user_given_a_story_request_when_it_is_sent_then_it_asks_for_a_twist_and_a_big_reaction_in_the_last_beat():
-    """User Given the writer request, When it is sent, Then the last beat is asked to be an unexpected real-world event plus a big whole-body reaction that keeps moving to the last frame, and the writer is told which stillness words are rejected."""
-    manager = ScriptedLLMManager([story_payload()], repeat_last=True)
+def written_request(story_text: dict | None = None) -> tuple[str, str]:
+    manager = ScriptedLLMManager([story_text or story_payload()], repeat_last=True)
     generate_real_world_intruder_story(
         PromptClient(mode="llm", manager=manager), character="Kirby", character_profile=PINK, news_context=NEWS
     )
-    request = next(m["content"] for m in manager.text_model.requests[0]["messages"] if m["role"] == "user")
+    messages = manager.text_model.requests[0]["messages"]
+    return (
+        next(m["content"] for m in messages if m["role"] == "system"),
+        next(m["content"] for m in messages if m["role"] == "user"),
+    )
 
-    assert "payoff_beat" in request and "unexpected" in request and "reaction" in request
+
+def test_user_given_a_story_request_when_it_is_sent_then_the_last_beat_is_a_visible_character_reaction_that_keeps_moving():
+    """User Given the writer request, When it is sent, Then the last beat is asked to be the character's own visible whole-body reaction that keeps moving to the last frame, a quiet feeling is still played through motion, and the writer is told which stillness words are rejected."""
+    _, request = written_request()
+
+    assert "payoff_beat" in request and "visibly react" in request
     assert "grammatical subject" in request  # the character, not the event, carries the payoff sentence
     assert "holds still" in request
+    assert "motion" in request and "quiet" in request
+
+
+def test_user_given_a_story_request_when_it_is_sent_then_the_ending_feeling_comes_from_the_news_and_no_emotion_is_named():
+    """User Given the writer request, When it is sent, Then the ending's feeling is asked to follow the news item itself, and neither the instructions nor the system prompt prescribe a startle, a bang or any other fixed mood."""
+    system, request = written_request()
+    text = f"{system} {request}".lower()
+
+    assert "news" in request and "feeling" in request
+    for fixed in ("unexpected", "fright", "scare", "startle", "bang", "flash", "leaps", "tumbles", "funny"):
+        assert fixed not in text, f"the writer is steered to '{fixed}' whatever the news says"
+
+
+@pytest.mark.parametrize("beat", ["escalation_beat", "payoff_beat"])
+@pytest.mark.parametrize("weak", ["tiny nudge", "gently", "slightly", "softly", "delicate"])
+def test_user_given_a_beat_with_small_gentle_motion_when_the_story_is_written_then_it_is_rejected(beat, weak):
+    """User Given an escalation or payoff written as a tiny, gentle or slight motion, When the story is written, Then it is rejected, because a live 15 second run written that way came out as a character barely moving beside a sheet of paper."""
+    payload = story_payload()
+    payload[beat] += f" The character makes a {weak} motion."
+
+    with pytest.raises(ValueError, match=beat):
+        write_story(payload)
+
+
+@pytest.mark.parametrize("field", ["real_scene", "intent"])
+@pytest.mark.parametrize("dull", ["contract", "document", "form", "poster", "screen"])
+def test_user_given_a_key_object_that_is_paper_or_a_screen_when_the_story_is_written_then_it_is_rejected(field, dull):
+    """User Given a scene or intent built on a document, form, poster or screen, When the story is written, Then it is rejected, because nothing in such an object can move for the character to play with."""
+    payload = story_payload()
+    payload[field] += f" The key object is the {dull}."
+
+    with pytest.raises(ValueError, match=field):
+        write_story(payload)
+
+
+def test_user_given_a_story_request_when_it_is_sent_then_it_asks_for_big_fast_motion_and_a_physical_movable_object():
+    """User Given the writer request, When it is sent, Then the writer is asked for large fast whole-body motion in the last two beats and for the most physical thing at the news's place as the key object, so an abstract news item still gives something to play with."""
+    system, request = written_request()
+    text = request.lower()
+
+    assert "large" in text and "fast" in text and "whole-body" in text
+    assert "physical" in text and "move" in text
+    assert "abstract" in text  # what to do when the news is about a deal, a score or a vote
+    assert "a little clumsily" not in f"{system} {request}".lower()  # clumsy-and-small was the dull version
+
+
+def test_user_given_a_story_request_when_it_is_sent_then_it_offers_no_example_reactions_for_the_writer_to_copy():
+    """User Given the writer request, When it is sent, Then it names no example reactions or camera move for the ending, because a live replay over five different news items produced the same happy hop and punch-in for all of them."""
+    _, request = written_request()
+    text = request.lower()
+
+    for copied in ("hopping", "snuggling", "swaying", "wiggling", "punch-in", "bouncing"):
+        assert copied not in text, f"'{copied}' in the request was copied into every ending"
+
+
+@pytest.mark.parametrize("beat", ["setup_beat", "escalation_beat", "payoff_beat", "real_scene", "intent", "news_mood"])
+def test_user_given_a_story_part_that_is_not_plain_text_when_the_story_is_written_then_it_is_rejected(beat):
+    """User Given an LLM answer whose scene or beat is a nested object instead of a sentence, When the story is written, Then it is rejected, because the object's text would be pasted into the video prompt as a Python dict."""
+    payload = story_payload()
+    payload[beat] = {"seconds": "0-5", "action": payload[beat]}
+
+    with pytest.raises(ValueError, match=beat):
+        write_story(payload)
+
+
+def test_user_given_a_story_request_when_it_is_sent_then_the_character_is_cute_curious_and_the_real_object_answers_it():
+    """User Given the writer request, When it is sent, Then the writer is asked for cute acting (curiosity, a determined attempt) and for the real object to physically respond, so the two worlds are visibly connected."""
+    _, request = written_request()
+    text = request.lower()
+
+    assert "curio" in text and "intent" in text
+    assert "respond" in text  # the real thing reacts to the character's touch
+
+
+def test_user_given_a_story_request_when_it_is_sent_then_the_character_wants_something_that_fits_the_news_mood_and_helping_is_not_the_default():
+    """User Given the writer request, When it is sent, Then the writer first names the mood of the news and what the character wants from the real object because of it, the beats follow that want, and caring for the object is offered only as one possible want."""
+    system, request = written_request()
+    text = request.lower()
+
+    assert "news_mood" in request and "intent" in request
+    assert "fit the news_mood" in text and "different mood" in text
+    assert "only one possible" in text  # caring is not the formula
+    assert "acts on its intent" in text
+    assert "helping action" not in f"{system} {request}".lower()
+    assert request.index("news_mood") < request.index("setup_beat")  # the want is decided before the beats are written
+
+
+def test_user_given_a_written_story_when_it_is_returned_then_it_carries_the_mood_and_the_want():
+    """User Given a valid LLM answer, When the story is written, Then the mood of the news and the character's want are kept with the beats, so later steps and reviewers can see why the clip went that way."""
+    story = write_story(story_payload())
+
+    assert story["news_mood"] and story["intent"]
 
 
 # ---- the pictures ----
@@ -141,6 +245,7 @@ def test_user_given_a_story_when_the_keyframe_prompt_is_built_then_the_photo_is_
     assert "real photograph" in prompt
     assert "night-market stall" in prompt
     assert "2d" in prompt and "flat" in prompt
+    assert "curious" in prompt  # the character is already engaged with the real scene, not posing in it
     assert "round pink puffball" in prompt and "stubby arms" in prompt
     assert "only drawn" in prompt or "only drawn thing" in prompt
 
@@ -198,6 +303,7 @@ def test_user_given_a_run_when_the_plan_is_built_then_the_picture_and_sketch_exi
     assert clip.tool_name == "comfy.render_h3"
     assert clip.inputs["length"] / 24 >= MIN_VIDEO_DURATION_SECONDS
     assert round(clip.inputs["length"] / 24) == CLIP_SECONDS  # the length the writer plans the gag for
+    assert clip.inputs["length"] <= 362  # the H3 adapter refuses longer clips at render time
     assert nodes["intruder-compose"].inputs["clip_node"] == "intruder-clip"
     assert nodes["intruder-compose"].inputs["sketch_node"] == "intruder-sketch"
     for earlier, later in (
@@ -348,9 +454,12 @@ def test_user_given_a_story_when_the_clip_is_rendered_then_h3_gets_three_timed_s
     prompt = tools.calls[0][1]["prompt"]
     first, second, third = (prompt.index(f"[Shot {n}]") for n in (1, 2, 3))
     assert first < prompt.index("shoves one strawberry") < second < prompt.index("juicy splat") < third < prompt.index("bulbs above the stall")
-    assert "00:03" in prompt[second:third] and "00:07" in prompt[third:]
+    cuts = [format_h3_cut_time(str(start)) for start in BEAT_STARTS]
+    assert cuts[1] in prompt[second:third] and cuts[2] in prompt[third:]
+    assert BEAT_STARTS[2] >= CLIP_SECONDS * 0.6  # the payoff owns the last stretch of the clip
     assert "until the last frame" in prompt.lower()
     assert "still mid-reaction on the last frame" in prompt[third:]
+    assert "arms flung" not in prompt  # the reaction's shape comes from the story, not from the tail
 
 
 def test_user_given_a_mouthless_character_when_the_clip_is_rendered_then_h3_is_told_the_anatomy(tmp_path):

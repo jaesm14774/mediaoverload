@@ -196,13 +196,13 @@ generation:
   # Random pool. Check how often people accept each route with
   # `python scripts/strategy_acceptance.py`.
   generation_type_weights:
-    serial_video: 2
-    text2img: 3
+    serial_video: 1
+    text2img: 2
     text2image2video: 0.1
     native_h3_story: 0.5
     # native_h3_t2v_story: 0.1
     # native_h3_fl2va_story: 0.1
-    native_h3_loop_story: 1.5
+    native_h3_loop_story: 1
     # native_h3_l2va_story: 0.1
     # native_h3_ref2va: 0.1
     # text2image2native_h3_ref2va: 0.1
@@ -210,7 +210,7 @@ generation:
     story_card: 1
     series_carousel: 0.5
     game_sprite: 0.5
-    news_fusion_story: 0.5
+    news_fusion_story: 1
     real_world_intruder: 1
 
 social_media:

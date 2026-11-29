@@ -288,7 +288,7 @@ def test_user_given_a_three_segment_aac_source_with_32ms_input_drift_when_applyi
     [
         [],
         [{"start_seconds": 0, "end_seconds": 1, "speed_factor": 0}],
-        [{"start_seconds": 0, "end_seconds": 1, "speed_factor": 2}],
+        [{"start_seconds": 0, "end_seconds": 1, "speed_factor": 2.5}],
         [{"start_seconds": 0, "end_seconds": 1, "speed_factor": float("nan")}],
         [
             {"start_seconds": 0, "end_seconds": 1, "speed_factor": 1},
@@ -337,17 +337,18 @@ def test_user_given_quiet_action_and_quiet_beats_when_analyzing_a_video_then_eac
         left["end_seconds"] == pytest.approx(right["start_seconds"], abs=1 / 24)
         for left, right in zip(segments, segments[1:])
     )
-    assert any(
-        segment["speed_factor"] > 1
-        and segment["start_seconds"] < 4
-        and segment["end_seconds"] > 2
-        for segment in segments
-    )
-    assert any(
-        segment["speed_factor"] < 1
-        and (segment["end_seconds"] <= 2 or segment["start_seconds"] >= 4)
-        for segment in segments
-    )
+
+    def speed_at(second):
+        covering = [
+            s["speed_factor"]
+            for s in segments
+            if s["start_seconds"] <= second < s["end_seconds"]
+        ]
+        assert covering, f"no segment covers {second}s"
+        return covering[0]
+
+    assert speed_at(0.5) > speed_at(3.5) and speed_at(5.5) > speed_at(3.5)
+    assert min(speed_at(0.5), speed_at(5.5)) > 1.3
 
 
 def test_user_given_a_static_video_when_analyzing_editorial_pacing_then_the_original_timing_is_preserved(
@@ -440,7 +441,7 @@ def test_user_given_a_serial_final_video_when_the_editorial_stage_runs_then_it_a
     output = Path(result.outputs["video_path"])
     media = FFmpegAdapter().probe_media(str(output))
     assert result.status == "success"
-    assert result.outputs["pacing_method"] == "relative_motion"
+    assert result.outputs["pacing_method"] == "motion_energy"
     assert result.outputs["final_video_path"] == str(output)
     assert result.metrics["segment_count"] >= 1
     assert media["has_video"]
