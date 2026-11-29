@@ -16,6 +16,7 @@
 - [serial-video.md](serial-video.md)：連載短片的狀態、審核與 MySQL
 - [news-fusion-story.md](news-fusion-story.md)：新聞融合故事策略
 - [real-world-intruder.md](real-world-intruder.md)：誤闖真實世界策略
+- [html-frame-overlay.md](html-frame-overlay.md)：HTML frame 渲染器與疊圖 adapter（code as frame）
 - [editorial-pacing.md](editorial-pacing.md)：依動態量自動調整各段播放倍率
 - [game_sprite.md](game_sprite.md)：Game Sprite 輸出契約
 - [run-log.md](run-log.md)：Run Log 營運帳本
@@ -39,5 +40,6 @@
 
 - [comfyui-model-swap-scheduling.md](comfyui-model-swap-scheduling.md)：換模型排程研究與方案
 - [pixelle-video-study.md](pixelle-video-study.md)：Pixelle-Video 研究，素材導向流程與非 H3 輸出的音訊後製
+- [cinecode-study.md](cinecode-study.md)：cinecode 研究，Code as Frame 的整合方案與本機 spike 實測
 
 `oauth/` 是 OAuth 申請用的靜態頁面（隱私權與條款），不屬於上述文件。
