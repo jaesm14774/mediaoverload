@@ -5,6 +5,7 @@ import uuid
 from dataclasses import replace
 from pathlib import Path
 
+from agentic.editorial_pacing import fit_speeds_to_minimum_duration
 from agentic.runtime.contracts import MIN_VIDEO_DURATION_SECONDS, SkillContext, SkillResult
 from agentic.runtime.illustration_style import apply_isolated_subject_art_direction
 from agentic.runtime.llm_engine import LLMPromptEngine
@@ -983,15 +984,10 @@ class AgentMediaSkills:
         segments = [dict(segment) for segment in segments if isinstance(segment, dict)]
         if not segments:
             raise RuntimeError("Automatic editorial pacing returned no usable timeline")
-        method = str(pacing_plan.get("method") or "relative_motion")
+        method = str(pacing_plan.get("method") or "motion_energy")
 
         source_duration = sum(
             float(segment["end_seconds"]) - float(segment["start_seconds"])
-            for segment in segments
-        )
-        planned_duration = sum(
-            (float(segment["end_seconds"]) - float(segment["start_seconds"]))
-            / float(segment["speed_factor"])
             for segment in segments
         )
         minimum_duration = min(
@@ -1000,12 +996,16 @@ class AgentMediaSkills:
             if context.plan.goal.duration_seconds > 0
             else MIN_VIDEO_DURATION_SECONDS,
         )
-        if planned_duration < minimum_duration and planned_duration > 0:
-            speed_scale = max(0.5, planned_duration / minimum_duration)
-            for segment in segments:
-                segment["speed_factor"] = max(
-                    0.5, float(segment["speed_factor"]) * speed_scale
-                )
+        fitted_speeds = fit_speeds_to_minimum_duration(
+            [
+                float(segment["end_seconds"]) - float(segment["start_seconds"])
+                for segment in segments
+            ],
+            [float(segment["speed_factor"]) for segment in segments],
+            minimum_duration,
+        )
+        for segment, speed in zip(segments, fitted_speeds):
+            segment["speed_factor"] = speed
 
         run_dir = self._build_run_dir(context.plan.goal.prompt, "editorial_pacing")
         video_dir = run_dir / "video"
@@ -1034,7 +1034,7 @@ class AgentMediaSkills:
             logs=[
                 f"Rendered automatic editorial pacing using {method}: "
                 + ", ".join(f"{speed:g}x" for speed in actual_speed_factors)
-                + "; slowed motion uses interpolation and audio stays synchronized."
+                + "; quiet beats are compressed, slowed action uses interpolation and audio stays synchronized."
             ],
         )
 

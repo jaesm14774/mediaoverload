@@ -28,13 +28,15 @@ LOCKED_SCENE = (
     "Real photograph look with one flat 2D cartoon character; locked-off static tripod shot, the camera never moves and "
     "never zooms in the first two shots, and nothing in the real photo moves except the character and what it touches; "
     "the character stays small, about one fifth of the frame height, until the third shot; "
-    "constant lively body motion until the last frame, ending in the middle of a motion and never in a calm pose."
+    "the character acts cutely and curiously with its whole body, and the real things it touches visibly respond; "
+    "large, fast, lively whole-body motion in the second and third shots that covers real distance across the frame, "
+    "and the real things it touches move a long way, until the last frame, ending in the middle of a motion and never in a calm pose."
 )
 
 
 # Live run: with the reaction buried in a long sentence, H3 animated the event and left the character standing.
 PAYOFF_TAIL = (
-    "The character's own big reaction fills the whole shot: its body leaves its pose, arms flung wide, "
+    "The character's own reaction fills the whole shot: its body leaves its pose, "
     "and it is still mid-reaction on the last frame."
 )
 

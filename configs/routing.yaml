@@ -447,7 +447,7 @@ routing:
         refine_workflow_name: "FLUX Klein reference edit that keeps the character while applying the next beat."
       real_world_intruder:
         image_workflow_name: "Krea2 draws the real-photo keyframe with one small flat 2D character in it, and separately the kid's marker sketch of that character."
-        video_workflow_name: "Native H3 I2VA renders one locked-camera clip of at least ten seconds from the approved keyframe; the sketch is taped into its corner afterwards."
+        video_workflow_name: "Native H3 I2VA renders one locked-camera clip of fifteen seconds from the approved keyframe; the sketch is taped into its corner afterwards."
       native_h3_l2va_story:
         image_workflow_name: "Krea2 creates an identity source; FLUX edits it into the reviewed landing keyframe."
         video_workflow_name: "Native H3 L2VA stage. It receives last_frame and leaves the opening unconstrained."

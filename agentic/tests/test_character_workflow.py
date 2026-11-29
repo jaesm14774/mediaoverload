@@ -217,6 +217,23 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
         self.assertEqual(selection["selected_character"], "Kirby")
         self.assertEqual(selection["selection_source"], "fixed_config_role")
 
+    # Needs the maintainer's own MySQL (anime.anime_roles group data), which CI cannot have.
+    @pytest.mark.integration
+    def test_user_given_a_random_subject_config_when_the_real_world_intruder_is_requested_then_it_always_has_one_protagonist_and_no_extra_subject(self) -> None:
+        """User Given a config that draws two-character interactions at random When the real-world intruder is requested many times Then every run has exactly one protagonist, so no unrelated creature's description reaches the writer or the video prompt."""
+        for seed in range(25):
+            request = make_character_workflow_request(
+                self.repo_root,
+                self.kirby_config,
+                prompt="",
+                preferred_generation_type="real_world_intruder",
+                rng=random.Random(seed),
+                publish_after_generate=False,
+            )
+            selection = resolve_character_selection(request)
+            self.assertEqual(selection["subject_mode"], "single", f"seed {seed}")
+            self.assertFalse(selection.get("subjects") and len(selection["subjects"]) > 1, f"seed {seed}")
+
     def test_user_given_a_selected_canvas_and_requested_sprite_duration_when_payload_is_built_then_sprite_uses_the_run_canvas_and_resolved_duration(self) -> None:
         """User Given a game-sprite route and selected run canvas When its payload is built Then the source image uses that canvas, the clip never exceeds it, and frame count follows the resolved duration."""
         with tempfile.TemporaryDirectory() as temp_dir:

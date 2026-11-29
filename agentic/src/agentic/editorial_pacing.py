@@ -1,26 +1,44 @@
 from __future__ import annotations
 
+MIN_SPEED = 0.5
+MAX_SPEED = 2.0
+# Playback speed of a beat with no action. The busiest beat keeps 1x.
+HOLD_SPEED = 1.8
+# Motion energy (mean frame difference, 0-1) that counts as action by itself, so a
+# clip that is quiet throughout is still compressed instead of being stretched
+# against its own peak.
+ACTION_REFERENCE = 0.04
+# Below this the picture is frozen and re-timing would only re-encode it.
+FROZEN_MOTION = 0.002
 
-EDITORIAL_PACING_SPEEDS = {"fast": 1.5, "normal": 1.0, "slow": 0.8}
 
-
-def motion_pacing_labels(scores: list[float]) -> list[str]:
-    """Map relative motion energy to editorial beats without changing uniform clips."""
+def motion_pacing_speeds(scores: list[float]) -> list[float]:
+    """Give quiet beats more speed and let the action keep its time."""
     if not scores:
         return []
-    low = min(scores)
-    high = max(scores)
-    spread = high - low
-    if high < 0.02 or spread < max(0.015, high * 0.2):
-        return ["normal"] * len(scores)
+    peak = max(scores)
+    if peak < FROZEN_MOTION:
+        return [1.0] * len(scores)
+    reference = max(peak, ACTION_REFERENCE)
+    return [
+        HOLD_SPEED - (HOLD_SPEED - 1.0) * min(1.0, score / reference)
+        for score in scores
+    ]
 
-    labels: list[str] = []
-    for score in scores:
-        relative_motion = (score - low) / spread
-        if relative_motion <= 0.25:
-            labels.append("slow")
-        elif relative_motion >= 0.75:
-            labels.append("fast")
-        else:
-            labels.append("normal")
-    return labels
+
+def fit_speeds_to_minimum_duration(
+    durations: list[float],
+    speeds: list[float],
+    minimum: float,
+) -> list[float]:
+    """Scale every speed by one factor so the paced video reaches the minimum.
+
+    One factor keeps the ratio between quiet and busy beats, so the rhythm
+    survives; the action beat slows below 1x to pay for the faster lulls. No speed
+    goes below MIN_SPEED, so a very short quiet source may still end under the minimum.
+    """
+    planned = sum(length / speed for length, speed in zip(durations, speeds))
+    if planned <= 0 or planned >= minimum:
+        return list(speeds)
+    scale = planned / minimum
+    return [max(MIN_SPEED, speed * scale) for speed in speeds]
