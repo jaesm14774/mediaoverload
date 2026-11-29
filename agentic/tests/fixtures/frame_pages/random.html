@@ -1,0 +1,8 @@
+<!doctype html>
+<meta charset="utf-8">
+<body style="margin:0;background:transparent">
+<div id="box" style="position:absolute;left:10px;top:10px;width:100px;height:100px;background:#f00"></div>
+<script>
+window.renderFrame = () => { document.getElementById('box').style.opacity = Math.random(); };
+window.READY = Promise.resolve({ frames: 24 });
+</script>
