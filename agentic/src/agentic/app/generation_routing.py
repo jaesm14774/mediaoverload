@@ -36,23 +36,6 @@ from agentic.tools.context_services import NewsContextService
 from agentic.app.character_config import _normalize_generation_type, _resolve_repo_path
 
 
-def _resolve_routing_asset_root(
-    repo_root: Path, explicit_root: str | None
-) -> Path | None:
-    if explicit_root:
-        return Path(explicit_root).expanduser().resolve()
-    configured_root = os.environ.get("COMFYUI_ROOT", "").strip()
-    if configured_root:
-        return Path(configured_root).expanduser().resolve()
-    container_root = Path("/comfyui")
-    if container_root.is_dir():
-        return container_root.resolve()
-    portable_root = Path(r"D:\ComfyUI_windows_portable")
-    if portable_root.is_dir():
-        return portable_root.resolve()
-    return None
-
-
 def _weighted_choice(weights: dict[str, Any], rng: random.Random | None = None) -> str:
     filtered = [
         (str(name), float(weight))
@@ -171,7 +154,7 @@ def _route_generation_from_character_config(
     requested_duration_seconds: int | None,
     rng: random.Random | None,
     news_driven: bool = False,
-    asset_root: Path | None = None,
+    models_root: Path | None = None,
 ) -> dict[str, Any]:
     generation = dict(config.get("generation", {}) or {})
     additional_params = dict(config.get("additional_params", {}) or {})
@@ -215,8 +198,8 @@ def _route_generation_from_character_config(
         workflow_stage_candidates=workflow_stage_candidates,
     )
     asset_registry = (
-        AssetRegistry(repo_root / "agentic", asset_root=asset_root)
-        if asset_root is not None
+        AssetRegistry(repo_root / "agentic", models_root=models_root)
+        if models_root is not None
         else None
     )
     workflow_selection_weights = dict(

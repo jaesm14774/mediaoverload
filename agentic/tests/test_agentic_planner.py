@@ -18,7 +18,7 @@ class AgenticPlannerTests(unittest.TestCase):
         cls.project_root = Path(__file__).resolve().parents[1]
         cls.asset_registry = AssetRegistry(
             cls.project_root,
-            asset_root=cls.project_root,
+            models_root=cls.project_root,
         )
         cls.planner = TaskPlanner(asset_registry=cls.asset_registry)
 

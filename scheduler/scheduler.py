@@ -60,7 +60,6 @@ class SchedulerConfig:
     output_dir: str | None
     comfy_host: str | None
     comfy_port: int | None
-    comfy_root: str | None
     preferred_generation_type: str | None
     duration_seconds: int | None
     sleep_seconds: int
@@ -134,7 +133,6 @@ def load_scheduler_config() -> SchedulerConfig:
         output_dir=str(os.getenv("SCHEDULER_OUTPUT_DIR", "")).strip() or None,
         comfy_host=str(os.getenv("SCHEDULER_COMFY_HOST", "")).strip() or None,
         comfy_port=int(comfy_port_raw) if comfy_port_raw else None,
-        comfy_root=str(os.getenv("SCHEDULER_COMFY_ROOT", "")).strip() or None,
         preferred_generation_type=str(os.getenv("SCHEDULER_PREFERRED_GENERATION_TYPE", "")).strip() or None,
         duration_seconds=int(duration_raw) if duration_raw else None,
         sleep_seconds=max(5, int(os.getenv("SCHEDULER_SLEEP_SECONDS", "30"))),
@@ -183,7 +181,6 @@ def run_scheduled_job(
         runtime=CharacterRuntimeOptions(
             comfy_host=config.comfy_host,
             comfy_port=config.comfy_port,
-            comfy_root=config.comfy_root,
         ),
     )
     if workflow_runner is run_character_workflow:

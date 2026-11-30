@@ -20,7 +20,7 @@ Python 依賴只在 [agentic/pyproject.toml](agentic/pyproject.toml) 宣告；�
 
 | 設定 | 用途 |
 |---|---|
-| `COMFYUI_HOST`, `COMFYUI_PORT`, `COMFYUI_ROOT` | ComfyUI 連線與本機資產 |
+| `COMFYUI_HOST`, `COMFYUI_PORT`, `COMFYUI_MODELS_ROOT` | ComfyUI 連線與本機資產 |
 | `AGENTIC_LLM_MODE` | 角色流程預設 `llm`；`template` 不提供新聞故事、字卡或漫畫寫作 |
 | `AGENTIC_TEXT_MODEL_PROVIDER`, `AGENTIC_TEXT_MODEL` | 文字模型供應商與型號 |
 | `AGENTIC_VISION_MODEL_PROVIDER`, `AGENTIC_VISION_MODEL` | 視覺模型供應商與型號 |

@@ -51,8 +51,7 @@ class CharacterReviewOptions:
 class CharacterRuntimeOptions:
     comfy_host: str | None = None
     comfy_port: int | None = None
-    comfy_root: str | None = None
-    asset_root: Path | None = None
+    models_root: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

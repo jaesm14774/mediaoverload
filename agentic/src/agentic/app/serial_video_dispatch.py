@@ -104,7 +104,7 @@ def build_serial_video_argv(
     dry_run_publish: bool = False,
     comfy_host: str | None = None,
     comfy_port: int | None = None,
-    comfy_root: str | None = None,
+    models_root: str | None = None,
     story_complexity: str | None = None,
 ) -> list[str]:
     character, generation, serial, social = load_serial_video_settings(config_path)
@@ -176,8 +176,8 @@ def build_serial_video_argv(
         command.extend(("--comfy-host", comfy_host))
     if comfy_port is not None:
         command.extend(("--comfy-port", str(comfy_port)))
-    if comfy_root:
-        command.extend(("--comfy-root", comfy_root))
+    if models_root:
+        command.extend(("--models-root", models_root))
     return command
 
 
@@ -218,7 +218,7 @@ def dispatch_serial_video_request(
                 dry_run_publish=request.review.dry_run_publish,
                 comfy_host=request.runtime.comfy_host,
                 comfy_port=request.runtime.comfy_port,
-                comfy_root=request.runtime.comfy_root,
+                models_root=request.runtime.models_root,
                 story_complexity=request.generation.story_complexity,
         ),
         serial_runner=serial_runner,

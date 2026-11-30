@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from agentic.assets.registry import AssetRegistry
+from agentic.assets.registry import AssetRegistry, comfy_model_name
 from agentic.runtime.h3_modes import mode_contract
 from agentic.tools.comfy_h3 import ComfyH3Toolset, build_h3_workflow, deliver_video
 
@@ -74,7 +74,7 @@ def test_user_given_ref2va_when_prepared_then_the_8_step_turbo_lora_sits_between
     assert (shift["inputs"]["shift_video"], shift["inputs"]["shift_audio"]) == (6.0, 3.0)
     assert graph["7"]["inputs"]["model"] == ["6", 0]
     assert graph["8"]["inputs"]["sampler_name"] == "euler"
-    assert any(item["name"] == lora["inputs"]["lora_name"] and item["target_dir"].endswith("models/loras")
+    assert any(comfy_model_name(item["name"]) == lora["inputs"]["lora_name"] and item["target_dir"] == "loras"
                for item in evidence["required_assets"])
 
 
@@ -175,7 +175,7 @@ def test_user_given_an_invalid_render_request_when_called_then_it_fails_before_g
 
 def test_user_given_missing_models_when_rendering_then_no_media_is_fabricated(tmp_path: Path):
     """User Given missing model assets When rendering Then an actionable asset error is returned and no video is fabricated."""
-    tool = ComfyH3Toolset(AssetRegistry(REPO, asset_root=tmp_path / "missing"), tmp_path, comfy_port=1)
+    tool = ComfyH3Toolset(AssetRegistry(REPO, models_root=tmp_path / "missing"), tmp_path, comfy_port=1)
     with pytest.raises(RuntimeError, match="assets missing or corrupt"):
         tool.execute({"workflow_name": mode_contract("t2va").workflow_name,
                       "run_dir": str(tmp_path), "prompt": "A hero jumps."})
@@ -186,7 +186,7 @@ def test_user_given_a_missing_turbo_lora_when_rendering_ref2va_then_it_fails_bef
     """User Given the Ref2VA turbo LoRA is not installed When a Ref2VA render starts Then the missing LoRA is reported before anything reaches ComfyUI."""
     reference = tmp_path / "reference.png"
     Image.new("RGB", (512, 640), "pink").save(reference)
-    tool = ComfyH3Toolset(AssetRegistry(REPO, asset_root=tmp_path / "missing"), tmp_path, comfy_port=1)
+    tool = ComfyH3Toolset(AssetRegistry(REPO, models_root=tmp_path / "missing"), tmp_path, comfy_port=1)
     with pytest.raises(RuntimeError, match="ref2v_turbo_8step"):
         tool.execute({"workflow_name": mode_contract("ref2va").workflow_name, "run_dir": str(tmp_path),
                       "prompt": "A hero naps.", "reference_image_paths": [str(reference)]})
@@ -198,7 +198,7 @@ def test_user_given_missing_h3_models_when_preflight_fails_then_summary_records_
 ):
     """User Given required H3 models are missing When preflight fails Then the run summary preserves the error and elapsed preflight stages."""
     tool = ComfyH3Toolset(
-        AssetRegistry(REPO, asset_root=tmp_path / "missing"),
+        AssetRegistry(REPO, models_root=tmp_path / "missing"),
         tmp_path,
         comfy_port=1,
     )
@@ -232,7 +232,7 @@ def test_user_given_an_invalid_h3_video_count_when_the_tool_is_called_then_it_fa
 ):
     """User Given an invalid H3 candidate count When the tool is called Then it rejects the count before checking model assets."""
     tool = ComfyH3Toolset(
-        AssetRegistry(REPO, asset_root=tmp_path / "missing"),
+        AssetRegistry(REPO, models_root=tmp_path / "missing"),
         tmp_path,
         comfy_port=1,
     )

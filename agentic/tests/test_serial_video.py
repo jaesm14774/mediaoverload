@@ -3010,7 +3010,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
     def test_user_given_serial_mode_when_long_video_is_planned_then_first_segment_uses_ref2va_and_later_segments_use_i2va(self) -> None:
         """User Given explicit serial mode and validated references When the formal long-video plan is built Then it selects Ref2VA once, I2VA thereafter, and requires acceptance after each render."""
         project_root = Path(__file__).resolve().parents[1]
-        planner = TaskPlanner(AssetRegistry(project_root, asset_root=project_root))
+        planner = TaskPlanner(AssetRegistry(project_root, models_root=project_root))
         with _workspace_temporary_directory() as temporary:
             identity = _write_reference(Path(temporary) / "identity.png", b"identity")
             goal = GoalRequest(
@@ -3046,7 +3046,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
     def test_user_given_a_titled_30_second_serial_episode_when_final_qa_passes_then_discord_acceptance_gates_all_three_platforms(self) -> None:
         """User Given a 30-second serial episode with a topic and three targets When its plan is built Then QA, output collection, final review, and publication refer to the same post-processed video."""
         project_root = Path(__file__).resolve().parents[1]
-        planner = TaskPlanner(AssetRegistry(project_root, asset_root=project_root))
+        planner = TaskPlanner(AssetRegistry(project_root, models_root=project_root))
         with _workspace_temporary_directory() as temporary:
             identity = _write_reference(Path(temporary) / "identity.png", b"identity")
             platforms = ["instagram_graph", "facebook", "youtube"]
@@ -3106,7 +3106,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
     def test_user_given_an_upgraded_serial_video_when_final_qa_runs_then_its_dimensions_do_not_block_review(self) -> None:
         """User Given a valid serial video at improved resolution When final QA runs Then its dimensions do not block review."""
         project_root = Path(__file__).resolve().parents[1]
-        planner = TaskPlanner(AssetRegistry(project_root, asset_root=project_root))
+        planner = TaskPlanner(AssetRegistry(project_root, models_root=project_root))
         with _workspace_temporary_directory() as temporary:
             root = Path(temporary)
             identity = _write_reference(root / "identity.png", b"identity")
@@ -3157,7 +3157,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
     def test_user_given_a_segment_trim_when_serial_plan_is_built_then_the_delivered_clip_is_reviewed_and_assembled(self) -> None:
         """User Given an H3 clip longer than its planned segment When the serial plan inserts duration trimming Then QA, review, tail extraction, and assembly use the delivered clip."""
         project_root = Path(__file__).resolve().parents[1]
-        planner = TaskPlanner(AssetRegistry(project_root, asset_root=project_root))
+        planner = TaskPlanner(AssetRegistry(project_root, models_root=project_root))
         with _workspace_temporary_directory() as temporary:
             identity = _write_reference(Path(temporary) / "identity.png", b"identity")
             goal = GoalRequest(

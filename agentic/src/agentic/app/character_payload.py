@@ -8,6 +8,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 from agentic.app.character_requests import CharacterWorkflowRequest
+from agentic.assets.registry import resolve_models_root
 from agentic.app.creative_profiles import resolve_creative_profile
 from agentic.runtime.contracts import (
     DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS,
@@ -123,7 +124,7 @@ def build_goal_payload_from_character_config(
     review_notes = review.review_notes
     no_review = review.no_review
     stage_probe = review.stage_probe
-    asset_root = runtime.asset_root
+    models_root = resolve_models_root(runtime.models_root)
     path = Path(config_path).resolve()
     config = load_character_config(path)
     character = dict(config.get("character", {}) or {})
@@ -211,7 +212,7 @@ def build_goal_payload_from_character_config(
         requested_duration_seconds=requested_duration_seconds,
         news_driven=news_driven,
         rng=rng,
-        asset_root=asset_root,
+        models_root=models_root,
     )
     if requested_image_count is not None:
         image_count = int(requested_image_count)

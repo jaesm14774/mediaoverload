@@ -1,7 +1,7 @@
 {
   "1": {
     "inputs": {
-      "unet_name": "Krea2-Turbo-W4A4-noLowRank.safetensors",
+      "unet_name": "krea2\\Krea2-Turbo-W4A4-noLowRank.safetensors",
       "weight_dtype": "default"
     },
     "class_type": "UNETLoader",
@@ -11,7 +11,7 @@
   },
   "2": {
     "inputs": {
-      "clip_name": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+      "clip_name": "krea2\\Qwen3VL-4B-Instruct-Q4_K_M.gguf",
       "type": "krea2",
       "device": "default"
     },

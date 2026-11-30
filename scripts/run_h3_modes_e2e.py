@@ -293,7 +293,7 @@ def _write_report(report_path: Path, report: dict[str, object]) -> None:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run all canonical MiniMax H3 modes through real ComfyUI (Krea images use ComfyUI)")
-    parser.add_argument("--comfy-root", required=True, help="ComfyUI installation root")
+    parser.add_argument("--models-root", required=True, help="ComfyUI models folder (the E-drive extra models root)")
     parser.add_argument("--output-root", default=str(REPO_ROOT / "output" / "h3_modes_e2e"))
     parser.add_argument("--comfy-host", default="127.0.0.1")
     parser.add_argument("--comfy-port", type=int, default=8188)
@@ -305,9 +305,9 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     output_root = Path(args.output_root).expanduser().resolve()
-    comfy_root = Path(args.comfy_root).expanduser().resolve()
+    models_root = Path(args.models_root).expanduser().resolve()
     output_root.mkdir(parents=True, exist_ok=True)
-    registry = AssetRegistry(REPO_ROOT / "agentic", asset_root=comfy_root)
+    registry = AssetRegistry(REPO_ROOT / "agentic", models_root=models_root)
     image_workflow = _select_image_workflow(registry)
     selected_modes = [H3Mode(value) for value in (args.modes or [mode.value for mode in H3Mode])]
     workflow_names = [image_workflow, *(mode_contract(mode.value).workflow_name for mode in selected_modes)]
@@ -332,7 +332,7 @@ def main() -> int:
         existing_modes = {}
     report: dict[str, object] = {
         **existing_report,
-        "comfy_root": str(comfy_root),
+        "models_root": str(models_root),
         "output_root": str(output_root),
         "image_workflow": image_workflow,
         "reference_audio_enabled": False,

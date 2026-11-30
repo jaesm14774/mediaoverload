@@ -17,7 +17,7 @@ class ImageConditioningWorkflowTests(unittest.TestCase):
         and reference-edit recipes validate.
         """
         repo_root = Path(__file__).resolve().parents[2]
-        registry = AssetRegistry(repo_root / "agentic", asset_root=repo_root)
+        registry = AssetRegistry(repo_root / "agentic", models_root=repo_root)
         for workflow_name in ("krea2_turbo", "flux3_image_klein_img2img"):
             validation = registry.validate_workflow(workflow_name)
             self.assertTrue(validation["valid"], validation)

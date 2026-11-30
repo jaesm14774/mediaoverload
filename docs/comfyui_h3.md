@@ -14,7 +14,7 @@ Krea 生圖、修圖與 H3 影片共用同一個 ComfyUI HTTP 服務。應用程
 
 ## 服務與模型
 
-設定 `COMFYUI_HOST`、`COMFYUI_PORT` 與 `COMFYUI_ROOT`，或從既有入口傳入對應參數。`COMFYUI_ROOT` 必須是實際安裝目錄或容器內掛載位置；工作流只記錄模型檔名，不綁定磁碟機代號。
+設定 `COMFYUI_HOST`、`COMFYUI_PORT` 與 `COMFYUI_MODELS_ROOT`，或從既有入口傳入對應參數。`COMFYUI_MODELS_ROOT` 必須是 ComfyUI 實際載入模型的資料夾（主機上是 `extra_model_paths.yaml` 的 `base_path`，容器內是唯讀掛載位置）；H3 模型都在其下的 `minimax/` 家族資料夾，分類規則見 [model-layout.md](model-layout.md)。
 
 ComfyUI 需要原生 H3 conditioning／audio-video 節點及新版 ComfyUI-GGUF 的 `UnetLoaderGGUFDynamicVRAM`、`CLIPLoaderGGUFDynamicVRAM`。執行前只查詢本次 workflow graph 使用的節點型別；缺少節點時直接回報，不切換其他 loader 或模型。
 
@@ -54,7 +54,7 @@ H3 使用 24 FPS、有效 CFG 1、8 步；FastH3 模式為 res_multistep、video
 
 ```powershell
 python -m pytest agentic/tests/test_comfy_h3.py agentic/tests/test_comfy_restart.py agentic/tests/test_h3_modes.py agentic/tests/test_h3_prompt_delivery.py -q
-python scripts/run_h3_modes_e2e.py --comfy-root <ComfyUI安裝目錄> --output-root <驗收輸出目錄> --mode t2va --smoke
+python scripts/run_h3_modes_e2e.py --models-root <COMFYUI_MODELS_ROOT，例如 E:\comfyui_extra\models> --output-root <驗收輸出目錄> --mode t2va --smoke
 ```
 
 受控 GPU 驗收與本機契約測試分開記錄；本機通過不代表 LLM、Discord、發布或自然排程已驗收。行為契約見 [H3 驗收](comfyui_h3_acceptance.md)。

@@ -18,7 +18,7 @@ class VideoConditioningTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.repo_root = Path(__file__).resolve().parents[2]
-        cls.registry = AssetRegistry(cls.repo_root / "agentic", asset_root=cls.repo_root)
+        cls.registry = AssetRegistry(cls.repo_root / "agentic", models_root=cls.repo_root)
 
     def test_workflow_metadata_exposes_provider_neutral_h3_capabilities(self) -> None:
         capabilities = capabilities_from_manifests(self.registry.all_manifests())

@@ -25,7 +25,7 @@ def _planned_segments(duration_seconds: int) -> list[str]:
 
 def _plan(duration_seconds: int):
     planner = TaskPlanner(
-        asset_registry=AssetRegistry(PROJECT_ROOT, asset_root=PROJECT_ROOT)
+        asset_registry=AssetRegistry(PROJECT_ROOT, models_root=PROJECT_ROOT)
     )
     with TemporaryDirectory() as temporary:
         identity = Path(temporary) / "identity.png"
