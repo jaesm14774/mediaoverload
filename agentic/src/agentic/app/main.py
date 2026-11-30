@@ -57,13 +57,13 @@ def build_runtime(
     output_root: Path | None = None,
     comfy_host: str | None = None,
     comfy_port: int | None = None,
-    comfy_root: Path | None = None,
+    models_root: Path | None = None,
     run_id: str | None = None,
     logger=None,
     recorder: RunRecorder | None = None,
     input_roots: Iterable[Path] = (),
 ) -> tuple[TaskPlanner, WorkflowRunner, RunMemory]:
-    from agentic.assets.registry import AssetRegistry
+    from agentic.assets.registry import AssetRegistry, resolve_models_root
     from agentic.memory import PortfolioMemory, RunMemory
     from agentic.runtime.creativity import IdeaDirector, RetryPolicy
     from agentic.runtime.llm_engine import LLMPromptEngine
@@ -93,7 +93,7 @@ def build_runtime(
     if run_id and logger is None:
         logger, _ = create_run_logger(root / "logs" / "runs", run_id, recorder=recorder)
         recorder = getattr(logger, "run_recorder", recorder)
-    asset_registry = AssetRegistry(root, asset_root=_resolve_comfy_root(root, comfy_root))
+    asset_registry = AssetRegistry(root, models_root=resolve_models_root(models_root))
     tool_registry = ToolRegistry()
     skill_registry = SkillRegistry()
     run_memory = RunMemory()
@@ -188,21 +188,6 @@ def _allow_runtime_output_for_visual_evidence(
         if not any(candidate == root or root in candidate.parents for root in configured):
             configured.append(candidate)
     os.environ["AGENTIC_ALLOWED_IMAGE_ROOTS"] = ",".join(str(root) for root in configured)
-
-
-def _resolve_comfy_root(root: Path, explicit_root: Path | None) -> Path:
-    if explicit_root:
-        return explicit_root.expanduser().resolve()
-    configured_root = os.environ.get("COMFYUI_ROOT", "").strip()
-    if configured_root:
-        return Path(configured_root).expanduser().resolve()
-    container_root = Path("/comfyui")
-    if container_root.is_dir():
-        return container_root.resolve()
-    portable_root = Path(r"D:\ComfyUI_windows_portable")
-    if portable_root.is_dir():
-        return portable_root.resolve()
-    return root.parent.resolve()
 
 
 def _serial_publish_configuration(
@@ -1125,7 +1110,7 @@ def _generate_identity_candidates(
         runtime=CharacterRuntimeOptions(
             comfy_host=args.comfy_host,
             comfy_port=args.comfy_port,
-            comfy_root=args.comfy_root,
+            models_root=args.models_root,
         ),
     )
     reference_result = run_character_workflow(reference_request)
@@ -1547,7 +1532,7 @@ def _run_serial_new_series_onboarding(
         dry_run_publish=args.dry_run_publish,
         comfy_host=args.comfy_host,
         comfy_port=args.comfy_port,
-        comfy_root=args.comfy_root,
+        models_root=args.models_root,
         story_complexity=str(args.serial_story_complexity or "simple"),
     )
     resumed_argv = _serial_first_episode_argv(episode_argv)
@@ -2429,7 +2414,7 @@ def main(argv: Sequence[str] | None = None) -> dict[str, object] | None:
         output_root=output_root,
         comfy_host=args.comfy_host,
         comfy_port=args.comfy_port,
-        comfy_root=Path(args.comfy_root).resolve() if args.comfy_root else None,
+        models_root=Path(args.models_root).resolve() if args.models_root else None,
         input_roots=[Path(root) for root in args.edit_input_roots or []],
     )
     if serial_context is not None:

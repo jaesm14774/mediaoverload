@@ -16,11 +16,11 @@ class RuntimeRegistryTests(unittest.TestCase):
 
 
     def test_runtime_uses_comfyui_root_environment_for_asset_checks(self) -> None:
-        configured_root = self.project_root / ".tmp-tests" / "configured-comfy-root"
-        with patch.dict(os.environ, {"COMFYUI_ROOT": str(configured_root)}, clear=False):
+        configured_root = self.project_root / ".tmp-tests" / "configured-models-root"
+        with patch.dict(os.environ, {"COMFYUI_MODELS_ROOT": str(configured_root)}, clear=False):
             planner, _runner, _memory = build_runtime(self.project_root)
 
-        self.assertEqual(planner.asset_registry.asset_root, configured_root.resolve())
+        self.assertEqual(planner.asset_registry.models_root, configured_root.resolve())
 
 
 if __name__ == "__main__":

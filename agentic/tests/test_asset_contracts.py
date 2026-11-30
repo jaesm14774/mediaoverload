@@ -11,7 +11,7 @@ import yaml
 from PIL import Image
 
 from agentic.app.main import build_runtime
-from agentic.assets.registry import AssetRegistry
+from agentic.assets.registry import AssetRegistry, comfy_model_name
 from agentic.runtime.contracts import GoalRequest
 
 
@@ -27,7 +27,7 @@ def test_user_given_a_workflow_outside_the_package_root_when_it_is_materialized_
     workflow_path = workflow_dir / "external-to-package.json"
     workflow_path.write_text("{}", encoding="utf-8")
 
-    registry = AssetRegistry(tmp_path / "agentic", asset_root=tmp_path)
+    registry = AssetRegistry(tmp_path / "agentic", models_root=tmp_path)
 
     manifest = registry.get_manifest("external-to-package")
 
@@ -59,7 +59,7 @@ def test_user_given_workflow_metadata_is_updated_when_the_registry_refreshes(tmp
         ),
         encoding="utf-8",
     )
-    registry = AssetRegistry(tmp_path / "agentic", asset_root=tmp_path / "assets")
+    registry = AssetRegistry(tmp_path / "agentic", models_root=tmp_path / "assets")
     assert registry.get_manifest("metadata-refresh").summary == "First contract"
 
     metadata_path.write_text(
@@ -139,7 +139,7 @@ def test_user_given_a_missing_model_when_the_goal_runs_then_readiness_explains_i
     Image.new("RGB", (320, 320), "green").save(image)
     output = tmp_path / "output"
     planner, runner, _ = build_runtime(
-        tmp_path, output_root=output, comfy_root=tmp_path / "empty_models"
+        tmp_path, output_root=output, models_root=tmp_path / "empty_models"
     )
     runner.portfolio_memory = None
     result = runner.run(
@@ -164,3 +164,56 @@ def test_user_given_a_missing_model_when_the_goal_runs_then_readiness_explains_i
     assert not any(
         path.suffix.lower() in {".png", ".mp4"} for path in output.rglob("*")
     )
+
+
+def _family_asset_registry(tmp_path, models_root):
+    workflow_dir = tmp_path / "configs" / "workflow"
+    workflow_dir.mkdir(parents=True)
+    (workflow_dir / "family-model.json").write_text("{}", encoding="utf-8")
+    (workflow_dir / "workflow_config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "workflows": {
+                    "family-model": {
+                        "required_assets": [
+                            {
+                                "name": "acme/acme-model.safetensors",
+                                "kind": "diffusion_model",
+                                "target_dir": "diffusion_models",
+                                "expected_size": 4,
+                            }
+                        ]
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    return AssetRegistry(tmp_path / "agentic", models_root=models_root)
+
+
+def test_user_given_a_model_in_its_family_folder_when_assets_are_checked_then_it_is_ready(tmp_path):
+    """User Given a model stored under its family folder of the models root When the assets are checked Then it is ready, and a wrong-sized file is corrupt."""
+    models = tmp_path / "models"
+    model = models / "diffusion_models" / "acme" / "acme-model.safetensors"
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b"abcd")
+    registry = _family_asset_registry(tmp_path, models)
+
+    assert registry.ensure_workflow_ready("family-model")["asset_status"][0]["status"] == "ready"
+
+    model.write_bytes(b"abc")
+    assert registry.ensure_workflow_ready("family-model")["asset_status"][0]["status"] == "corrupt"
+
+
+def test_user_given_no_models_root_when_assets_are_checked_then_every_asset_is_missing(tmp_path):
+    """User Given no models root is configured When the assets are checked Then the asset is reported missing instead of searching elsewhere."""
+    registry = _family_asset_registry(tmp_path, None)
+
+    assert registry.ensure_workflow_ready("family-model")["asset_status"][0]["status"] == "missing"
+
+
+def test_user_given_a_family_path_when_it_is_sent_to_comfyui_then_it_uses_windows_separators():
+    """User Given a registry model path When it is sent to ComfyUI Then it matches the backslash name ComfyUI lists."""
+    assert comfy_model_name("minimax/clip.gguf") == "minimax\\clip.gguf"
+    assert comfy_model_name("qwen_image_vae.safetensors") == "qwen_image_vae.safetensors"

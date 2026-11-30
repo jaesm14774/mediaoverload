@@ -34,16 +34,6 @@ from agentic.tools.context_services import NewsContextService
 from agentic.tools.social_services import complete_facebook_profile_handoff
 
 
-def _default_comfy_root() -> str:
-    configured = os.environ.get("COMFYUI_ROOT", "").strip()
-    if configured:
-        return configured
-    container_root = Path("/comfyui")
-    if container_root.is_dir():
-        return str(container_root)
-    return r"D:\ComfyUI_windows_portable"
-
-
 def _resolve_config_path(args: argparse.Namespace) -> Path:
     if args.config:
         return Path(args.config).resolve()
@@ -78,7 +68,7 @@ def _serial_video_argv(
         dry_run_publish=args.dry_run_publish,
         comfy_host=args.comfy_host,
         comfy_port=args.comfy_port,
-        comfy_root=args.comfy_root,
+        models_root=args.models_root,
         story_complexity=args.story_complexity,
     )
 
@@ -222,10 +212,9 @@ def main(
     parser.add_argument("--comfy-host", type=str, help="Override ComfyUI host")
     parser.add_argument("--comfy-port", type=int, help="Override ComfyUI port")
     parser.add_argument(
-        "--comfy-root",
+        "--models-root",
         type=str,
-        default=_default_comfy_root(),
-        help="ComfyUI root for asset checks (default: COMFYUI_ROOT or D:\\ComfyUI_windows_portable)",
+        help="ComfyUI models folder for asset checks (default: COMFYUI_MODELS_ROOT)",
     )
     args = parser.parse_args(argv)
 
@@ -293,7 +282,7 @@ def main(
         runtime=CharacterRuntimeOptions(
             comfy_host=args.comfy_host,
             comfy_port=args.comfy_port,
-            comfy_root=args.comfy_root,
+            models_root=args.models_root,
         ),
     )
     selected_workflow_runner = workflow_runner

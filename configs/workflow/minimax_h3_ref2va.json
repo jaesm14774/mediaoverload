@@ -1,7 +1,7 @@
 {
   "1": {
     "inputs": {
-      "unet_name": "MiniMax-H3-Ref2VA-Pruned-Q4_K_M.gguf"
+      "unet_name": "minimax\\MiniMax-H3-Ref2VA-Pruned-Q4_K_M.gguf"
     },
     "class_type": "UnetLoaderGGUFDynamicVRAM",
     "_meta": {
@@ -10,7 +10,7 @@
   },
   "2": {
     "inputs": {
-      "clip_name": "qwen3vl-32B-MiniMax-H3-Q4_K_M.gguf",
+      "clip_name": "minimax\\qwen3vl-32B-MiniMax-H3-Q4_K_M.gguf",
       "type": "minimax"
     },
     "class_type": "CLIPLoaderGGUFDynamicVRAM",
@@ -20,7 +20,7 @@
   },
   "3": {
     "inputs": {
-      "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+      "vae_name": "minimax\\minimax_h3_video_vae_fp16.safetensors"
     },
     "class_type": "VAELoader",
     "_meta": {
@@ -29,7 +29,7 @@
   },
   "4": {
     "inputs": {
-      "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+      "vae_name": "minimax\\minimax_h3_audio_vae_fp32.safetensors"
     },
     "class_type": "VAELoader",
     "_meta": {
@@ -95,7 +95,7 @@
         "1",
         0
       ],
-      "lora_name": "minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
+      "lora_name": "minimax\\minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
       "strength_model": 1.0
     },
     "_meta": {

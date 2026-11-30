@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 from typing import Sequence
 
 
@@ -18,9 +17,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--comfy-host", help="Override ComfyUI host")
     parser.add_argument("--comfy-port", type=int, help="Override ComfyUI port")
     parser.add_argument(
-        "--comfy-root",
-        default=os.environ.get("COMFYUI_ROOT", r"D:\ComfyUI_windows_portable"),
-        help="ComfyUI root for asset checks (default: COMFYUI_ROOT or D:\\ComfyUI_windows_portable)",
+        "--models-root",
+        help="ComfyUI models folder for asset checks (default: COMFYUI_MODELS_ROOT)",
     )
     parser.add_argument("--input-image", help="Input image path for img2img/i2v/upscale workflows")
     parser.add_argument("--input-video", help="Input video path for frame extraction workflows")

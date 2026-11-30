@@ -27,7 +27,7 @@ from agentic.assets.minimax_h3 import (
     h3_requirements,
     uses_fasth3,
 )
-from agentic.assets.registry import AssetRegistry, AssetRequirement, WorkflowManifest
+from agentic.assets.registry import AssetRegistry, AssetRequirement, WorkflowManifest, comfy_model_name
 from agentic.h3_reference import build_reference_lineage, normalize_reference_manifest
 from agentic.minimax_prompting import require_h3_prompt
 from agentic.runtime.h3_modes import H3Mode, resolve_h3_mode, validate_h3_payload
@@ -138,14 +138,14 @@ def build_h3_workflow(template: dict[str, Any], mode: str | H3Mode,
             )
         profile = None
         requirements = h3_requirements(mode.value)
-        graph["1"]["inputs"]["unet_name"] = FASTH3_DIFFUSION[0]
-        graph["2"]["inputs"]["clip_name"] = FASTH3_TEXT_ENCODER[0]
+        graph["1"]["inputs"]["unet_name"] = comfy_model_name(FASTH3_DIFFUSION[0])
+        graph["2"]["inputs"]["clip_name"] = comfy_model_name(FASTH3_TEXT_ENCODER[0])
     else:
         profile = str(payload.get("model_profile") or "q4")
         requirements = h3_requirements(mode.value, profile)  # rejects an unknown profile
-        graph["1"]["inputs"]["unet_name"] = REF2VA_DIFFUSION[0]
-        graph["2"]["inputs"]["clip_name"] = REF2VA_TEXT_ENCODERS[profile][0]
-        graph[REF2VA_LORA_NODE]["inputs"]["lora_name"] = REF2VA_TURBO_LORA[0]
+        graph["1"]["inputs"]["unet_name"] = comfy_model_name(REF2VA_DIFFUSION[0])
+        graph["2"]["inputs"]["clip_name"] = comfy_model_name(REF2VA_TEXT_ENCODERS[profile][0])
+        graph[REF2VA_LORA_NODE]["inputs"]["lora_name"] = comfy_model_name(REF2VA_TURBO_LORA[0])
     if not (1 <= length <= 362 and fps == 24):
         raise ValueError("H3 supports 1-362 delivered frames and 24 fps in this workflow")
     inputs = graph["5"]["inputs"]

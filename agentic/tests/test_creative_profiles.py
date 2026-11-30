@@ -39,7 +39,7 @@ class CreativeProfileTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.repo_root = Path(__file__).resolve().parents[2]
         cls.kirby_config = cls.repo_root / "configs" / "characters" / "kirby.yaml"
-        cls.asset_registry = AssetRegistry(cls.repo_root / "agentic", asset_root=cls.repo_root)
+        cls.asset_registry = AssetRegistry(cls.repo_root / "agentic", models_root=cls.repo_root)
         cls.planner = TaskPlanner(asset_registry=cls.asset_registry)
 
     def test_user_given_source_scenes_when_catalog_styles_are_applied_then_scene_and_full_style_descriptor_are_preserved(self) -> None:

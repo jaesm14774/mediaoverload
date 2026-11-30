@@ -64,13 +64,13 @@ class Krea2WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("TextGenerate", classes)
 
     def test_asset_registry_reports_the_three_missing_local_files(self) -> None:
-        registry = AssetRegistry(self.repo_root / "agentic", asset_root=self.repo_root)
+        registry = AssetRegistry(self.repo_root / "agentic", models_root=self.repo_root)
         manifest = registry.get_manifest("krea2_turbo")
         self.assertEqual(
             [asset.name for asset in manifest.required_assets],
             [
-                "Krea2-Turbo-W4A4-noLowRank.safetensors",
-                "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+                "krea2/Krea2-Turbo-W4A4-noLowRank.safetensors",
+                "krea2/Qwen3VL-4B-Instruct-Q4_K_M.gguf",
                 "qwen_image_vae.safetensors",
             ],
         )

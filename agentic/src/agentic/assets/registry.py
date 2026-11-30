@@ -6,6 +6,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+MODELS_ROOT_ENV = "COMFYUI_MODELS_ROOT"
+
+
+def resolve_models_root(explicit: str | Path | None = None) -> Path | None:
+    """The one folder ComfyUI loads models from: the E-drive models folder on the host, its read-only mount in Docker."""
+    configured = str(explicit).strip() if explicit else os.environ.get(MODELS_ROOT_ENV, "").strip()
+    return Path(configured).expanduser().resolve() if configured else None
+
+
+def comfy_model_name(name: str) -> str:
+    """The loader value ComfyUI accepts for a registry name: it runs on Windows and lists subfolders with backslashes."""
+    return name.replace("/", "\\")
+
 
 
 def _load_workflow_metadata(workflow_dir: Path) -> dict[str, dict[str, Any]]:
@@ -34,23 +47,16 @@ class AssetRequirement:
     kind: str
     target_dir: str
     source: str | None = None
-    alternate_target_dirs: tuple[str, ...] = ()
     expected_size: int | None = None
     sha256: str | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "AssetRequirement":
-        raw_alt = data.get("alternate_target_dirs") or []
-        if isinstance(raw_alt, list):
-            alternate = tuple(item.strip() for item in map(str, raw_alt) if item.strip())
-        else:
-            alternate = ()
         return cls(
             name=data["name"],
             kind=data["kind"],
             target_dir=data["target_dir"],
             source=data.get("source"),
-            alternate_target_dirs=alternate,
             expected_size=int(data["expected_size"]) if data.get("expected_size") not in {None, ""} else None,
             sha256=str(data["sha256"]) if data.get("sha256") else None,
         )
@@ -62,8 +68,6 @@ class AssetRequirement:
             "target_dir": self.target_dir,
             "source": self.source,
         }
-        if self.alternate_target_dirs:
-            payload["alternate_target_dirs"] = list(self.alternate_target_dirs)
         if self.expected_size is not None:
             payload["expected_size"] = self.expected_size
         if self.sha256:
@@ -164,9 +168,9 @@ def _synthetic_manifest(
 
 
 class AssetRegistry:
-    def __init__(self, project_root: Path, asset_root: Path | None = None) -> None:
+    def __init__(self, project_root: Path, models_root: Path | str | None = None) -> None:
         self.project_root = project_root
-        self.asset_root = asset_root or project_root.parent
+        self.models_root = Path(models_root) if models_root is not None else None
         self._workflow_dir = _workflow_json_dir(project_root)
         self._manifests = self._discover_workflows()
 
@@ -335,10 +339,9 @@ class AssetRegistry:
     def ensure_requirements(self, manifest: WorkflowManifest) -> list[dict[str, Any]]:
         statuses: list[dict[str, Any]] = []
         for requirement in manifest.required_assets:
-            candidate_paths = self._candidate_asset_paths(manifest, requirement)
-            existing_path = next((path for path in candidate_paths if path.exists()), None)
-            target_path = existing_path or candidate_paths[0]
-            exists = existing_path is not None
+            target_path = self._candidate_asset_path(requirement)
+            exists = target_path.exists()
+            existing_path = target_path if exists else None
             size_mismatch = bool(
                 exists
                 and requirement.expected_size is not None
@@ -359,7 +362,6 @@ class AssetRegistry:
                     "asset": requirement.name,
                     "kind": requirement.kind,
                     "target_path": str(target_path),
-                    "candidate_paths": [str(path) for path in candidate_paths],
                     "status": status,
                     "action": action,
                     "source": requirement.source,
@@ -369,46 +371,11 @@ class AssetRegistry:
             )
         return statuses
 
-    @staticmethod
-    def _dedupe_search_bases(bases: list[Path]) -> list[Path]:
-        seen: set[str] = set()
-        ordered: list[Path] = []
-        for base in bases:
-            expanded = base.expanduser()
-            key = os.path.normcase(os.path.abspath(str(expanded)))
-            if key in seen:
-                continue
-            seen.add(key)
-            ordered.append(expanded)
-        return ordered
-
-    @staticmethod
-    def _expand_candidate_dirs(base: Path, target_dir: Path) -> list[Path]:
-        candidate_dirs: list[Path] = [base / target_dir]
-        if target_dir.parts and target_dir.parts[0].lower() == "comfyui":
-            trimmed_dir = Path(*target_dir.parts[1:]) if len(target_dir.parts) > 1 else Path()
-            candidate_dirs.append(base / trimmed_dir)
-        if base.name.lower() != "comfyui":
-            candidate_dirs.append(base / "ComfyUI" / target_dir)
-            if target_dir.parts and target_dir.parts[0].lower() == "comfyui":
-                trimmed_dir = Path(*target_dir.parts[1:]) if len(target_dir.parts) > 1 else Path()
-                candidate_dirs.append(base / "ComfyUI" / trimmed_dir)
-        return candidate_dirs
-
-    def _candidate_asset_paths(self, manifest: WorkflowManifest, requirement: AssetRequirement) -> list[Path]:
-        target_dirs = (Path(requirement.target_dir), *[Path(item) for item in requirement.alternate_target_dirs])
-        bases = self._dedupe_search_bases([self.asset_root])
-        unique_dirs: list[Path] = []
-        seen: set[str] = set()
-        for base in bases:
-            for target_dir in target_dirs:
-                for dir_path in self._expand_candidate_dirs(base, target_dir):
-                    key = str(dir_path)
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    unique_dirs.append(dir_path)
-        return [path / requirement.name for path in unique_dirs]
+    def _candidate_asset_path(self, requirement: AssetRequirement) -> Path:
+        """`target_dir` is the ComfyUI model folder key; `name` is the path under it as ComfyUI lists it."""
+        if self.models_root is None:
+            return Path(f"<{MODELS_ROOT_ENV} is not set>") / requirement.target_dir / requirement.name
+        return self.models_root / requirement.target_dir / requirement.name
 
     def materialize_workflow(self, manifest: WorkflowManifest) -> Path:
         return (self.project_root / manifest.workflow_path).resolve()

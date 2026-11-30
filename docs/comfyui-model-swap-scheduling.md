@@ -124,10 +124,7 @@ concat → QA → GIF
    Get-Item <ComfyUI 的 models 目錄>\* | Select-Object Name, LinkType, Target
    ```
    issue 14276 指出 symlink 會觸發每次重載，junction 不會。
-3. `qwen_image_vae.safetensors` 與 `anima\qwen_image_vae.safetensors` 是否內容相同（相同內容放兩個路徑會被當成兩份載入）：
-   ```powershell
-   Get-FileHash <路徑1>, <路徑2>
-   ```
+3. `qwen_image_vae.safetensors` 的重複副本：2026-11-29 已用 SHA-256 確認三份內容相同並合併為 `vae/qwen_image_vae.safetensors` 單一檔案，krea2、anima 共用。
 
 **切換成本實測**：在 `comfy_backend.py:450-469` 已記錄每個 prompt 的 `node_execution_intervals` 與 `cached_node_ids`。下一次跑 news_fusion 時，比較「Klein 之後的第一個 H3 prompt」與「連續第二個 H3 prompt」的 `server_execution_seconds`，就能得到一次 Klein→H3 切換的真實成本；對 `z_image_plus_nova_model` 跑一次 6 張，比較第 1 張與第 2 張。這兩個數字決定提案 A 的收益與前述 hybrid workflow 拆階段值不值得做。同時看第二個 H3 prompt 是否明顯比第一個快、`cached_node_ids` 是否非空：若沒有，代表本機同家族連續送件也不熱，要先處理上面的環境項目，再談排程。
 

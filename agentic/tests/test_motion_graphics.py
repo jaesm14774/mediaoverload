@@ -316,7 +316,7 @@ class MotionGraphicsTests(unittest.TestCase):
     def test_user_given_optional_feature_when_planner_builds_route_then_only_enabled_route_adds_composition_before_qa(self) -> None:
         """User Given an optional graphics request When a short-video plan is built Then composition is opt-in and precedes technical QA."""
         project_root = Path(__file__).resolve().parents[1]
-        planner = TaskPlanner(asset_registry=AssetRegistry(project_root, asset_root=project_root))
+        planner = TaskPlanner(asset_registry=AssetRegistry(project_root, models_root=project_root))
 
         default_plan = planner.build_plan(
             planner.create_goal(

@@ -11,6 +11,7 @@
 
 ## architecture
 
+- [model-layout.md](model-layout.md)：ComfyUI 模型的唯一資料夾、家族分類與引用方式
 - [comfyui_h3.md](comfyui_h3.md)：H3 工作流與輸入契約
 - [minimax_h3_prompting.md](minimax_h3_prompting.md)：H3 提示契約
 - [serial-video.md](serial-video.md)：連載短片的狀態、審核與 MySQL

@@ -530,7 +530,7 @@ def test_user_given_invalid_prompt_when_render_requested_then_h3_is_not_submitte
 def test_user_given_nested_prompt_at_tool_entry_when_called_then_h3_rejects_it(tmp_path: Path, mode: str) -> None:
     """User Given a nested prompt at any H3 tool entry, When the tool is called, Then invalid content is rejected before contacting ComfyUI."""
     repo = Path(__file__).resolve().parents[2]
-    toolset = ComfyH3Toolset(AssetRegistry(repo / "agentic", asset_root=repo), tmp_path)
+    toolset = ComfyH3Toolset(AssetRegistry(repo / "agentic", models_root=repo), tmp_path)
 
     with pytest.raises(ValueError, match="prompt"):
         toolset.execute({"workflow_name": f"minimax_h3_{mode}", "run_dir": str(tmp_path / "run"), "prompt": {"description": "Kirby runs."}})

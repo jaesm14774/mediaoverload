@@ -26,7 +26,7 @@ class AssetRegistryTests(unittest.TestCase):
     def test_materialize_resolves_under_project_root(self) -> None:
         root = self.make_workspace_tempdir()
         self._write_workflow(root, "z_stub", {"1": {"class_type": "SaveImage", "inputs": {}}})
-        registry = AssetRegistry(root, asset_root=root)
+        registry = AssetRegistry(root, models_root=root)
         manifest = registry.get_manifest("z_stub")
         path = registry.materialize_workflow(manifest)
         self.assertTrue(path.exists())
@@ -35,7 +35,7 @@ class AssetRegistryTests(unittest.TestCase):
     def test_ensure_workflow_ready_has_empty_asset_status(self) -> None:
         root = self.make_workspace_tempdir()
         self._write_workflow(root, "wf1", {"1": {"class_type": "SaveImage", "inputs": {}}})
-        registry = AssetRegistry(root, asset_root=root)
+        registry = AssetRegistry(root, models_root=root)
         result = registry.ensure_workflow_ready("wf1")
         self.assertEqual(result["asset_status"], [])
 
@@ -46,7 +46,7 @@ class AssetRegistryTests(unittest.TestCase):
         (wf_dir / "anime_cinematic_ready.json").write_text(json.dumps({"1": {"class_type": "SaveImage", "inputs": {}}}), encoding="utf-8")
         (wf_dir / "generic_plain.json").write_text(json.dumps({"1": {"class_type": "SaveImage", "inputs": {}}}), encoding="utf-8")
 
-        registry = AssetRegistry(root, asset_root=root)
+        registry = AssetRegistry(root, models_root=root)
         recommendations = registry.recommend_workflows("image", style="anime cinematic", limit=2)
 
         self.assertGreaterEqual(len(recommendations), 2)
@@ -64,7 +64,7 @@ class AssetRegistryTests(unittest.TestCase):
                 "2": {"class_type": "SaveImage", "inputs": {"images": ["1", 0]}},
             },
         )
-        registry = AssetRegistry(root, asset_root=root)
+        registry = AssetRegistry(root, models_root=root)
         validation = registry.validate_workflow("broken_image")
 
         self.assertFalse(validation["valid"])
@@ -91,7 +91,7 @@ class AssetRegistryTests(unittest.TestCase):
                 },
             },
         )
-        registry = AssetRegistry(root, asset_root=root)
+        registry = AssetRegistry(root, models_root=root)
 
         validation = registry.validate_workflow("valid_image")
 
@@ -106,7 +106,7 @@ class AssetRegistryTests(unittest.TestCase):
         """User Given a workflow JSON with an empty node mapping When it is validated Then it is rejected with the existing empty-workflow issue."""
         root = self.make_workspace_tempdir()
         self._write_workflow(root, "empty_workflow", {})
-        registry = AssetRegistry(root, asset_root=root)
+        registry = AssetRegistry(root, models_root=root)
 
         validation = registry.validate_workflow("empty_workflow")
 
@@ -133,7 +133,7 @@ class AssetRegistryTests(unittest.TestCase):
                 "3": {"class_type": "SaveImage", "inputs": {}},
             },
         )
-        registry = AssetRegistry(root, asset_root=root)
+        registry = AssetRegistry(root, models_root=root)
 
         validation = registry.validate_workflow("malformed_nodes")
 
@@ -157,7 +157,7 @@ class AssetRegistryTests(unittest.TestCase):
             "removed_workflow",
             {"1": {"class_type": "SaveImage", "inputs": {}}},
         )
-        registry = AssetRegistry(root, asset_root=root)
+        registry = AssetRegistry(root, models_root=root)
         workflow_path = registry.materialize_workflow(
             registry.get_manifest("removed_workflow")
         )

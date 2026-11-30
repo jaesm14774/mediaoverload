@@ -648,7 +648,7 @@ class StoryCardPlanAndSkillTests(unittest.TestCase):
     @staticmethod
     def planner() -> TaskPlanner:
         project_root = Path(__file__).resolve().parents[1]
-        return TaskPlanner(AssetRegistry(project_root, asset_root=project_root))
+        return TaskPlanner(AssetRegistry(project_root, models_root=project_root))
 
     def plan_for(self, **constraints):
         planner = self.planner()

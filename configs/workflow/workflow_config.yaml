@@ -8,27 +8,28 @@
 #   - audio_prompt: 音訊提示詞節點
 
 workflows:
+  # `name` is the path under the ComfyUI model folder `target_dir` (inside COMFYUI_MODELS_ROOT), `/`-separated.
   # Krea2 uses native ConvRot W4A4 kernels on the RTX 4060 8GB machine.
   # The registry reports these as missing until they are manually installed;
   # the manifest does not auto-download them.
   "krea2_turbo.json":
     summary: "Krea 2 Turbo native W4A4 local T2I profile"
     required_assets:
-      - name: "Krea2-Turbo-W4A4-noLowRank.safetensors"
+      - name: "krea2/Krea2-Turbo-W4A4-noLowRank.safetensors"
         kind: "diffusion_model"
-        target_dir: "ComfyUI/models/diffusion_models"
+        target_dir: "diffusion_models"
         source: "https://huggingface.co/AlperKTS/Krea-2-SVDQuant-ComfyUI/resolve/main/checkpoints/Krea2-Turbo-W4A4-noLowRank.safetensors"
         expected_size: 8057520008
         sha256: "f16df7a51f632d0743fb5402d47609ec0572a0fbcda9a4a2bf971f177bde101f"
-      - name: "Qwen3VL-4B-Instruct-Q4_K_M.gguf"
+      - name: "krea2/Qwen3VL-4B-Instruct-Q4_K_M.gguf"
         kind: "text_encoder"
-        target_dir: "ComfyUI/models/clip"
+        target_dir: "text_encoders"
         source: "https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/Qwen3VL-4B-Instruct-Q4_K_M.gguf"
         expected_size: 2497281664
         sha256: "66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a"
       - name: "qwen_image_vae.safetensors"
         kind: "vae"
-        target_dir: "ComfyUI/models/vae"
+        target_dir: "vae"
         source: "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/vae/qwen_image_vae.safetensors"
         expected_size: 253806246
         sha256: "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f"
@@ -45,24 +46,24 @@ workflows:
     node_aliases:
       load_image: "1"
     required_assets:
-      - name: "flux3-image-klein-int8-convrot.safetensors"
+      - name: "flux3/flux3-image-klein-int8-convrot.safetensors"
         kind: "diffusion_model"
-        target_dir: "ComfyUI/models/diffusion_models"
+        target_dir: "diffusion_models"
         source: "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/main/flux3-image-klein-int8-convrot.safetensors"
         expected_size: 5827874779
-      - name: "qwen3vl_4b_int8_convrot.safetensors"
+      - name: "flux3/qwen3vl_4b_int8_convrot.safetensors"
         kind: "text_encoder"
-        target_dir: "ComfyUI/models/text_encoders"
+        target_dir: "text_encoders"
         source: "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/main/qwen3vl_4b_int8_convrot.safetensors"
         expected_size: 4858559240
-      - name: "flux2-vae.safetensors"
+      - name: "flux3/flux2-vae.safetensors"
         kind: "vae"
-        target_dir: "ComfyUI/models/vae"
+        target_dir: "vae"
         source: "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/main/flux2-vae.safetensors"
         expected_size: 336211292
-      - name: "qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors"
+      - name: "flux3/qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors"
         kind: "text_encoder"
-        target_dir: "ComfyUI/models/text_encoders"
+        target_dir: "text_encoders"
         source: "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/main/qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors"
         expected_size: 6724090780
 

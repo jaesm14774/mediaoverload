@@ -5,7 +5,7 @@ services:
       # 開發模式：掛載整個專案目錄
       - .:/app
       - ./output:/app/output
-      - D:/ComfyUI_windows_portable:/comfyui:ro
+      - E:/comfyui_extra/models:/comfyui_models:ro
     env_file:
       - media_overload.env
     restart: always
@@ -16,6 +16,8 @@ services:
         max-file: "3"
     environment:
       - TZ=Asia/Taipei
+      # The models folder is mounted read-only here; env_file carries the host path.
+      - COMFYUI_MODELS_ROOT=/comfyui_models
       # Ollama runs on the Windows host, not inside this scheduler container.
       - OLLAMA_API_BASE_URL=http://host.docker.internal:11434
       # The MySQL container publishes its host port (8787 -> 3306); localhost

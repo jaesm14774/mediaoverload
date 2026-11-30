@@ -16,7 +16,7 @@ def test_user_given_a_story_or_edit_route_when_workflows_are_selected_then_krea_
     """User Given image and story-transition routes When their workflows are selected Then Krea2 creates source images, FLUX edits changed landing frames, and H3 renders video."""
     workflow_dir = REPO / "configs" / "workflow"
     graph = json.loads((workflow_dir / f"{WORKFLOW_NAME}.json").read_text(encoding="utf-8"))
-    registry = AssetRegistry(REPO / "agentic", asset_root=REPO)
+    registry = AssetRegistry(REPO / "agentic", models_root=REPO)
     manifest = registry.get_manifest(WORKFLOW_NAME)
     metadata = yaml.safe_load((workflow_dir / "workflow_config.yaml").read_text(encoding="utf-8"))[
         "workflows"
@@ -43,10 +43,10 @@ def test_user_given_a_story_or_edit_route_when_workflows_are_selected_then_krea_
     assert metadata["node_aliases"]["load_image"] in graph
 
     expected_assets = {
-        "flux3-image-klein-int8-convrot.safetensors",
-        "qwen3vl_4b_int8_convrot.safetensors",
-        "flux2-vae.safetensors",
-        "qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors",
+        "flux3/flux3-image-klein-int8-convrot.safetensors",
+        "flux3/qwen3vl_4b_int8_convrot.safetensors",
+        "flux3/flux2-vae.safetensors",
+        "flux3/qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors",
     }
     assert {asset.name for asset in manifest.required_assets} == expected_assets
     assert all(asset.expected_size and asset.expected_size > 0 for asset in manifest.required_assets)

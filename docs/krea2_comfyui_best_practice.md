@@ -17,9 +17,9 @@ user prompt -> Krea 2 Turbo -> six still candidates -> human review
 
 `configs/workflow/krea2_turbo.json` uses:
 
-- Stock ComfyUI `UNETLoader` with `Krea2-Turbo-W4A4-noLowRank.safetensors`.
+- Stock ComfyUI `UNETLoader` with `krea2\Krea2-Turbo-W4A4-noLowRank.safetensors`.
 - Native ConvRot W4A4 quantized operations and ComfyUI dynamic VRAM loading.
-- `CLIPLoaderGGUF` with `Qwen3VL-4B-Instruct-Q4_K_M.gguf`, type `krea2`.
+- `CLIPLoaderGGUF` with `krea2\Qwen3VL-4B-Instruct-Q4_K_M.gguf`, type `krea2`.
 - `qwen_image_vae.safetensors`.
 - 8 steps, Euler/simple, CFG 1, zeroed negative conditioning.
 
@@ -38,9 +38,9 @@ adaptation, rather than an official Krea img2img template.
 ## Verified model assets
 
 ```text
-D:\ComfyUI_windows_portable\ComfyUI\models\diffusion_models\Krea2-Turbo-W4A4-noLowRank.safetensors
-D:\ComfyUI_windows_portable\ComfyUI\models\clip\Qwen3VL-4B-Instruct-Q4_K_M.gguf
-D:\ComfyUI_windows_portable\ComfyUI\models\vae\qwen_image_vae.safetensors
+E:\comfyui_extra\models\diffusion_models\krea2\Krea2-Turbo-W4A4-noLowRank.safetensors
+E:\comfyui_extra\models\text_encoders\krea2\Qwen3VL-4B-Instruct-Q4_K_M.gguf
+E:\comfyui_extra\models\vae\qwen_image_vae.safetensors
 ```
 
 The diffusion asset is 8,057,520,008 bytes, SHA-256

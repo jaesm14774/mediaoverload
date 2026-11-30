@@ -42,7 +42,7 @@ from agentic.app.character_publishing import (
     _review_stage_status,
     collect_media_paths_from_run_result,
 )
-from agentic.app.generation_routing import _resolve_routing_asset_root
+from agentic.assets.registry import resolve_models_root
 from agentic.app.character_payload import build_goal_payload_from_character_config
 
 
@@ -268,8 +268,7 @@ def _run_character_workflow(
             ),
             runtime=replace(
                 runtime,
-                asset_root=runtime.asset_root
-                or _resolve_routing_asset_root(repo_root, runtime.comfy_root),
+                models_root=str(resolve_models_root(runtime.models_root) or "") or None,
             ),
         ),
         recorder=recorder,
@@ -340,7 +339,7 @@ def _run_character_workflow(
         output_root=Path(payload["resolved_output_dir"]),
         comfy_host=runtime.comfy_host,
         comfy_port=runtime.comfy_port,
-        comfy_root=Path(runtime.comfy_root).resolve() if runtime.comfy_root else None,
+        models_root=Path(runtime.models_root).resolve() if runtime.models_root else None,
         run_id=run_id,
         logger=logger,
         recorder=recorder,
