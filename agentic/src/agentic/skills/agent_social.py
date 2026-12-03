@@ -17,6 +17,11 @@ from agentic.runtime.platform_content import (
     sanitize_hashtags,
 )
 from agentic.runtime.platform_limits import fit_twitter_hashtags, join_post_text
+from agentic.runtime.post_approval import (
+    DEFAULT_POST_APPROVAL_TIMEOUT_SECONDS,
+    PostApprovalError,
+    replace_approved_video,
+)
 from agentic.runtime.post_strategy import resolve_post_strategy
 from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.registry import SkillRegistry, ToolRegistry
@@ -425,6 +430,60 @@ class AgentSocialSkills:
         return SkillResult(status=skill_status, outputs=outputs, logs=["Dispatched a social publishing action."])
 
     def select_best_assets(self, context: SkillContext) -> SkillResult:
+        result = self._select_reviewed_assets(context)
+        if context.node.inputs.get("post_approval_command") and result.status == "success":
+            return self._replace_approved_media(context, result)
+        return result
+
+    def _replace_approved_media(self, context: SkillContext, result: SkillResult) -> SkillResult:
+        """Hand publishing the upgraded copy of the approved video, or fail without publishing."""
+        selected = list(result.outputs.get("selected_assets") or [])
+        try:
+            if (
+                result.outputs.get("review_mode") != "discord"
+                or result.outputs.get("review_status") != "approved"
+            ):
+                raise PostApprovalError("Replacing media requires an explicit Discord approval.")
+            if len(selected) != 1:
+                raise PostApprovalError(f"Expected exactly one approved video, got {len(selected)}.")
+            output_dir = context.plan.goal.constraints.get("output_dir") or self.output_root
+            evidence = replace_approved_video(
+                selected[0],
+                context.node.inputs["post_approval_command"],
+                Path(str(output_dir)) / "post_approval",
+                int(
+                    context.node.inputs.get("post_approval_timeout_seconds")
+                    or DEFAULT_POST_APPROVAL_TIMEOUT_SECONDS
+                ),
+            )
+        except Exception as exc:
+            # "failed" is final: a retryable status would open a second Discord review.
+            return SkillResult(
+                status="failed",
+                outputs={
+                    **result.outputs,
+                    "media_paths": [],
+                    "selected_assets": [],
+                    "selected_count": 0,
+                    "publish_ready": False,
+                    "post_approval_error": f"{type(exc).__name__}: {exc}",
+                },
+                logs=[f"Nothing was published: post-approval media replacement failed. {exc}"],
+            )
+        replacement = evidence["replacement_path"]
+        return SkillResult(
+            status="success",
+            outputs={
+                **result.outputs,
+                "media_paths": [replacement],
+                "selected_assets": [replacement],
+                "post_approval": evidence,
+            },
+            metrics=result.metrics,
+            logs=[*result.logs, f"Replaced the approved draft with {replacement} before publishing."],
+        )
+
+    def _select_reviewed_assets(self, context: SkillContext) -> SkillResult:
         media_paths = self._asset_review_media_paths(context)
         policy = self._asset_review_policy(context, media_paths)
         candidates = self._prepare_asset_review_candidates(
@@ -466,6 +525,7 @@ class AgentSocialSkills:
             return selection_result
         selected = selection_result
         review_mode = str(getattr(decision, "review_mode", "automatic"))
+        review_status = str(getattr(decision, "status", "")).strip().lower()
         reviewer = str(getattr(decision, "reviewer", ""))
         review_session_id = str(getattr(decision, "session_id", ""))
         review_session_path = str(getattr(decision, "session_path", ""))
@@ -519,6 +579,7 @@ class AgentSocialSkills:
                 "prompt_mode": str(bundle.get("prompt_mode", "template")),
                 "review_decision": "approved" if review_mode == "discord" else "automatic",
                 "review_mode": review_mode,
+                "review_status": review_status,
                 "reviewer": reviewer,
                 "review_session_id": review_session_id,
                 "review_session_path": review_session_path,

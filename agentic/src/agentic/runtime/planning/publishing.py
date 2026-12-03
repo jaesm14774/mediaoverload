@@ -39,6 +39,7 @@ def build_publish_review(context: PlanningContext, goal: GoalRequest) -> Executi
     dry_run = bool(goal.constraints.get("dry_run", True))
     selection_limit = int(goal.constraints.get("selection_limit") or 10)
     serial_publish = bool(goal.constraints.get("serial_mode"))
+    post_approval_command = list(goal.constraints.get("post_approval_command") or [])
     nodes = [
         ExecutionNode(
             node_id="ingest-media",
@@ -61,6 +62,16 @@ def build_publish_review(context: PlanningContext, goal: GoalRequest) -> Executi
                         "require_human_review": True,
                     }
                     if serial_publish
+                    else {}
+                ),
+                **(
+                    {
+                        "post_approval_command": post_approval_command,
+                        "post_approval_timeout_seconds": goal.constraints.get(
+                            "post_approval_timeout_seconds"
+                        ),
+                    }
+                    if post_approval_command
                     else {}
                 ),
                 "review_all_candidates": bool(
