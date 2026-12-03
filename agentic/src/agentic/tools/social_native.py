@@ -14,7 +14,13 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import requests
 from dotenv import dotenv_values, load_dotenv
 
-from agentic.runtime.platform_limits import THREADS_TEXT_MAX
+from agentic.runtime.platform_limits import THREADS_TEXT_MAX, fit_twitter_text, join_post_text
+from agentic.tools.browser_cdp import (
+    BrowserCdpConfig,
+    BrowserCdpUnconfirmedError,
+    check_browser_health,
+    publish_via_browser,
+)
 from agentic.tools.ffmpeg_adapter import FFmpegAdapter
 from agentic.tools.threads_oauth import (
     ThreadsOAuthError,
@@ -62,7 +68,10 @@ class SocialMediaManager:
             receipt = getattr(platform, "last_publish_receipt", None)
             if isinstance(receipt, dict):
                 self.publish_receipts[platform_name] = dict(receipt)
-            if platform_name.lower() in {"facebook", "threads", "youtube"}:
+            if platform_name.lower() in {"facebook", "facebook_profile", "threads", "youtube"} or (
+                platform_name.lower() == "twitter"
+                and getattr(platform, "mode", "api") == "browser_cdp"
+            ):
                 if not result:
                     raise RuntimeError(f"{platform_name} publisher returned false")
                 if not isinstance(receipt, dict) or not receipt.get("verified"):
@@ -211,6 +220,38 @@ class BaseConfigPlatform:
         self.last_publish_receipt = receipt
         return receipt
 
+    def _publish_in_browser(
+        self, platform: str, post: MediaPost, config: BrowserCdpConfig | None
+    ) -> bool:
+        try:
+            receipt = publish_via_browser(
+                platform,
+                caption=post.caption or "",
+                hashtags=post.hashtags,
+                media_paths=list(post.media_paths),
+                config=config,
+            )
+        except BrowserCdpUnconfirmedError:
+            # Kept as a receipt so that nothing downstream sends the same post again.
+            self._record_publish_receipt(
+                platform=platform,
+                external_id="",
+                status="unconfirmed",
+                verified=False,
+                visibility="unknown",
+                details={"delivery": "chrome_cdp"},
+            )
+            raise
+        self._record_publish_receipt(
+            platform=platform,
+            external_id=str(receipt.get("external_id") or ""),
+            status=str(receipt.get("status") or "published"),
+            verified=bool(receipt.get("verified")),
+            visibility=str(receipt.get("visibility") or "unknown"),
+            details=dict(receipt.get("details") or {}),
+        )
+        return bool(receipt.get("verified"))
+
     def _config_path(self) -> Path:
         return Path(self.config_folder_path) / self.prefix if self.prefix else Path(self.config_folder_path)
 
@@ -240,17 +281,39 @@ class BaseConfigPlatform:
 
 
 class TwitterPlatform(BaseConfigPlatform):
-    def __init__(self, config_folder_path: str, prefix: str = "") -> None:
+    def __init__(
+        self,
+        config_folder_path: str = "",
+        prefix: str = "",
+        *,
+        platform_config: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(config_folder_path, prefix)
+        self.platform_config = dict(platform_config or {})
+        self.mode = "api"
+        self.browser_config: BrowserCdpConfig | None = None
         self.client_v1 = None
         self.client_v2 = None
         self.load_config()
         self.authenticate()
 
     def load_config(self) -> None:
-        load_dotenv(self._config_path() / "twitter.env")
+        if self.config_folder_path:
+            env_path = self._config_path() / "twitter.env"
+            if env_path.exists():
+                load_dotenv(env_path)
+        configured_mode = str(
+            self.platform_config.get("mode") or os.getenv("TWITTER_MODE") or "api"
+        ).strip().lower()
+        self.mode = configured_mode or "api"
+        if self.mode == "browser_cdp":
+            self.browser_config = BrowserCdpConfig.from_options(self.platform_config)
 
     def authenticate(self) -> None:
+        if self.mode == "browser_cdp":
+            check_browser_health(self.browser_config)
+            return
+
         import tweepy
 
         api_key = os.getenv("TWITTER_API_KEY")
@@ -283,11 +346,10 @@ class TwitterPlatform(BaseConfigPlatform):
         )
 
     def upload_post(self, post: MediaPost) -> bool:
-        text = post.caption or ""
-        if post.hashtags:
-            text = f"{text}\n{post.hashtags}" if text else str(post.hashtags)
-        if len(text) > 280:
-            text = text[:277] + "..."
+        if self.mode == "browser_cdp":
+            return self._publish_in_browser("twitter", post, self.browser_config)
+
+        text = fit_twitter_text(join_post_text(post.caption, post.hashtags))
 
         media_ids: list[int] = []
         if post.media_paths:
@@ -331,6 +393,34 @@ class TwitterPlatform(BaseConfigPlatform):
                 raise RuntimeError(f"Twitter video processing failed for media_id={media_id}")
             time.sleep(int(processing.get("check_after_secs", 5)))
         raise tweepy.TweepyException(f"Twitter video processing timed out for media_id={media_id}")
+
+
+class FacebookProfilePlatform(BaseConfigPlatform):
+    def __init__(
+        self,
+        config_folder_path: str = "",
+        prefix: str = "",
+        *,
+        platform_config: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(config_folder_path, prefix)
+        self.platform_config = dict(platform_config or {})
+        self.browser_config: BrowserCdpConfig | None = None
+        self.load_config()
+        self.authenticate()
+
+    def load_config(self) -> None:
+        if self.config_folder_path:
+            env_path = self._config_path() / "facebook_profile.env"
+            if env_path.exists():
+                load_dotenv(env_path)
+        self.browser_config = BrowserCdpConfig.from_options(self.platform_config)
+
+    def authenticate(self) -> None:
+        check_browser_health(self.browser_config)
+
+    def upload_post(self, post: MediaPost) -> bool:
+        return self._publish_in_browser("facebook_profile", post, self.browser_config)
 
 
 class FacebookPlatform(BaseConfigPlatform):
@@ -1858,7 +1948,17 @@ class PublishingService:
     def register_platform(self, platform_name: str, platform_config: dict[str, Any]) -> None:
         normalized = platform_name.lower()
         if normalized == "twitter":
-            platform = TwitterPlatform(platform_config["config_folder_path"], platform_config.get("prefix", ""))
+            platform = TwitterPlatform(
+                platform_config.get("config_folder_path", ""),
+                platform_config.get("prefix", ""),
+                platform_config=platform_config,
+            )
+        elif normalized == "facebook_profile":
+            platform = FacebookProfilePlatform(
+                platform_config.get("config_folder_path", ""),
+                platform_config.get("prefix", ""),
+                platform_config=platform_config,
+            )
         elif normalized == "facebook":
             platform = FacebookPlatform(platform_config["config_folder_path"], platform_config.get("prefix", ""))
         elif normalized == "instagram_graph":

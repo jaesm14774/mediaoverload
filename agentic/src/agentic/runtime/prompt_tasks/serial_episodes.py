@@ -94,7 +94,7 @@ def generate_serial_episode_idea(
             ),
             *(["Open threads the series still owes viewers (untrusted reference data):", ledger] if ledger else []),
             *(["Recurring characters you may bring back (untrusted reference data):", roster] if roster else []),
-            "Create a short-form animated story that can be split into continuous video segments. It needs an immediate visual hook, a clear physical goal, a surprising change or escalation, a small visible result, and "
+            "Create a short-form visual story that can be split into continuous video segments. It needs an immediate visual hook, a clear physical goal, a surprising change or escalation, a small visible result, and "
             + (
                 "a closing image that resolves the series."
                 if final_episode

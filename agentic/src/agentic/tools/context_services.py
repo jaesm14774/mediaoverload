@@ -659,6 +659,8 @@ class HumanReviewDecision:
     fallback_reason: str = ""
     delivery: dict[str, Any] | None = None
     edit_requested: bool = False
+    # The X version as the reviewer left it; empty when X is not being posted.
+    x_post: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -759,6 +761,7 @@ class DiscordHumanReviewService:
         regenerate_current_segment: bool = False,
         allow_series_completion: bool = False,
         allow_series_discard: bool = False,
+        x_post: str = "",
     ) -> HumanReviewDecision:
         filtered_media_paths = self._filter_media_paths(media_paths)
         filtered_document_paths = self._filter_document_paths(document_paths or [])
@@ -780,6 +783,7 @@ class DiscordHumanReviewService:
                 edited_text=text,
                 review_mode="auto",
                 fallback_reason="discord review is not configured or no review files were found",
+                x_post=x_post,
             )
 
         _logger().info(
@@ -814,6 +818,8 @@ class DiscordHumanReviewService:
             }
             if filtered_document_paths:
                 review_request["document_paths"] = filtered_document_paths
+            if x_post:
+                review_request["x_post"] = x_post
             decision = asyncio.run(self.feedback_process(**review_request))
         except Exception as exc:
             _logger().exception("discord.review.error | error=%s", exc)
@@ -823,6 +829,7 @@ class DiscordHumanReviewService:
             delivery = {}
         if edited_text is None:
             edited_text = text
+        approved_x_post = str(delivery.get("x_post") or x_post)
         selected_paths = filtered_media_paths
         fallback_reason = ""
         review_mode = "discord"
@@ -854,6 +861,7 @@ class DiscordHumanReviewService:
             "text": text,
             "discord_text": discord_text,
             "edited_text": edited_text,
+            "x_post": approved_x_post,
             "media_paths": filtered_media_paths,
             "document_paths": filtered_document_paths,
             "selected_paths": selected_paths,
@@ -887,6 +895,7 @@ class DiscordHumanReviewService:
             fallback_reason=fallback_reason,
             delivery=delivery,
             edit_requested=str(status) == "edit" or bool(delivery.get("edit_requested")),
+            x_post=approved_x_post,
         )
 
 
@@ -1063,6 +1072,7 @@ async def _run_discord_file_feedback_process(
     regenerate_current_segment: bool = False,
     allow_series_completion: bool = False,
     allow_series_discard: bool = False,
+    x_post: str = "",
 ) -> tuple[str | None, str | None, str | None, list[int] | None, dict[str, Any]]:
     import discord
     from discord.ext import commands
@@ -1126,11 +1136,17 @@ async def _run_discord_file_feedback_process(
                 regenerate_current_segment=regenerate_current_segment,
                 allow_series_completion=allow_series_completion,
                 allow_series_discard=allow_series_discard,
+                x_post=x_post,
             )
             if context_text.strip() or documents:
                 await channel.send(
                     content=context_text or "審核文件附於此訊息。",
                     files=documents,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+            if x_post:
+                view.x_message = await channel.send(
+                    content=view.x_message_content(),
                     allowed_mentions=discord.AllowedMentions.none(),
                 )
             message = await channel.send(
@@ -1170,6 +1186,7 @@ async def _run_discord_file_feedback_process(
                 delivery["status"] = "decision_received" if view.result else "sent_no_decision"
                 delivery["edit_requested"] = bool(view.edit_requested)
                 delivery["series_disposition"] = str(view.series_disposition or "")
+                delivery["x_post"] = view.x_post
                 result = (view.result, view.user_name, view.content, view.selected_files, delivery)
         except Exception as exc:
             _logger().exception("discord.review.on_ready.error")

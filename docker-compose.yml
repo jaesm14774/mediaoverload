@@ -20,6 +20,8 @@ services:
       - COMFYUI_MODELS_ROOT=/comfyui_models
       # Ollama runs on the Windows host, not inside this scheduler container.
       - OLLAMA_API_BASE_URL=http://host.docker.internal:11434
+      # The logged-in Chrome is on the Windows host, reached through scripts/chrome_cdp_bridge.py.
+      - BROWSER_CDP_BRIDGE_URL=http://host.docker.internal:9225
       # The MySQL container publishes its host port (8787 -> 3306); localhost
       # inside this container would point back to media-scheduler itself.
       - mysql_host=host.docker.internal

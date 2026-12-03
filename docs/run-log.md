@@ -30,7 +30,7 @@ Run Log 是寫進 MySQL 的營運帳本，回答「跑了什麼、人有沒有�
 | `strategy` / `media_type` / `workflow_name` / `character_name` | 路由結果 |
 | `prompt` | 實際使用的 prompt |
 | `news_title` / `news_url` | 新聞驅動時的來源 |
-| `status` | `running`、`success`、`failed`、`regeneration_requested`、`awaiting_user_action` |
+| `status` | `running`、`success`、`failed`、`regeneration_requested` |
 | `review_outcome` | 審核結論，見下表；連載 run 為 `NULL`（結論在連載帳本） |
 | `dry_run` | 發布是否為 dry run |
 | `failure_reason` | 失敗原因 |
@@ -51,8 +51,8 @@ Run Log 是寫進 MySQL 的營運帳本，回答「跑了什麼、人有沒有�
 
 | 欄位 | 說明 |
 |---|---|
-| `platform` | `twitter`、`facebook`、`instagram_graph`、`threads`、`youtube`、`facebook_profile_handoff` |
-| `outcome` | `published`、`failed`、`skipped`（原因在 `error`）、`awaiting_user_action` |
+| `platform` | `twitter`、`facebook`、`instagram_graph`、`threads`、`youtube`、`facebook_profile` |
+| `outcome` | `published`、`failed`、`skipped`（原因在 `error`） |
 | `external_id` / `receipt_status` / `visibility` / `verified` | 平台回傳的收據 |
 | `receipt_details` | 收據細節 JSON（如 Threads permalink） |
 | `caption` / `media_paths` | 實際送出的文案與媒體 |
@@ -102,6 +102,5 @@ SELECT run_id, strategy, started_at FROM runs WHERE status = 'running' AND start
 
 ## 已知限制
 
-- Facebook Profile handoff 的貼文網址是之後人工回填的，Run Log 只記到 `awaiting_user_action`。
 - 連載影片（`serial_video`）只在 `runs` 留一列；審核與發布在連載帳本。
 - 同一個 run 內審核節點若被重試，只有帶 `review_decision` 的紀錄會被記錄。

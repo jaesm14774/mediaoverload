@@ -9,17 +9,16 @@ from agentic.app.creative_profiles import DEFAULT_STYLE_MODEL
 from agentic.app.style_catalog import StyleLibrary
 from agentic.runtime.contracts import DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS
 from agentic.runtime.yaml_config import safe_yaml_load
-from agentic.tools.publishing_adapter import FACEBOOK_PROFILE_HANDOFF_PLATFORM
 from agentic.app.character_requests import SUBJECT_MODE_SINGLE
 
 
 SUPPORTED_PUBLISH_PLATFORMS = {
     "twitter",
     "facebook",
+    "facebook_profile",
     "instagram_graph",
     "threads",
     "youtube",
-    FACEBOOK_PROFILE_HANDOFF_PLATFORM,
 }
 
 

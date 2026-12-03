@@ -22,6 +22,7 @@
 - [game_sprite.md](game_sprite.md)：Game Sprite 輸出契約
 - [run-log.md](run-log.md)：Run Log 營運帳本
 - [llm-providers.md](llm-providers.md)：文字 LLM 供應商、備援鏈與 token 帳
+- [browser-cdp-publishing.md](browser-cdp-publishing.md)：透過 Chrome CDP 發佈至 Facebook 個人帳號與 X / Twitter 的邊界與橋接架構
 
 ## guide
 
@@ -42,5 +43,6 @@
 - [comfyui-model-swap-scheduling.md](comfyui-model-swap-scheduling.md)：換模型排程研究與方案
 - [pixelle-video-study.md](pixelle-video-study.md)：Pixelle-Video 研究，素材導向流程與非 H3 輸出的音訊後製
 - [cinecode-study.md](cinecode-study.md)：cinecode 研究，Code as Frame 的整合方案與本機 spike 實測
+- [manju-laoli-study.md](manju-laoli-study.md)：漫剧老李研究，serial_video 的劇情缺口與非二次元角色的寫死點
 
 `oauth/` 是 OAuth 申請用的靜態頁面（隱私權與條款），不屬於上述文件。

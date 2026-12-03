@@ -12,6 +12,9 @@ configs/social_media/**/*.json
 configs/social_media/**/*.env
 configs/social_media/discord/*.env
 
+# 登入中的瀏覽器 Profile 不可打包進 image
+configs/social_media/chrome_cdp_profile/
+
 # 輸出和暫存
 output/
 logs/

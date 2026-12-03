@@ -1,0 +1,942 @@
+from __future__ import annotations
+
+import html
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Iterator
+from urllib.parse import parse_qs
+
+import requests
+from PIL import Image
+from playwright.sync_api import Browser, sync_playwright
+
+from agentic.tools.browser_cdp import (
+    BrowserCdpAuthError,
+    BrowserCdpConfig,
+    BrowserCdpError,
+    BrowserCdpUnconfirmedError,
+    publish_via_browser,
+)
+from agentic.tools.social_services import SocialServiceTools
+from scripts.chrome_cdp_bridge import (
+    clone_chrome_profile,
+    create_bridge_server,
+    ensure_chrome_running,
+    list_chrome_profiles,
+)
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _find_chrome_executable() -> str:
+    candidates = [
+        os.getenv("CHROME_EXECUTABLE_PATH", "").strip(),
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        "/usr/bin/google-chrome",
+        "/usr/bin/chromium",
+    ]
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return candidate
+    raise RuntimeError("Chrome executable not found for real CDP test")
+
+
+# The fake pages mirror the DOM observed on the real facebook.com / x.com composers
+# (2026-12-03). The Facebook mutation name and story_create fields come from the
+# scripts facebook.com loads; only a real submitted post can confirm the live reply.
+_FACEBOOK_HTML = """<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><title>Facebook</title></head>
+<body>
+  <div id="feed">
+    <a href="/friend/posts/999">朋友的貼文</a>
+    <div role="button" tabindex="0" id="open-composer"><span>在想些什麼？</span></div>
+  </div>
+  <div id="modal-root"></div>
+  <script>
+    const draft = "__DRAFT__";
+    const state = { files: [] };
+    document.getElementById("open-composer").addEventListener("click", () => {
+      if (document.querySelector('div[role="dialog"]')) return;
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      dialog.innerHTML = `
+        <form>
+          <div role="textbox" contenteditable="true" aria-label="在想些什麼？"></div>
+          <input type="file" id="fb-file" multiple accept="image/*,video/*" style="display:none" />
+          <div id="attachments"></div>
+          <div role="button" tabindex="0"><div>貼文分享對象</div><div>所有人</div></div>
+          <div role="button" aria-label="發佈" aria-disabled="true" id="submit-btn">發佈</div>
+        </form>
+      `;
+      document.getElementById("modal-root").appendChild(dialog);
+      const editor = dialog.querySelector('[contenteditable="true"]');
+      editor.innerText = draft;
+      const fileInput = dialog.querySelector("#fb-file");
+      const submitBtn = dialog.querySelector("#submit-btn");
+      const refresh = () => {
+        const ready = Boolean(editor.innerText.trim() || state.files.length);
+        submitBtn.setAttribute("aria-disabled", ready ? "false" : "true");
+      };
+      editor.addEventListener("input", refresh);
+      // The real composer asks before a page with a filled draft is left.
+      window.addEventListener("beforeunload", (event) => {
+        if (dialog.isConnected && editor.innerText.trim()) event.preventDefault();
+      });
+      fileInput.addEventListener("change", () => {
+        state.files = Array.from(fileInput.files || []).map((f) => f.name);
+        dialog.querySelector("#attachments").innerHTML = state.files
+          .map((n) => `<div role="button" aria-label="${n.endsWith(".mp4") ? "移除影片" : "移除相片"}">x</div>`)
+          .join("");
+        refresh();
+      });
+      submitBtn.addEventListener("click", () => {
+        if (submitBtn.getAttribute("aria-disabled") === "true") return;
+        fetch("/api/graphql/", {
+          method: "POST",
+          body: new URLSearchParams({
+            fb_api_req_friendly_name: "ComposerStoryCreateMutation",
+            variables: JSON.stringify({ text: editor.innerText, files: state.files })
+          })
+        }).then(() => dialog.remove());
+      });
+    });
+  </script>
+</body>
+</html>
+"""
+
+_TWITTER_HTML = """<!doctype html>
+<html lang="zh-tw">
+<head><meta charset="utf-8"><title>首頁 / X</title></head>
+<body>
+  <nav><a href="/kirby_tester" aria-label="個人資料">個人資料</a></nav>
+  <form>
+    <textarea aria-label="有什麼新鮮事？"></textarea>
+    <input type="file" multiple accept="image/*,video/*" />
+    <div id="attachments"></div>
+    <button type="button" id="post-btn" disabled>貼文</button>
+  </form>
+  <article><a href="/someone_else/status/__OTHER_ID__">別人的貼文 Kirby star ride</a></article>
+  <script>
+    const editor = document.querySelector("textarea");
+    const fileInput = document.querySelector('input[type="file"]');
+    const attachments = document.getElementById("attachments");
+    const postBtn = document.getElementById("post-btn");
+    let attached = [];
+    const light = (c) => c <= 0x10ff || (c >= 0x2000 && c <= 0x200d) ||
+      (c >= 0x2010 && c <= 0x201f) || (c >= 0x2032 && c <= 0x2037);
+    const weigh = (s) => Array.from(s).reduce((n, ch) => n + (light(ch.codePointAt(0)) ? 1 : 2), 0);
+    const refresh = () => {
+      postBtn.disabled = weigh(editor.value) > 280 || !(editor.value.trim() || attached.length);
+    };
+    editor.addEventListener("input", refresh);
+    fileInput.addEventListener("change", () => {
+      attached = Array.from(fileInput.files || []).map((f) => f.name);
+      attachments.innerHTML = attached.map((n) => `<button type="button" aria-label="移除 ${n}">x</button>`).join("");
+      refresh();
+    });
+    postBtn.addEventListener("click", () => {
+      if (postBtn.disabled) return;
+      fetch("/api/x-post", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: editor.value, files: attached })
+      }).then(() => {
+        editor.value = "";
+        attached = [];
+        attachments.innerHTML = "";
+        refresh();
+      });
+    });
+  </script>
+</body>
+</html>
+"""
+
+_TWITTER_LOGGED_OUT_HTML = """<!doctype html>
+<html lang="zh-tw">
+<head><meta charset="utf-8"><title>X</title></head>
+<body><a href="/i/jf/onboarding/web?mode=login&amp;redirect_after_login=%2F">登入</a></body>
+</html>
+"""
+
+_CHECKPOINT_HTML = """<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Log in to Facebook</title></head>
+<body>
+  <form action="/login" method="post">
+    <input name="email" type="text" />
+    <input name="pass" type="password" />
+    <button type="submit">Log In</button>
+  </form>
+</body>
+</html>
+"""
+
+
+def _snowflake_id(offset_seconds: float = 0.0) -> int:
+    millis = int((time.time() + offset_seconds) * 1000)
+    return (millis - 1288834974657) << 22
+
+
+class _SiteState:
+    def __init__(self) -> None:
+        self.fb_posts: list[dict[str, object]] = []
+        self.x_posts: list[dict[str, object]] = []
+        self.x_ids: list[int] = []
+        self.fb_draft = ""
+        self.fb_rejects = False
+        self.x_drops_post = False
+        self.x_recent_own_post = False
+        self.x_profile_unreadable = False
+        self.recent_id = _snowflake_id(-20)
+
+
+@contextmanager
+def _serve_social_pages() -> Iterator[tuple[str, _SiteState]]:
+    state = _SiteState()
+
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, body: bytes, content_type: str) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_html(self, html_text: str) -> None:
+            self._send(html_text.encode("utf-8"), "text/html; charset=utf-8")
+
+        def _send_json(self, payload: dict[str, object]) -> None:
+            self._send(json.dumps(payload).encode("utf-8"), "application/json")
+
+        def _profile(self) -> str:
+            if state.x_profile_unreadable:
+                return '<!doctype html><meta charset="utf-8"><p>稍後再試</p>'
+            old = _snowflake_id(-86_400)
+            recent = (
+                [f'<article><a href="/kirby_tester/status/{state.recent_id}">剛剛</a><p>手動發的</p></article>']
+                if state.x_recent_own_post
+                else []
+            )
+            rows = recent + [
+                f'<article><a href="/kirby_tester/status/{tweet_id}">剛剛</a>'
+                f"<p>{html.escape(str(post['text']))}</p></article>"
+                for tweet_id, post in zip(state.x_ids, state.x_posts)
+            ]
+            rows.append(
+                f'<article><a href="/kirby_tester/status/{old}">昨天</a>'
+                "<p>Kirby star ride</p></article>"
+            )
+            return '<!doctype html><meta charset="utf-8">' + "".join(rows)
+
+        def do_GET(self) -> None:
+            if self.path.startswith("/fb/checkpoint"):
+                self._send_html(_CHECKPOINT_HTML)
+            elif self.path.startswith("/fb"):
+                self._send_html(_FACEBOOK_HTML.replace("__DRAFT__", state.fb_draft))
+            elif self.path.startswith("/x/logged-out"):
+                self._send_html(_TWITTER_LOGGED_OUT_HTML)
+            elif self.path.startswith("/x"):
+                self._send_html(_TWITTER_HTML.replace("__OTHER_ID__", str(_snowflake_id())))
+            elif self.path.startswith("/kirby_tester"):
+                self._send_html(self._profile())
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8")
+            if self.path == "/api/graphql/":
+                if state.fb_rejects:
+                    self._send_json({"errors": [{"message": "temporarily blocked"}]})
+                    return
+                state.fb_posts.append(json.loads(parse_qs(raw)["variables"][0]))
+                url = f"http://127.0.0.1:{self.server.server_port}/user/posts/1001"
+                self._send_json(
+                    {"data": {"story_create": {"story_id": "S1", "post_id": "1001", "story": {"url": url}}}}
+                )
+                return
+            if self.path == "/api/x-post":
+                if not state.x_drops_post:
+                    state.x_posts.insert(0, json.loads(raw))
+                    state.x_ids.insert(0, _snowflake_id())
+                self._send_json({"ok": True})
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            del format, args
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        yield f"http://{host}:{port}", state
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+@contextmanager
+def _launch_real_chrome_cdp(user_data_dir: Path) -> Iterator[str]:
+    chrome = _find_chrome_executable()
+    port = _find_free_port()
+    proc = subprocess.Popen(
+        [
+            chrome,
+            f"--remote-debugging-port={port}",
+            f"--user-data-dir={user_data_dir}",
+            "--headless=new",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-gpu",
+            "about:blank",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    cdp_url = f"http://127.0.0.1:{port}"
+    try:
+        for _ in range(50):
+            try:
+                resp = requests.get(f"{cdp_url}/json/version", timeout=0.5)
+                if resp.ok:
+                    break
+            except Exception:
+                pass
+            threading.Event().wait(0.1)
+        else:
+            raise RuntimeError("Real Chrome CDP did not start in time")
+        yield cdp_url
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
+def _open_tabs(cdp_url: str) -> dict[str, str]:
+    targets = requests.get(f"{cdp_url}/json/list", timeout=5).json()
+    return {t["id"]: t["url"] for t in targets if t["type"] == "page"}
+
+
+@contextmanager
+def _attached(cdp_url: str) -> Iterator[Browser]:
+    with sync_playwright() as playwright:
+        yield playwright.chromium.connect_over_cdp(cdp_url)
+
+
+def _history_length(cdp_url: str) -> int:
+    with _attached(cdp_url) as browser:
+        return int(browser.contexts[0].pages[0].evaluate("history.length"))
+
+
+def _window_bounds(cdp_url: str) -> dict[str, int]:
+    with _attached(cdp_url) as browser:
+        session = browser.contexts[0].new_cdp_session(browser.contexts[0].pages[0])
+        return session.send("Browser.getWindowForTarget")["bounds"]
+
+
+def _close_chrome(cdp_url: str) -> None:
+    with _attached(cdp_url) as browser:
+        browser.new_browser_cdp_session().send("Browser.close")
+    for _ in range(100):
+        try:
+            requests.get(f"{cdp_url}/json/version", timeout=0.5)
+        except requests.RequestException:
+            return
+        threading.Event().wait(0.1)
+
+
+class BrowserCdpPublishingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tmp = tempfile.TemporaryDirectory(prefix="browser-cdp-bdd-")
+        cls.root = Path(cls._tmp.name)
+        cls.profile_dir = cls.root / "chrome_profile"
+        cls.profile_dir.mkdir(parents=True, exist_ok=True)
+        cls.output_root = cls.root / "output"
+        cls.output_root.mkdir(parents=True, exist_ok=True)
+        cls.image_path = cls.output_root / "kirby_scene.png"
+        Image.new("RGB", (64, 64), (245, 130, 170)).save(cls.image_path)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._tmp.cleanup()
+
+    def test_user_given_logged_in_chrome_cdp_when_publishing_to_facebook_profile_then_text_and_media_are_posted_with_receipt(
+        self,
+    ) -> None:
+        """User Given a logged-in Chrome CDP session and media When publishing to facebook_profile Then composer attaches media, posts, and records a verified receipt."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            config = BrowserCdpConfig(
+                cdp_url=cdp_url,
+                facebook_url=f"{base_url}/fb",
+                action_delay_seconds=0.0,
+                screenshot_dir=self.output_root / "screenshots",
+            )
+            receipt = publish_via_browser(
+                "facebook_profile",
+                caption="卡比今天也在散步",
+                hashtags="#Kirby",
+                media_paths=[str(self.image_path)],
+                config=config,
+            )
+
+        self.assertTrue(receipt["verified"])
+        self.assertEqual(receipt["visibility"], "public")
+        self.assertEqual(receipt["status"], "published")
+        self.assertIn("/posts/1001", receipt["external_id"])
+        self.assertEqual(len(state.fb_posts), 1)
+        self.assertIn("卡比今天也在散步", str(state.fb_posts[0]["text"]))
+        self.assertIn("#Kirby", str(state.fb_posts[0]["text"]))
+        self.assertEqual(state.fb_posts[0]["files"], ["kirby_scene.png"])
+
+    def test_user_given_logged_in_chrome_cdp_when_publishing_to_twitter_then_tweet_and_media_are_posted_with_receipt(
+        self,
+    ) -> None:
+        """User Given a logged-in Chrome CDP session and media When publishing to twitter Then tweet and media post via browser and return a verified status receipt."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            config = BrowserCdpConfig(
+                cdp_url=cdp_url,
+                twitter_url=f"{base_url}/x/home",
+                action_delay_seconds=0.0,
+                screenshot_dir=self.output_root / "screenshots",
+            )
+            receipt = publish_via_browser(
+                "twitter",
+                caption="Kirby star ride",
+                hashtags="#Kirby",
+                media_paths=[str(self.image_path)],
+                config=config,
+            )
+
+        self.assertTrue(receipt["verified"])
+        self.assertEqual(receipt["visibility"], "public")
+        self.assertEqual(receipt["status"], "published")
+        self.assertTrue(
+            receipt["external_id"].endswith(f"/kirby_tester/status/{state.x_ids[0]}")
+        )
+        self.assertEqual(len(state.x_posts), 1)
+        self.assertIn("Kirby star ride", str(state.x_posts[0]["text"]))
+        self.assertEqual(state.x_posts[0]["files"], ["kirby_scene.png"])
+
+    def test_user_given_checkpoint_or_login_screen_when_publishing_via_cdp_then_fail_fast_and_save_screenshot(
+        self,
+    ) -> None:
+        """User Given Chrome CDP lands on a login or checkpoint page When publishing is attempted Then it aborts before typing, saves a failure screenshot, and raises BrowserCdpAuthError."""
+        screenshot_dir = self.output_root / "auth_errors"
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            config = BrowserCdpConfig(
+                cdp_url=cdp_url,
+                facebook_url=f"{base_url}/fb/checkpoint",
+                action_delay_seconds=0.0,
+                screenshot_dir=screenshot_dir,
+            )
+            with self.assertRaises(BrowserCdpAuthError):
+                publish_via_browser(
+                    "facebook_profile",
+                    caption="Should never post",
+                    media_paths=[str(self.image_path)],
+                    config=config,
+                )
+
+        self.assertEqual(state.fb_posts, [])
+        self.assertTrue(list(screenshot_dir.glob("*.png")))
+
+    def test_user_given_docker_bridge_server_when_publishing_container_paths_then_bridge_maps_paths_and_records_manifest(
+        self,
+    ) -> None:
+        """User Given the Windows host bridge is running When SocialServiceTools publishes facebook_profile and twitter via bridge_url Then container paths resolve to host output files and publish_manifest.json records public receipts."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            bridge = create_bridge_server(
+                host="127.0.0.1",
+                port=0,
+                repo_root=self.root,
+                allowed_output_root=self.output_root,
+                auth_token="secret-bridge-token",
+                base_config=BrowserCdpConfig(
+                    cdp_url=cdp_url,
+                    facebook_url=f"{base_url}/fb",
+                    twitter_url=f"{base_url}/x/home",
+                        action_delay_seconds=0.0,
+                ),
+            )
+            bridge_thread = threading.Thread(target=bridge.serve_forever, daemon=True)
+            bridge_thread.start()
+            try:
+                bridge_url = f"http://127.0.0.1:{bridge.server_port}"
+                tools = SocialServiceTools(self.output_root)
+                result = tools.publish_social(
+                    {
+                        "media_paths": ["/app/output/kirby_scene.png"],
+                        "caption": "Bridge test post",
+                        "hashtags": "#Kirby",
+                        "platforms": ["facebook_profile", "twitter"],
+                        "platform_configs": {
+                            "facebook_profile": {
+                                "bridge_url": bridge_url,
+                                "bridge_token": "secret-bridge-token",
+                            },
+                            "twitter": {
+                                "mode": "browser_cdp",
+                                "bridge_url": bridge_url,
+                                "bridge_token": "secret-bridge-token",
+                            },
+                        },
+                        "manifest_dir": str(self.output_root),
+                    }
+                )
+            finally:
+                bridge.shutdown()
+                bridge.server_close()
+                bridge_thread.join(timeout=2)
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["publication_state"], "published")
+        self.assertTrue(result["publicly_visible"])
+        self.assertTrue(result["publish_receipts"]["facebook_profile"]["verified"])
+        self.assertTrue(result["publish_receipts"]["twitter"]["verified"])
+        self.assertEqual(len(state.fb_posts), 1)
+        self.assertEqual(len(state.x_posts), 1)
+
+    def test_user_given_safe_poc_publish_mode_when_dispatching_browser_platforms_then_live_posting_is_blocked(
+        self,
+    ) -> None:
+        """User Given publish_mode is safe_poc When dispatching facebook_profile or twitter Then live browser posting is blocked."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            tools = SocialServiceTools(self.output_root)
+            result = tools.publish_social(
+                {
+                    "media_paths": [str(self.image_path)],
+                    "caption": "Safe POC should not post",
+                    "platforms": ["facebook_profile", "twitter"],
+                    "publish_mode": "safe_poc",
+                    "platform_configs": {
+                        "facebook_profile": {
+                            "cdp_url": cdp_url,
+                            "facebook_url": f"{base_url}/fb",
+                        },
+                        "twitter": {
+                            "mode": "browser_cdp",
+                            "cdp_url": cdp_url,
+                            "twitter_url": f"{base_url}/x/home",
+                        },
+                    },
+                }
+            )
+
+        self.assertEqual(result["status"], "partial_failure")
+        self.assertFalse(result["results"]["facebook_profile"])
+        self.assertFalse(result["results"]["twitter"])
+        self.assertEqual(state.fb_posts, [])
+        self.assertEqual(state.x_posts, [])
+
+    def test_user_given_unreachable_cdp_when_authenticating_then_clear_error_is_raised(self) -> None:
+        """User Given Chrome CDP is not listening When publish_via_browser runs Then a clear BrowserCdpError is raised."""
+        unused_port = _find_free_port()
+        with self.assertRaises(BrowserCdpError):
+            publish_via_browser(
+                "facebook_profile",
+                caption="hello",
+                config=BrowserCdpConfig(cdp_url=f"http://127.0.0.1:{unused_port}"),
+            )
+
+    def _config(self, cdp_url: str, base_url: str, **overrides: object) -> BrowserCdpConfig:
+        options: dict[str, object] = {
+            "cdp_url": cdp_url,
+            "facebook_url": f"{base_url}/fb",
+            "twitter_url": f"{base_url}/x/home",
+            "action_delay_seconds": 0.0,
+            "action_timeout_ms": 5_000,
+            "post_submit_timeout_ms": 5_000,
+            "screenshot_dir": self.output_root / "screenshots",
+        }
+        options.update(overrides)
+        return BrowserCdpConfig(**options)  # type: ignore[arg-type]
+
+    def test_user_given_logged_in_accounts_when_checking_setup_then_both_composers_are_ready_and_nothing_is_posted(
+        self,
+    ) -> None:
+        """User Given logged-in accounts When checking the setup without submitting Then both composers report ready and nothing is posted."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            reports = [
+                publish_via_browser(
+                    platform,
+                    caption="預檢",
+                    media_paths=[str(self.image_path)],
+                    config=self._config(cdp_url, base_url),
+                    submit=False,
+                )
+                for platform in ("facebook_profile", "twitter")
+            ]
+
+        self.assertEqual([r["status"] for r in reports], ["ready", "ready"])
+        self.assertFalse(any(r["verified"] for r in reports))
+        self.assertEqual(state.fb_posts, [])
+        self.assertEqual(state.x_posts, [])
+
+    def test_user_given_an_open_automation_tab_when_checking_and_publishing_repeatedly_then_that_tab_is_reused(
+        self,
+    ) -> None:
+        """User Given the automation browser already has a tab When I check and then publish to both platforms Then that same tab does the work, nothing opens or closes, and it is left blank."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            tabs_before = _open_tabs(cdp_url)
+            for submit in (False, True):
+                for platform in ("facebook_profile", "twitter"):
+                    publish_via_browser(
+                        platform,
+                        caption=f"沿用分頁 {submit}",
+                        config=self._config(cdp_url, base_url),
+                        submit=submit,
+                    )
+            tabs_after = _open_tabs(cdp_url)
+            visits = _history_length(cdp_url)
+
+        self.assertEqual(list(tabs_after), list(tabs_before))
+        self.assertEqual(list(tabs_after.values()), ["about:blank"])
+        self.assertGreater(visits, 4)
+        self.assertEqual(len(state.fb_posts), 1)
+        self.assertEqual(len(state.x_posts), 1)
+
+    @unittest.skipUnless(sys.platform == "win32", "the host bridge runs on the Windows desktop")
+    def test_user_given_i_am_using_the_screen_when_the_bridge_starts_chrome_then_its_window_stays_off_screen(
+        self,
+    ) -> None:
+        """User Given I am working on my screen When the bridge starts the automation Chrome and publishes Then the window is off-screen and the browser does not announce itself as headless."""
+        port = _find_free_port()
+        cdp_url = f"http://127.0.0.1:{port}"
+        with _serve_social_pages() as (base_url, state), tempfile.TemporaryDirectory(
+            prefix="chrome-hidden-", ignore_cleanup_errors=True
+        ) as profile:
+            ensure_chrome_running(cdp_url, Path(profile))
+            try:
+                publish_via_browser(
+                    "facebook_profile",
+                    caption="背景發文",
+                    config=self._config(cdp_url, base_url),
+                )
+                window = _window_bounds(cdp_url)
+                agent = requests.get(f"{cdp_url}/json/version", timeout=5).json()["User-Agent"]
+            finally:
+                _close_chrome(cdp_url)
+
+        self.assertLess(window["left"] + window["width"], 0)
+        self.assertNotIn("Headless", agent)
+        self.assertEqual(len(state.fb_posts), 1)
+
+    def test_user_given_a_video_when_publishing_to_facebook_profile_then_it_is_posted(
+        self,
+    ) -> None:
+        """User Given a rendered video When publishing to facebook_profile Then the video is attached and posted."""
+        video = self.output_root / "kirby_story.mp4"
+        video.write_bytes(b"fake-video")
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            receipt = publish_via_browser(
+                "facebook_profile",
+                caption="卡比的影片",
+                media_paths=[str(video)],
+                config=self._config(cdp_url, base_url),
+            )
+
+        self.assertTrue(receipt["verified"])
+        self.assertEqual(state.fb_posts[0]["files"], ["kirby_story.mp4"])
+        self.assertEqual(receipt["details"]["media_count"], 1)
+
+    def test_user_given_a_long_chinese_caption_when_publishing_to_twitter_then_it_is_shortened_to_fit_and_posted(
+        self,
+    ) -> None:
+        """User Given a Chinese caption longer than X allows When publishing to twitter Then it is shortened to fit the weighted limit and posted."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            receipt = publish_via_browser(
+                "twitter",
+                caption="卡比散步" * 60,
+                config=self._config(cdp_url, base_url),
+            )
+
+        self.assertTrue(receipt["verified"])
+        posted = str(state.x_posts[0]["text"])
+        self.assertTrue(posted.startswith("卡比散步"))
+        self.assertLessEqual(len(posted), 141)
+
+    def test_user_given_a_leftover_facebook_draft_when_publishing_then_only_the_new_caption_is_posted(
+        self,
+    ) -> None:
+        """User Given Facebook restores an old draft When publishing Then only the new caption is posted."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            state.fb_draft = "上次沒送出的草稿"
+            publish_via_browser(
+                "facebook_profile",
+                caption="今天的新貼文",
+                config=self._config(cdp_url, base_url),
+            )
+
+        self.assertEqual(str(state.fb_posts[0]["text"]).strip(), "今天的新貼文")
+
+    def test_user_given_the_platform_does_not_confirm_when_publishing_then_success_is_not_claimed(
+        self,
+    ) -> None:
+        """User Given the platform rejects or silently drops a submitted post When publishing Then no success receipt is produced and the user is told to check the account first."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            state.fb_rejects = True
+            state.x_drops_post = True
+            for platform in ("facebook_profile", "twitter"):
+                with self.assertRaises(BrowserCdpUnconfirmedError):
+                    publish_via_browser(
+                        platform,
+                        caption="Kirby star ride",
+                        config=self._config(cdp_url, base_url),
+                    )
+
+    def test_user_given_a_logged_out_x_session_when_publishing_then_login_is_requested(self) -> None:
+        """User Given X shows its logged-out landing page When publishing to twitter Then an authentication error is raised and nothing is posted."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            with self.assertRaises(BrowserCdpAuthError):
+                publish_via_browser(
+                    "twitter",
+                    caption="Should never post",
+                    config=self._config(cdp_url, base_url, twitter_url=f"{base_url}/x/logged-out"),
+                )
+
+        self.assertEqual(state.x_posts, [])
+
+    def test_user_given_a_missing_media_file_when_publishing_then_nothing_is_posted_without_it(self) -> None:
+        """User Given a media file that no longer exists When publishing Then the post fails instead of going out as text only."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            with self.assertRaises(BrowserCdpError):
+                publish_via_browser(
+                    "facebook_profile",
+                    caption="hello",
+                    media_paths=[str(self.output_root / "gone.png")],
+                    config=self._config(cdp_url, base_url),
+                )
+
+        self.assertEqual(state.fb_posts, [])
+
+    def test_user_given_a_web_page_posting_to_the_bridge_when_it_is_not_a_json_request_then_nothing_is_published(
+        self,
+    ) -> None:
+        """User Given some web page in a browser sends a form-style request to the bridge When it arrives Then it is refused and nothing is published."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            bridge = create_bridge_server(
+                host="127.0.0.1",
+                port=0,
+                repo_root=self.root,
+                allowed_output_root=self.output_root,
+                base_config=self._config(cdp_url, base_url),
+            )
+            thread = threading.Thread(target=bridge.serve_forever, daemon=True)
+            thread.start()
+            try:
+                response = requests.post(
+                    f"http://127.0.0.1:{bridge.server_port}/publish",
+                    data=json.dumps({"platform": "facebook_profile", "caption": "csrf"}),
+                    headers={"Content-Type": "text/plain"},
+                    timeout=30,
+                )
+            finally:
+                bridge.shutdown()
+                bridge.server_close()
+                thread.join(timeout=2)
+
+        self.assertEqual(response.status_code, 415)
+        self.assertEqual(state.fb_posts, [])
+
+    def test_user_given_a_recent_post_of_my_own_when_a_media_only_tweet_never_appears_then_the_older_post_is_not_claimed(
+        self,
+    ) -> None:
+        """User Given I tweeted moments ago When a media-only submit produces no new tweet Then my earlier tweet is not reported as the new one."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            state.x_recent_own_post = True
+            state.x_drops_post = True
+            with self.assertRaises(BrowserCdpUnconfirmedError):
+                publish_via_browser(
+                    "twitter",
+                    caption="",
+                    media_paths=[str(self.image_path)],
+                    config=self._config(cdp_url, base_url),
+                )
+
+    def test_user_given_an_unconfirmed_post_when_publishing_through_social_tools_then_it_is_recorded_as_unconfirmed(
+        self,
+    ) -> None:
+        """User Given X never confirms a submitted post When the social tool records the result Then it is marked unconfirmed rather than plainly failed."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            state.x_drops_post = True
+            result = SocialServiceTools(self.output_root).publish_social(
+                {
+                    "media_paths": [str(self.image_path)],
+                    "caption": "Kirby star ride",
+                    "platforms": ["twitter"],
+                    "platform_configs": {
+                        "twitter": {
+                            "mode": "browser_cdp",
+                            "cdp_url": cdp_url,
+                            "twitter_url": f"{base_url}/x/home",
+                            "action_delay_seconds": 0,
+                            "action_timeout_ms": 5000,
+                            "post_submit_timeout_ms": 5000,
+                        }
+                    },
+                }
+            )
+
+        self.assertEqual(result["publication_state"], "unconfirmed")
+        self.assertFalse(result["publicly_visible"])
+        self.assertEqual(result["publish_receipts"]["twitter"]["status"], "unconfirmed")
+
+    def test_user_given_the_bridge_connection_drops_after_a_publish_request_when_waiting_then_the_result_is_unconfirmed(
+        self,
+    ) -> None:
+        """User Given the bridge accepts a publish request and the connection then drops When waiting for the result Then it is reported as unconfirmed, not as safely failed."""
+
+        class DroppingBridge(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                body = b'{"ok": true}'
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self) -> None:
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                self.close_connection = True
+
+            def log_message(self, format: str, *args: object) -> None:
+                del format, args
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), DroppingBridge)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with self.assertRaises(BrowserCdpUnconfirmedError):
+                publish_via_browser(
+                    "twitter",
+                    caption="hello",
+                    config=BrowserCdpConfig(bridge_url=f"http://127.0.0.1:{server.server_port}"),
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+    def test_user_given_the_own_profile_cannot_be_read_when_publishing_to_twitter_then_nothing_is_submitted(
+        self,
+    ) -> None:
+        """User Given X fails to show my profile When publishing Then it stops before posting, because the result could not be verified."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            state.x_profile_unreadable = True
+            with self.assertRaises(BrowserCdpError) as raised:
+                publish_via_browser(
+                    "twitter",
+                    caption="Kirby star ride",
+                    config=self._config(cdp_url, base_url, action_timeout_ms=2000),
+                )
+
+        self.assertNotIsInstance(raised.exception, BrowserCdpUnconfirmedError)
+        self.assertEqual(state.x_posts, [])
+
+    def test_user_given_a_bridge_without_a_token_when_reached_by_another_host_name_or_exposed_to_the_network_then_it_refuses(
+        self,
+    ) -> None:
+        """User Given the bridge has no token When a foreign host name reaches it or it is asked to listen on the network Then it refuses."""
+        with self.assertRaises(ValueError):
+            create_bridge_server(host="0.0.0.0", port=0, repo_root=self.root)
+
+        bridge = create_bridge_server(host="127.0.0.1", port=0, repo_root=self.root)
+        thread = threading.Thread(target=bridge.serve_forever, daemon=True)
+        thread.start()
+        try:
+            response = requests.post(
+                f"http://127.0.0.1:{bridge.server_port}/publish",
+                json={"platform": "twitter", "caption": "rebound"},
+                headers={"Host": "evil.example.com"},
+                timeout=10,
+            )
+        finally:
+            bridge.shutdown()
+            bridge.server_close()
+            thread.join(timeout=2)
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_user_given_existing_chrome_user_data_when_cloning_profile_then_session_files_copy_without_caches(
+        self,
+    ) -> None:
+        """User Given an existing Chrome User Data folder When cloning a profile Then Local State and session files copy while caches and lock files are skipped."""
+        with tempfile.TemporaryDirectory(prefix="chrome-clone-src-") as src_tmp, tempfile.TemporaryDirectory(
+            prefix="chrome-clone-dst-"
+        ) as dst_tmp:
+            src_root = Path(src_tmp)
+            dst_root = Path(dst_tmp)
+            (src_root / "Local State").write_text(
+                json.dumps(
+                    {
+                        "os_crypt": {"app_bound_encrypted_key": "test"},
+                        "profile": {
+                            "info_cache": {
+                                "Default": {"name": "Personal"},
+                                "Profile 1": {"name": "Work"},
+                            }
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (src_root / "Default").mkdir(parents=True, exist_ok=True)
+            profile_dir = src_root / "Profile 1"
+            (profile_dir / "Network").mkdir(parents=True, exist_ok=True)
+            (profile_dir / "Network" / "Cookies").write_bytes(b"sqlite-cookies")
+            (profile_dir / "Preferences").write_text("{}", encoding="utf-8")
+            (profile_dir / "Cache" / "Cache_Data").mkdir(parents=True, exist_ok=True)
+            (profile_dir / "Cache" / "Cache_Data" / "big.bin").write_bytes(b"cache")
+            (src_root / "SingletonLock").write_text("lock", encoding="utf-8")
+
+            profiles = list_chrome_profiles(src_root)
+            self.assertEqual(
+                profiles,
+                [
+                    {"directory": "Default", "name": "Personal"},
+                    {"directory": "Profile 1", "name": "Work"},
+                ],
+            )
+
+            cloned = clone_chrome_profile(
+                source_user_data_dir=src_root,
+                target_user_data_dir=dst_root,
+                profile_directory="Profile 1",
+            )
+
+            self.assertEqual(cloned["profile_directory"], "Profile 1")
+            self.assertTrue((dst_root / "Local State").is_file())
+            self.assertTrue((dst_root / "Profile 1" / "Network" / "Cookies").is_file())
+            self.assertTrue((dst_root / "Profile 1" / "Preferences").is_file())
+            self.assertFalse((dst_root / "Profile 1" / "Cache").exists())
+            self.assertFalse((dst_root / "SingletonLock").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

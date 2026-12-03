@@ -240,7 +240,10 @@ social_media:
       enabled: true
 
     twitter:
-      config_folder_path: /app/configs/social_media/credentials/kirby
-      prefix: ""
-      # X API is pay-per-use now; keep it out of free scheduled runs.
-      enabled: false
+      # Posted through the logged-in Chrome on the Windows host, not the paid X API.
+      mode: browser_cdp
+      enabled: true
+
+    facebook_profile:
+      # Personal timeline, same Chrome.
+      enabled: true

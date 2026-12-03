@@ -54,6 +54,27 @@ def test_user_given_a_simple_card_when_drafting_then_the_character_carries_a_sta
     assert "這集會怎麼行動" not in user_prompt
 
 
+def test_user_given_a_series_costume_when_the_card_is_requested_then_it_must_be_big_enough_to_show_in_the_picture_without_hiding_the_face():
+    """User Given a story that needs a series costume When the character card is requested Then the designer is told to use a large, commonly named item in a colour that stands out from the body, to say where it is worn, and never to cover the face, because a small or tight item gets dropped by the image model."""
+    system_prompt, _ = build_serial_character_prompts(approved_story="工作室裡的追逐。", character_name="Kirby")
+
+    assert "大件" in system_prompt and "常見的名稱" in system_prompt
+    assert "對比" in system_prompt and "穿戴在哪個部位" in system_prompt
+    assert "不可遮住臉" in system_prompt
+
+
+def test_user_given_a_story_with_a_protagonist_weakness_when_the_card_is_requested_then_the_habit_on_the_card_is_that_weakness_and_says_how_it_costs_them():
+    """User Given an approved story that names the protagonist's weakness When a simple or cinematic character card is requested Then the card's habit must be that same weakness, with one sentence on how it costs the protagonist."""
+    for complexity in ("simple", "cinematic"):
+        _, user_prompt = build_serial_character_prompts(
+            approved_story="主角弱點：看到亮的東西就先衝過去。",
+            complexity=complexity,
+        )
+
+        assert "主角弱點" in user_prompt
+        assert "吃虧" in user_prompt
+
+
 def test_user_given_an_approved_story_and_protagonist_when_recurring_characters_are_proposed_then_the_prompt_only_extracts_what_the_story_wrote_and_forbids_the_protagonists_name():
     """User Given an approved story and protagonist card When recurring characters are proposed Then the prompt shows both, lets the answer be empty, restricts it to characters the story already names, and tells the writer not to reuse the protagonist."""
     from agentic.runtime.serial_character import build_serial_companion_proposal_prompts
@@ -176,3 +197,53 @@ def test_user_given_a_writer_that_sometimes_forgets_the_reference_image_section_
 
     with pytest.raises(ValueError):
         draft_character_card(lambda: "角色名稱：Kirby")
+
+
+def test_user_given_any_kind_of_protagonist_when_the_character_card_is_requested_then_the_designer_is_not_told_the_protagonist_is_an_animal_cartoon_or_kirby():
+    """User Given a protagonist who is a fictional person, an object or any existing character When the card is requested Then the designer keeps that character's own silhouette and colours without being told to draw an animation, a Kirby, or an animal ('牠')."""
+    for protagonist in ("Kirby", "一位年邁的茶館老闆", "一台舊洗衣機"):
+        system_prompt, user_prompt = build_serial_character_prompts(
+            approved_story="第 1 集：主角出門辦一件小事。", character_name=protagonist,
+        )
+        prompt = system_prompt + user_prompt
+
+        assert protagonist in user_prompt
+        assert "動畫" not in prompt
+        assert "卡比" not in prompt
+        assert "牠" not in prompt
+        assert "輪廓" in system_prompt and "主色" in system_prompt
+
+
+def test_user_given_any_recurring_character_when_the_companion_and_identity_prompts_are_built_then_they_name_no_medium_and_no_animal_pronoun():
+    """User Given a companion proposal and identity-image requests When the prompts are built Then the companion designer names no drawn-animation medium and the identity prompt does not call the character an animal."""
+    from agentic.runtime.serial_character import (
+        build_serial_character_reference_prompt,
+        build_serial_companion_proposal_prompts,
+    )
+
+    system_prompt, _ = build_serial_companion_proposal_prompts(
+        approved_story="第 2 集：阿福遞出雨傘。", approved_character="主角：李老闆，灰色圍裙。", protagonist_name="李老闆",
+    )
+    identity = build_serial_character_reference_prompt(
+        character_name="李老闆", character_card="角色參考圖提示：\n灰色圍裙的中年男人。", style_direction="soft photographic light",
+    )
+
+    assert "動畫" not in system_prompt
+    assert "牠" not in identity
+
+
+def test_user_given_a_protagonist_without_a_face_when_the_card_and_identity_images_are_requested_then_the_designer_is_told_how_to_act_it_without_eyes_or_a_mouth():
+    """User Given a protagonist who is an object When the character card and identity image prompts are built Then every prompt that asks for eyes or expression also says what a character without a face does instead, so the designer is never forced to invent a face."""
+    from agentic.runtime.serial_character import (
+        build_serial_character_reference_prompt,
+        build_serial_companion_reference_prompt,
+    )
+
+    system_prompt, _ = build_serial_character_prompts(approved_story="第 1 集：洗衣機出門。", character_name="一台舊洗衣機")
+    protagonist = build_serial_character_reference_prompt(
+        character_name="一台舊洗衣機", character_card="角色參考圖提示：\n銀灰色滾筒洗衣機。", style_direction="soft photographic light",
+    )
+    companion = build_serial_companion_reference_prompt(name="阿福", appearance="紅色水桶", style_direction="soft photographic light")
+
+    for prompt in (system_prompt, protagonist, companion):
+        assert "沒有臉的角色" in prompt

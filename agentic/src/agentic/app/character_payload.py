@@ -25,7 +25,6 @@ from agentic.runtime.strategies import (
 )
 from agentic.runtime.series_carousel import select_series_members
 from agentic.runtime.story_cards import STORY_CARD_PAGE_COUNT_DEFAULT, story_card_canvas
-from agentic.tools.publishing_adapter import FACEBOOK_PROFILE_HANDOFF_PLATFORM
 from agentic.app.character_selection import (
     _fixed_character_selection,
     _replace_character_identity,
@@ -118,7 +117,6 @@ def build_goal_payload_from_character_config(
     dry_run_publish = review.dry_run_publish
     publish_mode = review.publish_mode
     publish_platforms = list(review.publish_platforms)
-    facebook_profile_share_url = str(review.facebook_profile_share_url or "").strip()
     publish_after_generate = review.publish_after_generate
     enable_review_loop = review.enable_review_loop
     review_notes = review.review_notes
@@ -392,11 +390,6 @@ def build_goal_payload_from_character_config(
             for name, config in platform_configs.items()
             if name in selected_platforms
         }
-        if FACEBOOK_PROFILE_HANDOFF_PLATFORM in selected_platforms:
-            platform_configs.setdefault(
-                FACEBOOK_PROFILE_HANDOFF_PLATFORM,
-                {"enabled": True, "delivery": "discord"},
-            )
     if (
         config_generation_type in IMAGE_ONLY_GENERATION_TYPES
         and "youtube" in platform_configs
@@ -585,7 +578,6 @@ def build_goal_payload_from_character_config(
             configured_discord_review_timeout_seconds(generation)
             or DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS
         ),
-        "facebook_profile_share_url": facebook_profile_share_url,
         "selection_limit": routing.get("count_plan", {}).get("review_selection_limit"),
         "enable_review_loop": bool(enable_review_loop and not no_review),
         "allow_regenerate_review": bool(review.allow_regenerate),

@@ -482,7 +482,11 @@ class NotificationBoundary:
 def test_user_given_intermediate_review_when_regenerated_then_entry_point_finishes_a_fresh_full_run(entry, scope, tmp_path, monkeypatch, capsys, review_environment):
     """User Given a manual or scheduled intermediate review When 重新生成 is clicked and the next review is accepted Then a fresh run finishes, the abandoned run never renders video, and both review decisions remain inspectable."""
     config_path = tmp_path / "fixture.yaml"
-    shutil.copytree(Path(__file__).resolve().parents[2] / "configs", tmp_path / "configs")
+    shutil.copytree(
+        Path(__file__).resolve().parents[2] / "configs",
+        tmp_path / "configs",
+        ignore=shutil.ignore_patterns("chrome_cdp_profile"),
+    )
     config_path.write_text(yaml.safe_dump({
         "character": {"name": "Fixture"},
         "generation": {"subject_mode": "single", "output_dir": str(tmp_path / "output")},
@@ -529,9 +533,9 @@ def test_user_given_a_fixed_seed_when_regenerated_then_the_next_run_can_generate
     assert workflow.requests[-1].generation.seed is None
 
 
-@pytest.mark.parametrize("terminal_status", ["success", "failed", "awaiting_user_action"])
+@pytest.mark.parametrize("terminal_status", ["success", "failed"])
 def test_user_given_repeated_regeneration_when_a_terminal_result_arrives_then_reruns_stop(terminal_status, capsys):
-    """User Given multiple explicit regeneration requests When the fresh run completes, fails or needs user action Then the session returns that result without automatically launching more generation."""
+    """User Given multiple explicit regeneration requests When the fresh run completes or fails Then the session returns that result without automatically launching more generation."""
     workflow = WorkflowBoundary(["regeneration_requested", "regeneration_requested", terminal_status])
     run_media_interface.main(["--character", "kirby"], workflow_runner=workflow)
     result = json.loads(capsys.readouterr().out)
@@ -544,7 +548,11 @@ def test_user_given_final_publish_review_when_regenerated_then_abandoned_media_n
     """User Given a final publish review When 重新生成 is clicked and the fresh review is rejected Then a new full run is delivered for review and neither run dispatches any publication."""
     from dataclasses import replace
 
-    shutil.copytree(Path(__file__).resolve().parents[2] / "configs", tmp_path / "configs")
+    shutil.copytree(
+        Path(__file__).resolve().parents[2] / "configs",
+        tmp_path / "configs",
+        ignore=shutil.ignore_patterns("chrome_cdp_profile"),
+    )
     config_path = tmp_path / "fixture.yaml"
     config_path.write_text(yaml.safe_dump({
         "character": {"name": "Fixture"},

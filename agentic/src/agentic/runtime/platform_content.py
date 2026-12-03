@@ -6,7 +6,7 @@ from typing import Any
 
 from agentic.runtime.contracts import GoalRequest
 from agentic.runtime.post_strategy import resolve_post_strategy
-from agentic.runtime.platform_limits import THREADS_TEXT_MAX
+from agentic.runtime.platform_limits import THREADS_TEXT_MAX, fit_twitter_hashtags
 
 
 PLATFORM_STRATEGY_VERSION = "2026-10-31.v3"
@@ -54,6 +54,7 @@ def build_platform_bundle(
     platforms: list[str],
     media_paths: list[str] | None,
     post_strategy: dict[str, Any] | None = None,
+    platform_hashtags: dict[str, str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Build platform-native packages without expanding the generic caption contract.
 
@@ -104,6 +105,9 @@ def build_platform_bundle(
                     post_strategy=effective_post_strategy,
                 )
             )
+        elif normalized_name == "twitter":
+            tags = (platform_hashtags or {}).get(platform_name, safe_hashtags)
+            entry["hashtags"] = fit_twitter_hashtags(source_caption, tags)
         bundle[platform_name] = entry
     return bundle
 

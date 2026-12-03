@@ -16,6 +16,7 @@ from agentic.runtime.platform_content import (
     enrich_publish_bundle,
     sanitize_hashtags,
 )
+from agentic.runtime.platform_limits import fit_twitter_hashtags, join_post_text
 from agentic.runtime.post_strategy import resolve_post_strategy
 from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.registry import SkillRegistry, ToolRegistry
@@ -173,6 +174,17 @@ class AgentSocialSkills:
                 str(platform): caption_override
                 for platform in platforms
             }
+            platform_hashtags: dict[str, str] = {}
+            x_post = str(review_select.get("approved_x_post") or "").strip()
+            if x_post:
+                # X posts the version the reviewer saw for it, not the long post.
+                x_caption, x_hashtags = self._split_review_caption_and_hashtags(x_post)
+                if not x_caption:
+                    raise ValueError("Approved X version did not contain a caption body.")
+                for platform in platforms:
+                    if platform.casefold() == "twitter":
+                        platform_captions[platform] = x_caption
+                        platform_hashtags[platform] = sanitize_hashtags(x_hashtags)
             bundle = {
                 "caption": caption_override,
                 "hashtags": normalized_hashtags,
@@ -185,6 +197,7 @@ class AgentSocialSkills:
                     platforms=platforms,
                     media_paths=selected_media,
                     post_strategy=post_strategy,
+                    platform_hashtags=platform_hashtags,
                 ),
                 "caption_strategy": "human_approved_review",
                 "prompt_mode": "human_approved_review",
@@ -408,7 +421,7 @@ class AgentSocialSkills:
                 errors=error_map,
                 dispatch_status=dispatch_status,
             )
-        skill_status = "success" if dispatch_status in {"success", "dry_run", "awaiting_user_action"} else "failed"
+        skill_status = "success" if dispatch_status in {"success", "dry_run"} else "failed"
         return SkillResult(status=skill_status, outputs=outputs, logs=["Dispatched a social publishing action."])
 
     def select_best_assets(self, context: SkillContext) -> SkillResult:
@@ -476,6 +489,11 @@ class AgentSocialSkills:
             approved_review_text = "\n\n".join(
                 part for part in (draft_caption, draft_hashtags) if part
             )
+        approved_x_post = (
+            str(getattr(decision, "x_post", ""))
+            if review_mode == "discord" and str(getattr(decision, "status", "")).strip().lower() == "approved"
+            else ""
+        )
         fallback_reason = str(getattr(decision, "fallback_reason", ""))
         review_delivery = dict(getattr(decision, "delivery", {}) or {})
         rejected = [path for path in ranked if path not in selected]
@@ -507,6 +525,7 @@ class AgentSocialSkills:
                 "review_delivery": review_delivery,
                 "approved_review_text": approved_review_text,
                 "edited_review_text": edited_review_text,
+                "approved_x_post": approved_x_post,
                 "review_draft_caption": str(caption_bundle.get("caption", "") or context.plan.goal.prompt),
                 "review_draft_hashtags": str(caption_bundle.get("hashtags", "") or ""),
                 "fallback_reason": fallback_reason,
@@ -802,6 +821,7 @@ class AgentSocialSkills:
         if policy.human_review_enabled:
             decision = self.discord_review.review_candidates(
                 text=review_text,
+                x_post=self._draft_x_post(caption_bundle),
                 context_text=review_context_text,
                 document_paths=review_documents,
                 media_paths=candidates.review_media_paths,
@@ -827,6 +847,15 @@ class AgentSocialSkills:
                 in {"segment_acceptance", "serial_final_publish"},
             )
         return caption_bundle, decision
+
+    @staticmethod
+    def _draft_x_post(caption_bundle: dict[str, Any]) -> str:
+        """The X version as it will be posted, so the reviewer approves exactly that."""
+        for platform, caption in dict(caption_bundle.get("platform_captions") or {}).items():
+            if str(platform).casefold() == "twitter":
+                hashtags = fit_twitter_hashtags(str(caption), str(caption_bundle.get("hashtags") or ""))
+                return join_post_text(str(caption), hashtags)
+        return ""
 
     @staticmethod
     def _required_review_unavailable_result(
@@ -1605,6 +1634,7 @@ def _record_serial_final_publication_review(
             "review_session_path": outputs.get("review_session_path", ""),
             "review_decision": outputs.get("review_decision", ""),
             "selected_paths": selected_paths,
+            "x_post": outputs.get("approved_x_post", ""),
             "result_status": result.status,
             "series_disposition": series_disposition,
         },

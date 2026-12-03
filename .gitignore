@@ -7,6 +7,7 @@ configs/social_media/**/*.json
 configs/social_media/**/*.env
 configs/social_media/discord/*.env
 configs/social_media/credentials/**/*.env
+configs/social_media/chrome_cdp_profile/
 
 # 輸出目錄
 output/

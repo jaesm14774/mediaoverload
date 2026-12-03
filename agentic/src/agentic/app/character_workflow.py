@@ -18,7 +18,6 @@ from agentic.runtime.run_log import RunLog
 from agentic.runtime.strategies import NEWS_GROUNDED_GENERATION_TYPES
 from agentic.runtime.step_logger import create_run_logger
 from agentic.tools.context_services import DiscordRunNotificationService
-from agentic.tools.social_services import record_facebook_profile_handoff_delivery
 from agentic.app.character_selection import (
     _fixed_character_selection,
     _selection_subject_mode,
@@ -408,12 +407,6 @@ def _run_character_workflow(
                     "publish_mode": str(
                         payload["constraints"].get("publish_mode") or ""
                     ),
-                    "additional_params": {
-                        "facebook_profile_share_url": str(
-                            payload["constraints"].get("facebook_profile_share_url")
-                            or ""
-                        )
-                    },
                     "output_dir": str(
                         Path(payload["resolved_output_dir"]) / "publish_ready"
                     ),
@@ -528,27 +521,6 @@ def _run_character_workflow(
                     failure_details = {
                         "failure_reason": f"Publish dispatch errors: {dispatch_errors}"
                     }
-        publish_state_data = (
-            (publish_dict.get("result") or {}).get("state", {})
-            if isinstance(publish_dict.get("result"), dict)
-            else {}
-        )
-        publish_node_outputs = (
-            publish_state_data.get("node_outputs", {})
-            if isinstance(publish_state_data, dict)
-            else {}
-        )
-        dispatch_outputs = (
-            publish_node_outputs.get("dispatch-publish", {})
-            if isinstance(publish_node_outputs, dict)
-            else {}
-        )
-        if (
-            isinstance(dispatch_outputs, dict)
-            and str(dispatch_outputs.get("status") or "").strip().lower()
-            == "awaiting_user_action"
-        ):
-            overall_status = "awaiting_user_action"
     logger.info(
         "workflow.end | run_id=%s | status=%s | log_path=%s | failure_reason=%s",
         run_id,
@@ -601,75 +573,9 @@ def _run_character_workflow(
             discord_lines.append(
                 f"Errors: {json.dumps(errors, ensure_ascii=False)[:700]}"
             )
-        handoff_attachment_paths = [
-            str(path)
-            for path in (
-                dispatch_outputs.get("handoff_attachment_paths", [])
-                if isinstance(dispatch_outputs, dict)
-                else []
-            )
-            if path
-        ]
-        handoff_messages = [
-            str(handoff.get("notification_text") or "")
-            for handoff in (
-                dispatch_outputs.get("handoffs", {}).values()
-                if isinstance(dispatch_outputs.get("handoffs", {}), dict)
-                else []
-            )
-            if isinstance(handoff, dict)
-            and str(handoff.get("notification_text") or "").strip()
-        ]
-        discord_lines.extend(handoff_messages)
         discord_lines.append(f"Log: {log_path}")
         notifier = notification_service or DiscordRunNotificationService()
-        if handoff_attachment_paths:
-            discord_notification = notifier.notify(
-                "\n".join(discord_lines),
-                media_paths=handoff_attachment_paths,
-                channel_env="discord_handoff_channel_id",
-            )
-        else:
-            discord_notification = notifier.notify(
-                "\n".join(discord_lines)
-            )
-        handoff_delivery_results: list[dict[str, object]] = []
-        for handoff_platform, handoff in (
-            dispatch_outputs.get("handoffs", {}).items()
-            if isinstance(dispatch_outputs, dict)
-            and isinstance(dispatch_outputs.get("handoffs", {}), dict)
-            else []
-        ):
-            if not isinstance(handoff, dict):
-                continue
-            handoff_path = str(handoff.get("handoff_path") or "").strip()
-            if not handoff_path:
-                continue
-            try:
-                delivery_result = record_facebook_profile_handoff_delivery(
-                    handoff_path,
-                    discord_notification,
-                    expected_attachment_count=len(handoff_attachment_paths),
-                )
-                handoff_delivery_results.append(delivery_result)
-                handoff["delivery"] = delivery_result.get("delivery", {})
-                receipt = delivery_result.get("handoff", {})
-                if isinstance(receipt, dict):
-                    handoff["receipt"] = receipt.get(
-                        "receipt", handoff.get("receipt", {})
-                    )
-                    handoff_receipts = dispatch_outputs.get("handoff_receipts")
-                    if isinstance(handoff_receipts, dict):
-                        handoff_receipts[str(handoff_platform)] = handoff["receipt"]
-            except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
-                logger.exception(
-                    "facebook.profile.handoff.delivery_record.error | error=%s", exc
-                )
-                handoff_delivery_results.append(
-                    {"handoff_path": handoff_path, "error": str(exc)}
-                )
-        if isinstance(dispatch_outputs, dict) and handoff_delivery_results:
-            dispatch_outputs["handoff_delivery"] = handoff_delivery_results
+        discord_notification = notifier.notify("\n".join(discord_lines))
         logger.info(
             "discord.notification.end | status=%s | message_id=%s",
             str(discord_notification.get("status") or "unknown"),
