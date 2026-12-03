@@ -7,7 +7,11 @@ import os
 from typing import Any
 from agentic.runtime.contracts import GoalRequest
 from agentic.runtime.post_strategy import resolve_post_strategy
-from agentic.runtime.platform_limits import THREADS_TEXT_MAX
+from agentic.runtime.platform_limits import (
+    THREADS_TEXT_MAX,
+    TWITTER_CAPTION_WEIGHT_MAX,
+    twitter_weight,
+)
 from agentic.runtime.llm_client import PromptClient
 
 
@@ -82,6 +86,12 @@ Platform and discovery rules:
   minimum caption length; do not pad the copy to meet a character target. Use only
   relevant hashtags that fit the remaining space, removing less relevant tags when
   needed.
+- When twitter is requested, platform_captions.twitter is a short post of its own
+  in complete sentences: the hook and the one fact or feeling that matters, never
+  the long caption cut off. X counts Chinese, Japanese and Korean characters,
+  full-width punctuation and emoji as 2, and Latin letters, digits and spaces as 1.
+  platform_captions.twitter may weigh at most {TWITTER_CAPTION_WEIGHT_MAX}: aim for two or three short
+  sentences, about {TWITTER_CAPTION_WEIGHT_MAX * 2 // 5} Chinese characters.
 - For YouTube, make the opening and title derived downstream specific and informative;
   use topic words naturally rather than stuffing tags. For Instagram and Facebook,
   put the hook before the fold and keep paragraphs easy to scan.
@@ -177,6 +187,7 @@ def prepare_publish_caption(
     publish_model_limit = (
         int(publish_model_limit_raw) if publish_model_limit_raw.isdigit() else 0
     )
+    x_platforms = [name for name in platforms if name.casefold() == "twitter"]
     try:
         payload = client.generate_json(
             manager,
@@ -202,6 +213,11 @@ def prepare_publish_caption(
             repair_attempts=0,
             model="vision" if visual_paths else "text",
             images=visual_paths or None,
+            validate_response=(
+                (lambda value: require_x_version_fits(value, x_platforms[0]))
+                if x_platforms
+                else None
+            ),
         )
         payload = validate_publish_caption_payload(
             payload,
@@ -232,6 +248,23 @@ def prepare_publish_caption(
         # Never disguise a provider failure as a generated caption. The
         # publish boundary must stop so the model can be compared honestly.
         raise client.generation_error("prepare_publish_caption", exc) from exc
+
+
+def require_x_version_fits(payload: Any, platform: str) -> Any:
+    """Send an X version that is missing or too long back to the model."""
+    captions = payload.get("platform_captions") if isinstance(payload, dict) else None
+    by_name = {str(name).casefold(): value for name, value in dict(captions or {}).items()}
+    text = clean_social_post_text(str(by_name.get(platform.casefold()) or ""))
+    if not text:
+        raise ValueError(f"platform_captions.{platform} is missing.")
+    weight = twitter_weight(text)
+    if weight > TWITTER_CAPTION_WEIGHT_MAX:
+        raise ValueError(
+            f"platform_captions.{platform} weighs {weight}; the limit is {TWITTER_CAPTION_WEIGHT_MAX} "
+            "(Chinese characters and full-width punctuation count 2). Rewrite only that "
+            f"field as shorter complete sentences, at most {TWITTER_CAPTION_WEIGHT_MAX * 2 // 5} Chinese characters."
+        )
+    return payload
 
 
 def validate_publish_caption_payload(

@@ -322,8 +322,8 @@ class LLMEngineTests(unittest.TestCase):
         self.assertIn("one visible goal, one obstacle, and one turn that changes the outcome", story_prompt.casefold())
         self.assertIn("stable visible rules for medium and surface, palette and light, and motion or transitions", story_prompt.casefold())
 
-    def test_user_given_a_serial_episode_when_segments_are_planned_then_every_segment_including_the_first_is_a_big_fast_action(self) -> None:
-        """User: Given a serial episode where each clip decides whether a viewer stays, When its segments are planned, Then the writer must make every segment, the first included, a chain of big physical moves from the first second and never a sleeping or resting pose."""
+    def test_user_given_a_serial_episode_when_segments_are_planned_then_the_writer_is_asked_for_movement_and_stillness_from_the_plot(self) -> None:
+        """User: Given a serial episode where a good plot needs both movement and stillness, When its segments are planned, Then the writer is asked for a big move in every segment with the opening already in trouble, is allowed held moments, and is never asked for a nonstop chain or given sleeping as the action."""
         manager = _FakeManager(
             [
                 '{"segments":[{"segment_id":"segment-1","visual":"the hero bursts awake","narration":"wake up","action":"jolts up, sprints across the hill, and bounces over a rock","cause":"a boing shakes the hill","effect":"the hero is wide awake","camera":"locked wide"}]}'
@@ -339,9 +339,12 @@ class LLMEngineTests(unittest.TestCase):
         engine.segment_story(goal, "brief", 1, "playful")
 
         story_prompt = manager.text_model.calls[0]["messages"][1]["content"].casefold()
-        self.assertIn("every segment, including the first, is a fast chain of two or three big continuous physical moves", story_prompt)
-        self.assertIn("sleeping, resting, breathing, glowing, drifting, watching or posing is never the action", story_prompt)
-        self.assertIn("a serial episode is never a still or solemn brief", story_prompt)
+        self.assertIn("at least one big physical move", story_prompt)
+        self.assertIn("held moment", story_prompt)
+        self.assertIn("sleeping, resting, breathing, glowing, drifting or posing is never the action", story_prompt)
+        self.assertIn("a serial episode is never solemn", story_prompt)
+        self.assertNotIn("fast chain of two or three", story_prompt)
+        self.assertNotIn("while the characters are still moving", story_prompt)
 
     def test_user_given_long_video_segment_when_llm_returns_shots_then_shot_count_is_not_forced(self) -> None:
         """User: Given an LLM returns extra shot details, When segments are prepared, Then the renderer uses the segment without a fixed internal shot contract."""

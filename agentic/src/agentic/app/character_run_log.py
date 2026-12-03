@@ -142,11 +142,7 @@ def _publications(publish: Any, repo_root: PurePath) -> list[PublicationEntry]:
     results = dispatch.get("results") or {}
     skipped = dispatch.get("skipped_platforms") or {}
     errors = dispatch.get("errors") or {}
-    receipts = {
-        **(dispatch.get("publish_receipts") or {}),
-        **(dispatch.get("handoff_receipts") or {}),
-    }
-    handoffs = dispatch.get("handoffs") or {}
+    receipts = dict(dispatch.get("publish_receipts") or {})
     dispatch_plan = dispatch.get("dispatch_plan") or {}
     dispatched_at = _naive_utc(dispatch.get("published_at"))
     entries: list[PublicationEntry] = []
@@ -155,8 +151,6 @@ def _publications(publish: Any, repo_root: PurePath) -> list[PublicationEntry]:
         platform_plan = dispatch_plan.get(platform) or {}
         if platform in skipped:
             outcome, error = "skipped", str(skipped[platform])
-        elif platform in handoffs:
-            outcome, error = "awaiting_user_action", ""
         elif results.get(platform):
             outcome, error = "published", ""
         else:

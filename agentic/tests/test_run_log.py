@@ -269,7 +269,11 @@ def review_environment(monkeypatch):
 
 @pytest.fixture
 def project(tmp_path):
-    shutil.copytree(Path(__file__).resolve().parents[2] / "configs", tmp_path / "configs")
+    shutil.copytree(
+        Path(__file__).resolve().parents[2] / "configs",
+        tmp_path / "configs",
+        ignore=shutil.ignore_patterns("chrome_cdp_profile"),
+    )
     config_path = tmp_path / "fixture.yaml"
     config_path.write_text(
         yaml.safe_dump(

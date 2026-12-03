@@ -4,7 +4,7 @@ from typing import Any
 
 from agentic.tools.social_native import MediaPost, PublishingService
 
-FACEBOOK_PROFILE_HANDOFF_PLATFORM = "facebook_profile_handoff"
+
 
 
 def build_dispatch_plan(
@@ -24,7 +24,8 @@ def build_dispatch_plan(
         if not isinstance(bundle, dict):
             bundle = {}
         platform_caption = str(bundle.get("caption") or caption)
-        platform_hashtags = str(bundle.get("hashtags") or hashtags)
+        # A package may deliberately carry no hashtags; only a missing one inherits.
+        platform_hashtags = str((bundle["hashtags"] or "") if "hashtags" in bundle else hashtags)
         platform_media_paths = [str(path) for path in bundle.get("media_paths", media_paths)]
         validation = bundle.get("validation", {})
         if not isinstance(validation, dict):

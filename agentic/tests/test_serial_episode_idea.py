@@ -92,3 +92,11 @@ def test_user_given_a_protagonist_and_story_when_recurring_characters_are_propos
     )
 
     assert companions == [{"name": "小明", "appearance": "戴草帽的青年"}]
+
+
+def test_user_given_any_protagonist_when_an_episode_is_ideated_then_the_writer_is_not_told_the_story_is_an_animation():
+    """User Given a protagonist who may be a person, an object or a creature When an episode is ideated Then the prompt asks for a short visual story without naming a drawn-animation medium."""
+    prompt = _idea_request(character="一位年邁的茶館老闆")
+
+    assert "一位年邁的茶館老闆" in prompt
+    assert "animated" not in prompt.casefold()

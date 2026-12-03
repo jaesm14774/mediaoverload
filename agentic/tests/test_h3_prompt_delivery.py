@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
 from agentic.assets.registry import AssetRegistry
 from agentic.runtime.contracts import ExecutionNode, ExecutionPlan, GoalRequest, RunState, SkillContext
@@ -339,7 +340,47 @@ def test_user_given_a_serial_episode_when_an_h3_scene_is_written_then_the_writer
         assert "Yellow duckling with a blue bow" in request
         assert "Keep the first frame's art style" in request
         assert "write only what the clip's opening shows" in request
-        assert "Describe nothing that moves" in request
+        assert "nothing that happens after the opening" in request
+
+
+def _serial_h3_request(tmp_path: Path, role: str) -> str:
+    picture = tmp_path / "picture.png"
+    Image.new("RGB", (64, 80), "white").save(picture)
+    engine, vision_model = _vision_engine()
+    engine.prepare_h3_segment(
+        _serial_goal(1),
+        {"segment_id": "segment-1", "action": SERIAL_ACTION, "effect": SERIAL_OUTCOME},
+        draft_prompt="Kirby holds up the key.",
+        overall_soundscape="Soft grass.",
+        non_diegetic_music="N/A",
+        duration_seconds=10.0,
+        image_references=[{"path": str(picture), "label": "<Picture 1>", "role": role}],
+    )
+    return json.dumps(vision_model.calls[0]["messages"], ensure_ascii=False, default=str)
+
+
+def test_user_given_a_serial_clip_built_from_a_character_picture_when_its_h3_scene_is_written_then_the_place_and_prop_size_are_drawn_and_the_hero_opens_mid_move(tmp_path: Path) -> None:
+    """User Given a serial clip whose only picture shows the character on a blank backdrop When the H3 scene is written Then the writer is told that blank backdrop and pose are not the setting or the opening pose, to draw the planned place and how big the wanted prop is beside the hero, and to open with the hero already launched into the first move, with nothing telling it to take the location or starting pose from that picture."""
+    request = _serial_h3_request(tmp_path, "identity")
+
+    assert "plain backdrop of a character identity reference is not the setting" in request
+    assert "how big the main prop is next to the protagonist" in request
+    assert "already launched" in request and "never standing, waiting, waving or posing" in request
+    assert "written as an action in progress" in request
+    assert "or the segment plan" in request
+    assert "source of truth for character identity and design, palette, art style, location" not in request
+    assert "Keep the visible starting pose" not in request
+    assert "clip's opening moment" not in request and "Use the supplied image as the opening instant" not in request
+
+
+def test_user_given_a_serial_clip_that_continues_from_the_previous_frame_when_its_h3_scene_is_written_then_that_frames_setting_and_pose_are_kept(tmp_path: Path) -> None:
+    """User Given a serial clip that continues from the last frame of the clip before it When the H3 scene is written Then the writer keeps that frame's setting, positions and pose as the first instant and starts the planned action from there, and is not told to redraw the scene or relaunch the pose."""
+    for role in ("first-frame input", "continuation"):
+        request = _serial_h3_request(tmp_path, role)
+
+        assert "keep its setting, positions and pose as the first instant" in request
+        assert "is not the setting" not in request
+        assert "already launched" not in request
 
 
 def test_user_given_a_serial_clip_with_a_calm_planned_action_when_an_h3_scene_is_written_then_the_plan_is_performed_as_written_and_the_score_stays_quick() -> None:
@@ -606,8 +647,8 @@ def test_user_given_native_description_when_rendered_then_every_h3_mode_validate
             assert renderer.payload["reference_manifest"] == references
 
 
-def test_user_given_a_serial_clip_when_the_h3_scene_is_written_then_it_ends_with_the_protagonist_centred_and_every_character_stays_a_separate_figure_under_its_exact_name() -> None:
-    """User Given a serial clip that the next clip continues from its last frame When the H3 scene is written Then the writer must name every recurring character exactly as listed and never merge two characters into one figure, and the finished scene closes on the protagonist centred, still moving, with every other character fully in frame."""
+def test_user_given_a_serial_clip_when_the_h3_scene_is_written_then_it_ends_with_the_protagonist_large_in_frame_and_every_character_stays_a_separate_figure_under_its_exact_name() -> None:
+    """User Given a serial clip that the next clip continues from its last frame When the H3 scene is written Then the writer must name every recurring character exactly as listed and never merge two characters into one figure, and the finished scene closes on the protagonist large and fully in frame with a visible face beside every other character, without forcing it to still be moving or widening the view to fit more places."""
     for episode_number in (1, 2):
         engine, vision_model = _vision_engine()
         goal = _serial_goal(episode_number)
@@ -628,9 +669,92 @@ def test_user_given_a_serial_clip_when_the_h3_scene_is_written_then_it_ends_with
         assert "never merge two characters" in request
         assert "colours, clothing and accessories" in request
         last_sentence = prepared["prompt"].strip().split(". ")[-1]
-        assert "Kirby" in last_sentence and "centred" in last_sentence
-        assert "half the frame height" in last_sentence
-        assert "still moving" in last_sentence
+        assert "Kirby" in last_sentence and "centred, large and fully in frame" in last_sentence
+        assert "still moving" not in last_sentence and "mid-move" not in last_sentence
+        assert "never widening the view" in request
         assert "every other character stays in frame beside Kirby" in last_sentence
         assert "on either side" not in last_sentence
         assert "visible face" in last_sentence
+
+
+def test_user_given_a_series_style_that_asks_for_a_small_figure_in_a_calm_drifting_scene_when_clips_are_written_then_serial_writers_get_only_its_medium_and_colours() -> None:
+    """User Given a series whose drawn style also describes a calm scene with a small character and slow drifting motion When the clip writer and the H3 scene writer prepare a serial clip Then both receive the style's medium, colours and exclusions but not its framing or motion, so the style cannot undo the planned shot and pacing, while a non-serial video still receives the whole style."""
+    profile = {
+        "prompt": "bold brush strokes on white paper",
+        "composition": "the character small inside a calm swirling opening",
+        "palette": "black ink with one indigo accent",
+        "motion": "slow drifting petals",
+        "avoid": "photographic textures",
+    }
+
+    def requests(serial: bool) -> list[str]:
+        goal = GoalRequest(
+            prompt="Kirby leaps for the rail.",
+            media_type="long_video",
+            duration_seconds=10,
+            style="ink wash",
+            constraints={"character": "Kirby", "visual_style_profile": profile, **({"serial_mode": True} if serial else {})},
+        )
+        planner = RecordedTextModel([{"segments": [{"segment_id": "s0", "visual": "v", "narration": "", "action": "Kirby leaps over the rail.", "cause": "c", "effect": "e", "camera": "locked"}]}])
+        vision = RecordedTextModel([{"prompt": "Kirby by the rail.", "overall_soundscape": "Cloth.", "non_diegetic_music": "N/A"}])
+        engine = LLMPromptEngine(mode="llm", manager=SimpleNamespace(text_model=planner, vision_model=vision))
+        engine.segment_story(goal, "brief", 1, "playful")
+        engine.prepare_h3_segment(
+            goal,
+            {"segment_id": "s0", "action": "Kirby leaps over the rail.", "effect": "The rail rattles."},
+            draft_prompt="Kirby by the rail.",
+            overall_soundscape="Cloth.",
+            non_diegetic_music="N/A",
+            duration_seconds=10.0,
+            image_references=[],
+        )
+        return [str(model.calls[0]["messages"][1]["content"]) for model in (planner, vision)]
+
+    for request in requests(serial=True):
+        assert "bold brush strokes" in request and "one indigo accent" in request
+        assert "photographic textures" in request
+        assert "character small inside" not in request
+        assert "slow drifting petals" not in request
+    non_serial_clip_plan = requests(serial=False)[0]
+    assert "character small inside" in non_serial_clip_plan
+    assert "slow drifting petals" in non_serial_clip_plan
+
+
+def test_user_given_a_serial_video_when_it_is_expanded_and_its_clips_are_written_then_no_writer_is_told_to_move_nonstop_or_never_hold() -> None:
+    """User Given a serial video whose plot holds still on a reaction between big moves When the goal is expanded, its clips are planned and the H3 scene is written Then no request to any writer, system message included, forbids a held pose or demands motion all the way to the last frame, while a non-serial video keeps that demand."""
+    nonstop = ("do not freeze", "still moving in the last frame", "moving energetically through the whole clip",
+               "keep it moving through most of the shot", "do not settle early")
+
+    def requests(serial: bool) -> str:
+        goal = GoalRequest(
+            prompt="Kirby is knocked over by a swinging trouser leg, gets up and stares at it.",
+            media_type="long_video",
+            duration_seconds=10,
+            style="ink wash",
+            constraints={"character": "Kirby", **({"serial_mode": True} if serial else {})},
+        )
+        text = RecordedTextModel([
+            {"creative_brief": "Kirby and a swinging trouser leg.", "prompt": "Kirby tumbles.", "opening_keyframe_prompt": "Kirby by a rack."},
+            {"segments": [{"segment_id": "s0", "visual": "v", "narration": "", "action": "Kirby tumbles across the floor, then stares.", "cause": "c", "effect": "e", "camera": "locked"}]},
+        ])
+        vision = RecordedTextModel([{"prompt": "Kirby by a rack.", "overall_soundscape": "Cloth.", "non_diegetic_music": "N/A"}])
+        engine = LLMPromptEngine(mode="llm", manager=SimpleNamespace(text_model=text, vision_model=vision))
+        engine.expand_goal(goal, "ink wash", [])
+        engine.segment_story(goal, "brief", 1, "playful")
+        engine.prepare_h3_segment(
+            goal,
+            {"segment_id": "s0", "action": "Kirby tumbles across the floor, then stares.", "effect": "The leg swings."},
+            draft_prompt="Kirby by a rack.",
+            overall_soundscape="Cloth.",
+            non_diegetic_music="N/A",
+            duration_seconds=10.0,
+            image_references=[],
+        )
+        return " ".join(
+            str(message["content"]) for model in (text, vision) for call in model.calls for message in call["messages"]
+        ).casefold()
+
+    serial_requests = requests(serial=True)
+    for demand in nonstop:
+        assert demand not in serial_requests
+    assert "do not freeze" in requests(serial=False)

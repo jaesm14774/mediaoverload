@@ -570,7 +570,9 @@ def _run_serial_story_draft(
     from agentic.runtime.llm_client import PromptClient
     from agentic.runtime.serial_video import SerialVideoStore
     from agentic.runtime.serial_story import (
+        build_news_material_prompts,
         build_serial_story_prompts,
+        parse_news_material,
         serial_story_artifact_path,
     )
     from agentic.tools.context_services import NewsContextService
@@ -595,14 +597,26 @@ def _run_serial_story_draft(
             "selected_at": datetime.now().astimezone().isoformat(),
         }
 
+    client = PromptClient(mode=os.environ.get("AGENTIC_LLM_MODE", "llm"))
+    news_material = None
+    if args.serial_news_inspiration == "random":
+        material_system, material_user = build_news_material_prompts(news_context)
+        news_material = parse_news_material(
+            client.generate_text(
+                material_system,
+                material_user,
+                step_name="serial_series_news_material",
+                language_contract="請使用自然、易讀的繁體中文。",
+            )
+        )
+        news_context["material"] = news_material.to_dict()
     system_prompt, user_prompt = build_serial_story_prompts(
         str(args.goal or ""),
-        news_context if args.serial_news_inspiration == "random" else None,
+        news_material,
         news_mode=str(args.serial_news_inspiration),
         character_name=str(args.character or ""),
         complexity=str(args.serial_story_complexity or "simple"),
     )
-    client = PromptClient(mode=os.environ.get("AGENTIC_LLM_MODE", "llm"))
     treatment = client.generate_text(
         system_prompt,
         user_prompt,
@@ -1965,7 +1979,7 @@ def _run_serial_publish_review(
     )
     if not platforms:
         raise ValueError(
-            "All requested platforms already have a reported-success receipt for this episode."
+            "All requested platforms are already delivered or unconfirmed for this episode."
         )
     platform_configs = {platform: platform_configs[platform] for platform in platforms}
     publish_goal = GoalRequest(
@@ -2232,7 +2246,7 @@ def _resolve_cli_serial_targets(
         )
         if not serial_platforms:
             raise ValueError(
-                "The blocked episode already has a reported-success receipt for every requested platform."
+                "Every requested platform is already delivered or unconfirmed for the blocked episode."
             )
         serial_platform_configs = {
             platform: serial_platform_configs[platform] for platform in serial_platforms

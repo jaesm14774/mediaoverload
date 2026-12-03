@@ -1901,6 +1901,51 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
                 retry_attempt["platforms"], ["facebook", "threads", "youtube"]
             )
 
+    def test_user_given_an_unconfirmed_delivery_when_an_episode_is_retried_then_that_destination_is_not_sent_again(self) -> None:
+        """User Given X took a post without confirming it and Threads failed When the episode is retried Then only Threads is sent again and X cannot be dispatched twice."""
+        with _workspace_temporary_directory() as temporary:
+            root = Path(temporary)
+            store = self._new_store()
+            identity = _write_reference(root / "identity.png", b"identity")
+            context = store.prepare_series_context("unconfirmed-publication", "Hero", [identity])
+            episode = store.start_episode(context, "A hero protects a glowing flower", topic="守護星花")
+            final_video = _write_video(root / "final.mp4", "blue")
+            with store._connection(write=True) as connection:
+                connection.execute(
+                    """UPDATE episodes SET status = 'ready', final_video_path = ?,
+                           final_video_sha256 = ? WHERE episode_id = ?""",
+                    (str(final_video.resolve()), hashlib.sha256(final_video.read_bytes()).hexdigest(), episode["episode_id"]),
+                )
+            request = {
+                "episode_topic": "守護星花",
+                "caption": "A tiny flower shines.",
+                "hashtags": "#Hero",
+                "media_path": final_video,
+            }
+            attempt = store.begin_publication_attempt(
+                episode["episode_id"], platforms=["twitter", "threads"], **request
+            )
+            store.record_publication_review(
+                episode["episode_id"], attempt["attempt_number"], decision="accepted"
+            )
+            store.record_publication_dispatch(
+                episode["episode_id"],
+                attempt["attempt_number"],
+                results={"twitter": False, "threads": False},
+                receipts={"twitter": {"status": "unconfirmed", "verified": False}},
+                errors={"twitter": "no confirmation", "threads": "provider rejected request"},
+                dispatch_status="partial_failure",
+            )
+
+            self.assertEqual(
+                store.platforms_without_successful_receipt(episode["episode_id"], ["twitter", "threads"]),
+                ["threads"],
+            )
+            with self.assertRaises(ValueError):
+                store.begin_publication_attempt(
+                    episode["episode_id"], platforms=["twitter"], **request
+                )
+
     def test_user_given_a_completed_series_with_one_failed_platform_when_that_platform_is_retried_then_only_its_delivery_state_controls_dispatch(self) -> None:
         """User Given a completed series with Facebook reported successful and Threads failed When the creator approves a Threads-only retry and repeats the completed disposition Then Threads can finish while Facebook remains protected from duplicate delivery."""
         with _workspace_temporary_directory() as temporary:

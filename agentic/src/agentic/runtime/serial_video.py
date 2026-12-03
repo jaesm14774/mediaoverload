@@ -2711,14 +2711,14 @@ class SerialVideoStore:
     ) -> None:
         successful_rows = connection.execute(
             """SELECT DISTINCT platform FROM episode_publications
-               WHERE episode_id = ? AND status = 'reported_success'""",
+               WHERE episode_id = ? AND status IN ('reported_success', 'unconfirmed')""",
             (episode_id,),
         ).fetchall()
         already_delivered = {str(row["platform"]) for row in successful_rows}
         duplicate_targets = [platform for platform in platforms if platform in already_delivered]
         if duplicate_targets:
             raise ValueError(
-                "Platforms with an existing reported-success receipt cannot be dispatched again: "
+                "Platforms already delivered, or possibly delivered (unconfirmed), cannot be dispatched again: "
                 + ", ".join(duplicate_targets)
             )
 
@@ -2933,6 +2933,8 @@ class SerialVideoStore:
                 elif succeeded:
                     status = "receipt_missing"
                     error = error or "provider reported success without a delivery receipt"
+                elif isinstance(receipt, dict) and receipt.get("status") == "unconfirmed":
+                    status = "unconfirmed"
                 else:
                     status = "failed"
                 updates.append(
@@ -2979,7 +2981,7 @@ class SerialVideoStore:
         with self._connection() as connection:
             rows = connection.execute(
                 """SELECT DISTINCT platform FROM episode_publications
-                   WHERE episode_id = ? AND status = 'reported_success'""",
+                   WHERE episode_id = ? AND status IN ('reported_success', 'unconfirmed')""",
                 (episode_id,),
             ).fetchall()
         delivered = {str(row["platform"]) for row in rows}

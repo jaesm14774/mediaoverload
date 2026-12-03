@@ -85,11 +85,11 @@ class PublishedOutputCleanupTests(unittest.TestCase):
             cleanup._media_root(cleanup.PROJECT_ROOT / "output" / "serial_series")
 
     def test_user_keeps_media_when_publish_is_not_fully_public(self) -> None:
-        # Given a folder whose latest publish still waits on the user
+        # Given a folder whose latest publish reached only some platforms
         root = self.make_media_root()
         folder = root / "metaknight"
         self.write_media(folder / "run_a" / "image.png", hours_from_publish=-1)
-        self.write_manifest(folder, "awaiting_user_action")
+        self.write_manifest(folder, "partially_published")
 
         # When the user previews the cleanup
         groups, preserved = cleanup._published_output_media(root)

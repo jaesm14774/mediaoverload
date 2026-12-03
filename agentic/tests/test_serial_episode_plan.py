@@ -39,8 +39,10 @@ def test_user_given_an_approved_story_and_character_when_planning_an_episode_the
 
 
 
-def test_user_given_a_cinematic_episode_when_planning_shots_then_the_camera_is_locked_and_every_shot_moves_big():
-    """User Given a cinematic episode When its shot list is requested Then the camera is fixed with no slow push-in, and every shot is a continuous big body action instead of sleeping or standing still."""
+def test_user_given_a_cinematic_episode_when_planning_shots_then_the_camera_is_locked_and_the_shots_mix_movement_with_held_moments():
+    """User Given a cinematic episode When its shot list is requested Then the camera is fixed with no slow push-in, the shots follow the shared pacing rule instead of being continuous big action throughout, and sleeping never counts."""
+    from agentic.runtime.serial_episode_plan import PACING_RULE
+
     _, prompt = build_serial_episode_outline_prompts(
         approved_story="A seal post carrier returns a lost cloud to its ocean home.",
         approved_character="Tide is a blue-gray seal.",
@@ -53,8 +55,37 @@ def test_user_given_a_cinematic_episode_when_planning_shots_then_the_camera_is_l
     assert "鏡頭固定" in prompt
     assert "不要推近" in prompt
     assert "緩慢推近" not in prompt
-    assert "連續、大幅度的肢體動作" in prompt
+    assert PACING_RULE in prompt
+    assert "連續、大幅度的肢體動作" not in prompt
     assert "睡覺" in prompt
+
+
+def test_user_given_a_later_episode_that_is_posted_on_its_own_when_planning_it_then_the_first_beat_must_read_without_the_earlier_episodes():
+    """User Given episode two or later at either complexity When it is planned Then a viewer who saw nothing before must read from the first beat alone what the protagonist wants, what blocks it and why it cannot wait, still in motion; the first episode gets no such rule."""
+    for complexity in ("simple", "cinematic"):
+        later = _simple_outline_prompt(episode_number=2, complexity=complexity)
+        first = _simple_outline_prompt(episode_number=1, complexity=complexity)
+
+        assert "冷開場規則" in later
+        assert "主角現在想做什麼" in later and "眼前擋著什麼" in later and "不能晚一點" in later
+        assert "第一秒就看得出有事正在發生" in later
+        assert "冷開場規則" not in first
+
+
+@pytest.mark.parametrize(
+    "setback_line",
+    ["第 5 集：主角衝過去被彈開，弄濕了地圖（受挫集）", "第 5 集（受挫集）：主角衝過去被彈開，弄濕了地圖", "第 5 集：主角衝過去被彈開 (受挫集)"],
+)
+def test_user_given_a_route_that_marks_a_setback_episode_when_it_and_the_next_one_are_planned_then_the_cost_and_the_new_approach_are_required(setback_line):
+    """User Given an approved route that marks one episode as the setback, before or after the colon When that episode and the one after are planned Then the first must show the weakness causing the written cost, the second must open with a different way, and other episodes carry neither rule."""
+    story = f"第 4 集：主角找到線頭\n{setback_line}\n第 6 集：主角改成先看再走\n第 7 集：主角到家"
+    prompts = {n: _simple_outline_prompt(approved_story=story, episode_number=n) for n in (4, 5, 6, 7)}
+
+    assert "受挫規則" in prompts[5] and "看得見的代價" in prompts[5]
+    assert "換做法規則" in prompts[6] and "和之前不同的做法" in prompts[6]
+    for number, prompt in prompts.items():
+        assert ("受挫規則" in prompt) == (number == 5)
+        assert ("換做法規則" in prompt) == (number == 6)
 
 
 def _simple_outline_prompt(**overrides) -> str:
@@ -105,16 +136,19 @@ def test_user_given_a_story_that_h3_must_film_when_planning_then_the_plot_never_
     for unfilmable in ("字條", "海報", "手機", "對白"):
         assert unfilmable in prompt
     assert "不要靠文字" in prompt
-    assert "真實的國家、地名、機構或人物" in prompt
+    assert "真實的國家、地名、機構、品牌或人物" in prompt
 
 
-def test_user_given_a_one_minute_episode_when_planning_then_even_the_opening_beat_is_a_fast_big_action_not_a_calm_pose():
-    """User Given a one-minute episode where every clip decides whether a viewer stays When the outline is planned Then each beat, the opening included, is 2-3 continuous big body actions from the first second, and sleeping, breathing or drifting never counts as the action."""
+def test_user_given_a_short_episode_when_planning_then_the_events_decide_when_it_moves_and_when_it_holds():
+    """User Given a short episode where a good plot needs both When the outline is planned Then it follows the shared pacing rule instead of demanding two or three big moves in every beat from the first second, and sleeping, breathing or drifting counts as neither movement nor a held moment."""
+    from agentic.runtime.serial_episode_plan import PACING_RULE
+
     prompt = _simple_outline_prompt(episode_number=1, beat_count=4)
 
-    assert "每個節拍（包含開場）" in prompt
-    assert "2 到 3 個連續、大幅度的肢體動作" in prompt
-    assert "第一秒就開始動" in prompt
+    assert PACING_RULE in prompt
+    assert "2 到 3 個連續" not in prompt
+    assert "每個節拍（包含開場）都從第一秒就開始動" not in prompt
+    assert "所有角色仍在做動作" not in prompt
     for static_action in ("睡覺", "呼吸", "發光", "靜靜漂浮"):
         assert static_action in prompt
 
@@ -292,12 +326,13 @@ def test_user_given_text_without_outline_sections_when_it_is_planned_then_it_is_
 
 
 def test_user_given_a_one_minute_episode_when_planning_then_the_story_is_readable_from_what_is_seen_alone():
-    """User Given an episode rendered as clips that continue from each other's last frame When the outline is planned Then the one-liner states only the visible want, trouble and result, every place, prop and companion is on screen from the first beat, and a prop stays where it was left."""
+    """User Given an episode rendered as clips that continue from each other's last frame When the outline is planned Then the one-liner states only the visible want, trouble and result, the episode plays in one small part of the set with every prop and companion beside the protagonist from the first beat, and a prop stays where it was left."""
     prompt = _simple_outline_prompt(episode_number=1, ledger_text="")
 
     assert "想要什麼、遇到什麼麻煩、怎麼收尾" in prompt
     assert "長期問題只寫在線索帳本" in prompt
-    assert "第一個節拍就要讓" in prompt
+    assert "第一個節拍就要讓看得出是什麼地方的" in prompt
+    assert "一小塊地方" in prompt
     assert "前後一致" in prompt
     assert "每個節拍都留在畫面裡" in prompt
 
@@ -361,8 +396,8 @@ def test_user_given_a_cinematic_episode_that_renders_as_four_clips_when_planning
     assert "每個鏡頭對應一支影片" in prompt
 
 
-def test_user_given_any_episode_when_planning_then_every_beat_travels_across_the_screen_instead_of_tidying_in_place():
-    """User Given that a clip of small in-place chores renders as a nearly still video When an episode is planned in either mode Then every beat must include a big travelling move such as running, jumping, flying, tumbling, being thrown or chasing, and in-place tidying, catching or handing over does not count."""
+def test_user_given_a_ten_second_clip_when_an_episode_is_planned_then_the_action_stays_close_and_may_end_on_a_held_reaction():
+    """User Given that travelling across a wide set rendered small, blurry, drifting characters When an episode is planned in either mode Then the action is played in one small part of the set with the character large, gliding and in-place tidying do not count as a big move, the cast stays visible for the next clip, every ten-second beat still carries one big move of the protagonist's own, and a beat may end on a held reaction instead of having to keep moving."""
     simple = _simple_outline_prompt(episode_number=1, beat_count=4)
     _, cinematic = build_serial_episode_outline_prompts(
         approved_story="A seal post carrier returns a lost cloud to its ocean home.",
@@ -375,10 +410,13 @@ def test_user_given_any_episode_when_planning_then_every_beat_travels_across_the
     )
 
     for prompt in (simple, cinematic):
-        assert "大位移" in prompt
-        assert "原地整理" in prompt
-        assert "不可站定、停步或擺姿勢" in prompt
-
+        assert "一小塊地方" in prompt
+        assert "滑行" in prompt and "原地整理" in prompt
+        assert "看得見臉" in prompt
+        assert "不可站定、停步或擺姿勢" not in prompt
+        assert "停住演戲就寫表情和身體姿態" in prompt
+    assert "每個節拍都由主角自己發力的大動作" in simple
+    assert "每個鏡頭都由主角自己發力的大動作" in cinematic
 
 
 ROUTE_STORY = """《找回那盞燈》
@@ -440,3 +478,26 @@ def test_user_given_a_ledger_that_is_already_full_when_an_episode_is_planned_the
     assert "- 新增｜" not in full and "- 新增｜" in roomy
     assert "不可新增線索" in full
     assert "- 新增｜" not in repair and "不可新增線索" in repair
+
+
+def test_user_given_any_protagonist_when_an_episode_is_planned_then_the_planner_is_not_told_the_medium_and_no_prop_family_is_handed_over():
+    """User Given a human, an object or a creature as protagonist When an episode outline is requested Then the writer is asked for large, colourful, recognisable props without a list of example props, and no sentence calls the series a drawn animation."""
+    for complexity in ("simple", "cinematic"):
+        system_prompt, prompt = build_serial_episode_outline_prompts(
+            approved_story="一位茶館老闆想把最後一壺茶送到對岸。",
+            approved_character="李老闆，灰色圍裙，習慣先檢查再出發。",
+            episode_number=1, episode_topic="最後一壺茶", beat_count=3, complexity=complexity,
+        )
+
+        assert "動畫" not in system_prompt + prompt
+        if complexity == "simple":
+            assert "一眼認得的道具" in prompt
+            assert not any(word in prompt for word in ("球、鑰匙", "果凍", "氣球"))
+
+
+def test_user_given_any_protagonist_when_the_video_direction_locks_the_look_then_it_names_no_painting_medium():
+    """User Given a serial series in any visual style When the shared look lock is sent to the video writer Then it keeps colours and rendering style steady without claiming the frame is painted."""
+    from agentic.runtime.prompt_tasks.scenes import SERIAL_VIDEO_DIRECTION
+
+    assert "painted" not in SERIAL_VIDEO_DIRECTION.casefold()
+    assert "same colours" in SERIAL_VIDEO_DIRECTION

@@ -13,6 +13,10 @@ social_media:
       prefix: ""
       enabled: true
 
+    facebook_profile:
+      # Chrome CDP automation for personal timeline; see docs/browser-cdp-publishing.md.
+      enabled: false
+
     threads:
       config_folder_path: /app/configs/social_media/credentials/kirby
       prefix: ""
@@ -27,5 +31,6 @@ social_media:
     twitter:
       config_folder_path: /app/configs/social_media/credentials/kirby
       prefix: ""
-      # X API requires paid credits; enable explicitly after billing validation.
+      # mode: browser_cdp publishes through the logged-in Chrome instead of the paid X API.
+      mode: browser_cdp
       enabled: false

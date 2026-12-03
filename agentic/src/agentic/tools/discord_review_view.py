@@ -7,6 +7,8 @@ import os
 import discord
 from discord.ui import Button, Modal, TextInput, View
 
+from agentic.runtime.platform_limits import TWITTER_WEIGHTED_LIMIT, twitter_weight
+
 
 def create_discord_review_view(
     files: list[discord.File],
@@ -22,6 +24,7 @@ def create_discord_review_view(
     regenerate_current_segment: bool = False,
     allow_series_completion: bool = False,
     allow_series_discard: bool = False,
+    x_post: str = "",
 ) -> View:
     def split_caption_hashtags(value: str) -> tuple[str, str]:
         content: list[str] = []
@@ -47,8 +50,17 @@ def create_discord_review_view(
                 content.append(stripped)
         return "\n".join(content).strip(), "\n".join(hashtags).strip()
 
+    def x_version_problem(value: str) -> str:
+        text = str(value or "").strip()
+        if all(line.strip().startswith("#") or not line.strip() for line in text.splitlines()):
+            return "X 版只有 hashtag、沒有內文。"
+        weight = twitter_weight(text)
+        if weight > TWITTER_WEIGHTED_LIMIT:
+            return f"X 版超過上限（{weight}/{TWITTER_WEIGHTED_LIMIT}，中文字算 2）。"
+        return ""
+
     class EditModal(Modal):
-        def __init__(self, original_content: str):
+        def __init__(self, original_content: str, x_post: str):
             super().__init__(title="Edit Caption")
             caption, hashtags = split_caption_hashtags(original_content)
             self.caption = TextInput(
@@ -67,8 +79,27 @@ def create_discord_review_view(
             )
             self.add_item(self.caption)
             self.add_item(self.hashtags)
+            self.x_version: TextInput | None = None
+            self.refused = False
+            if x_post:
+                self.x_version = TextInput(
+                    label="X version (only X posts this)",
+                    style=discord.TextStyle.paragraph,
+                    default=x_post[:1000],
+                    max_length=1000,
+                    required=True,
+                )
+                self.add_item(self.x_version)
 
         async def on_submit(self, interaction: discord.Interaction) -> None:
+            if self.x_version is not None:
+                problem = x_version_problem(str(self.x_version.value))
+                if problem:
+                    self.refused = True
+                    await interaction.response.send_message(
+                        f"{problem}這次修改沒有套用，請改好後再按 Edit。", ephemeral=True
+                    )
+                    return
             await interaction.response.defer()
 
     class ResponseView(View):
@@ -88,6 +119,8 @@ def create_discord_review_view(
             self.user_name: str | None = None
             self.files = files
             self.content = content
+            self.x_post = x_post
+            self.x_message: discord.Message | None = None
             self.selected_files: list[int] = []
             self.message: discord.Message | None = None
             self.edit_requested = False
@@ -173,6 +206,9 @@ def create_discord_review_view(
 
                 select.callback = select_callback
                 self.add_item(select)
+
+        def x_message_content(self) -> str:
+            return f"X 版（只發到 X）：\n{self.x_post}"
 
         async def authorize(self, interaction: discord.Interaction) -> bool:
             user = interaction.user
@@ -263,10 +299,10 @@ def create_discord_review_view(
                 if self.decision_finalized:
                     await interaction.response.send_message("This review is already complete.", ephemeral=True)
                     return
-            modal = EditModal(self.content)
+            modal = EditModal(self.content, self.x_post)
             await interaction.response.send_modal(modal)
             timed_out = await modal.wait()
-            if timed_out:
+            if timed_out or modal.refused:
                 return
             async with self.state_lock:
                 if self.decision_finalized:
@@ -275,6 +311,9 @@ def create_discord_review_view(
                 hashtags = str(modal.hashtags.value).strip()
                 previous_content = self.content
                 previous_edit_requested = self.edit_requested
+                previous_x_post = self.x_post
+                if modal.x_version is not None:
+                    self.x_post = str(modal.x_version.value).strip()
                 self.content = "\n\n".join(part for part in (caption[:1500], hashtags[:300]) if part)[:1900]
                 self.edit_requested = True
                 try:
@@ -283,9 +322,15 @@ def create_discord_review_view(
                             content=self.content,
                             allowed_mentions=discord.AllowedMentions.none(),
                         )
+                    if self.x_message is not None:
+                        await self.x_message.edit(
+                            content=self.x_message_content(),
+                            allowed_mentions=discord.AllowedMentions.none(),
+                        )
                 except Exception:
                     self.content = previous_content
                     self.edit_requested = previous_edit_requested
+                    self.x_post = previous_x_post
                     raise
 
         @discord.ui.button(label="重新生成", style=discord.ButtonStyle.blurple)

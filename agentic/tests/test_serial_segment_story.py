@@ -58,19 +58,20 @@ def test_user_given_a_serial_episode_when_clips_are_written_then_each_ten_second
     assert "ten-second clip" in serial
     assert "three timed beats" in serial
     assert "0.00-3.00 s" in serial
-    assert "starts by about 4 seconds" in serial
+    assert "in the first second" in serial
     assert "a basket plainly empty" in serial
     assert "no readable text, notes, posters, signs, phone or screen messages" in serial
     assert "ten-second clip" not in other
     assert "three timed beats" not in other
 
 
-def test_user_given_a_serial_episode_when_clips_are_written_then_the_writer_may_plan_a_tracking_close_up_or_cut_camera_but_other_stories_keep_the_locked_camera():
-    """User Given a serial episode When the clip writer runs Then the camera field may plan a sideways tracking shot, a face close-up or up to three planned cuts and never a push-in, while a non-serial story still gets the locked-camera contract."""
+def test_user_given_a_serial_episode_when_clips_are_written_then_the_writer_may_plan_a_steady_close_or_cut_camera_but_never_one_that_chases_the_character():
+    """User Given a serial episode When the clip writer runs Then the camera field may plan a locked medium shot, a face close-up or up to three planned cuts and never a push-in, while a non-serial story still gets the locked-camera contract."""
     serial = _segment_request(serial=True).casefold()
     other = _segment_request(serial=False).casefold()
 
-    assert "tracking sideways level with the action" in serial
+    assert "a locked medium shot" in serial
+    assert "tracking sideways" not in serial
     assert "close-up on the protagonist's face" in serial
     assert "begin with [shot 2] and [shot 3]" in serial
     assert "only when the camera field plans hard cuts" in serial
@@ -83,13 +84,20 @@ def test_user_given_a_serial_episode_when_clips_are_written_then_the_writer_may_
     assert "the camera stays locked" in other
 
 
-def test_user_given_a_serial_episode_when_clips_are_written_then_every_clip_including_the_first_starts_moving_in_the_first_second_and_never_rests():
-    """User Given a serial episode When the clip writer runs Then every clip, the opening one too, is told to start big continuous movement in its first second and never to use sleeping, resting or posing as the action, so no clip renders near-static."""
+def test_user_given_a_serial_episode_when_clips_are_written_then_each_clip_has_a_weighted_big_move_and_may_hold_on_what_it_caused():
+    """User Given a serial episode When the clip writer runs Then the first clip opens with the hero already going after the goal, the hero's own move touches the wanted thing and causes the trouble, the clip shows whether it worked, any held reaction is short and comes after the move, nothing glides, and sleeping, resting or posing is never the action."""
     prompt = _segment_request(serial=True).casefold()
 
-    assert "including the first" in prompt
-    assert "starting in the first second" in prompt
+    assert "at least one big physical move" in prompt
+    assert "already going after that goal in the first second" in prompt
+    assert "whatever goes wrong is what that attempt causes" in prompt
+    assert "whether the attempt worked" in prompt
+    assert "about two seconds" in prompt and "the first timed beat never holds" in prompt
+    assert "held moment" in prompt
+    assert "never glides" in prompt
     assert "sleeping, resting" in prompt
+    assert "fast chain of two or three" not in prompt
+    assert "still moving" not in prompt
 
 
 def _written_actions(first_action: str, second_action: str, *, serial: bool) -> list[str]:
@@ -122,6 +130,8 @@ def _written_actions(first_action: str, second_action: str, *, serial: bool) -> 
 
 CALM = "Kirby presses against the glass, sways gently, and stands ready while the backpack dangles."
 LIVELY = "Kirby sprints across the plaza, leaps the bench, and bounces off the lamp post toward the gate."
+GLIDING = "Kirby slides smoothly past the stalls and glides on along the plaza."
+MOVE_THEN_HOLD = "Kirby leaps onto the crate, lands hard, then stops dead and stares as his mouth falls open."
 
 
 def test_user_given_a_serial_clip_whose_planned_action_is_only_resting_when_clips_are_written_then_the_writer_is_made_to_write_a_moving_action():
@@ -142,6 +152,78 @@ def test_user_given_a_serial_clip_planned_as_hopping_on_the_spot_when_clips_are_
 def test_user_given_a_serial_clip_with_a_moving_action_when_clips_are_written_then_it_is_kept_as_written():
     """User Given a serial beat planned with running, leaping and bouncing When clips are written Then it is kept."""
     assert _written_actions(LIVELY, CALM, serial=True) == [LIVELY]
+
+
+def test_user_given_a_serial_clip_planned_as_only_sliding_and_gliding_when_clips_are_written_then_it_is_refused():
+    """User Given a serial beat whose only movement is a smooth slide and glide, which renders as drifting When clips are written Then it is refused and the writer's next plan is used."""
+    assert _written_actions(GLIDING, LIVELY, serial=True) == [LIVELY]
+
+
+def test_user_given_a_serial_clip_that_moves_big_and_then_holds_on_its_reaction_when_clips_are_written_then_it_is_kept():
+    """User Given a serial beat with a leap and landing followed by a held, acted reaction When clips are written Then it is kept as written, because stillness inside a clip is part of the story."""
+    assert _written_actions(MOVE_THEN_HOLD, LIVELY, serial=True) == [MOVE_THEN_HOLD]
+
+
+STILL_AFTER_OPENING = (
+    "0.00-3.00 s: Kirby kicks off the ground, lunges at the controller, lands beside it, and grips the stick. "
+    "3.00-6.50 s: Kirby shoves the stick all the way down; the drone tips sideways, and Kirby crouches and holds a wide-eyed beat. "
+    "6.50-10.00 s: Kirby stays centered at the controls, hand poised on the stick, as the tilted drone keeps hovering."
+)
+MOVES_EVERY_BEAT = (
+    "0.00-3.00 s: Kirby leaps at the star pad and lands hard on it. "
+    "3.00-6.50 s: Kirby hauls the pad away from the cone, then stops dead and stares. "
+    "6.50-10.00 s: Kirby dives under the drone and rolls back up with the pad, eyes wide."
+)
+NAMES_THAT_ONLY_LOOK_LIKE_MOVES = "Kirby admires the dragon charger and stands beside the runway."
+
+
+def test_user_given_a_serial_clip_that_moves_only_in_its_first_timed_beat_when_clips_are_written_then_it_is_refused():
+    """User Given a serial plan whose character leaps in the first seconds and then crouches and stays at a control stick until the end, which rendered as a still clip When clips are written Then it is refused and the writer's next plan is used."""
+    assert _written_actions(STILL_AFTER_OPENING, MOVES_EVERY_BEAT, serial=True) == [MOVES_EVERY_BEAT]
+
+
+def test_user_given_a_serial_clip_that_moves_in_every_timed_beat_and_holds_briefly_after_one_move_when_clips_are_written_then_it_is_kept():
+    """User Given a serial plan with a big move in each timed beat and a short stare after one of them When clips are written Then it is kept as written."""
+    assert _written_actions(MOVES_EVERY_BEAT, STILL_AFTER_OPENING, serial=True) == [MOVES_EVERY_BEAT]
+
+
+def test_user_given_a_serial_clip_whose_words_only_resemble_moves_when_clips_are_written_then_it_is_refused():
+    """User Given a serial plan that only mentions a dragon, a charger and a runway while the character stands When clips are written Then it is refused."""
+    assert _written_actions(NAMES_THAT_ONLY_LOOK_LIKE_MOVES, LIVELY, serial=True) == [LIVELY]
+
+
+@pytest.mark.parametrize(
+    "spans",
+    [("0.00—5.00 s:", "5.00—10.00 s:"), ("0 to 5 s:", "5 to 10 s:"), ("0:00-0:05:", "0:05-0:10:"),
+     ("0-5 seconds:", "5-10 sec:"), ("[0.00-5.00 s]:", "[5.00-10.00 s]:"), ("Beat 1 (0-5 s):", "Beat 2 (5-10 s):")],
+)
+def test_user_given_time_spans_written_another_way_when_a_later_beat_only_stands_then_the_clip_is_still_refused(spans):
+    """User Given a serial plan whose time spans are written in another common way and whose second beat only stands When clips are written Then it is refused just the same."""
+    still = f"{spans[0]} Kirby leaps onto the crate. {spans[1]} Kirby stands beside it."
+
+    assert _written_actions(still, MOVES_EVERY_BEAT, serial=True) == [MOVES_EVERY_BEAT]
+
+
+@pytest.mark.parametrize(
+    "action",
+    ["Kirby ran across the lot.", "Kirby threw the bag into the bin.", "Kirby leapt over the crate.",
+     "Kirby swung across the gap.", "Kirby jumps down the stairs.", "Kirby hops up the steps.",
+     "Kirby carries the box across the hall.", "Kirby stumbled into the shelf."],
+)
+def test_user_given_an_ordinarily_worded_big_move_when_clips_are_written_then_it_is_kept(action):
+    """User Given a serial beat that describes a big move in past tense or with an everyday verb When clips are written Then it is kept as written."""
+    assert _written_actions(action, CALM, serial=True) == [action]
+
+
+def test_user_given_a_clip_planned_as_hopping_up_and_down_when_clips_are_written_then_it_is_refused():
+    """User Given a serial beat that only hops up and down When clips are written Then it is refused, because the hops go nowhere."""
+    assert _written_actions("Kirby hops up and down beside the crate.", LIVELY, serial=True) == [LIVELY]
+
+
+def test_user_given_a_clip_planned_as_falling_asleep_when_clips_are_written_then_it_is_refused_while_a_fall_off_something_is_kept():
+    """User Given a serial beat in which the character only falls asleep When clips are written Then it is refused, while falling off a crate is kept."""
+    assert _written_actions('Kirby falls asleep on the bench.', LIVELY, serial=True) == [LIVELY]
+    assert _written_actions('Kirby falls off the crate.', CALM, serial=True) == ['Kirby falls off the crate.']
 
 
 def test_user_given_a_story_that_is_not_serial_when_clips_are_written_then_a_calm_action_is_not_refused():
@@ -191,17 +273,17 @@ def test_user_given_a_serial_episode_when_the_writer_never_gives_a_moving_plan_t
     )
     engine = LLMPromptEngine(mode="llm", manager=ScriptedLLMManager([calm_reply], repeat_last=True))
 
-    with pytest.raises(ValueError, match="continuous movement"):
+    with pytest.raises(ValueError, match="big movement"):
         engine.segment_story(goal, "brief", 1, "playful")
 
 
 def test_user_given_a_serial_episode_with_a_recurring_cast_when_clips_are_written_then_every_beat_must_keep_the_whole_cast_in_the_action():
-    """User Given a serial episode whose cast is listed When the clip writer runs Then each beat's action must name every recurring character and a tracking shot must carry the whole cast along, so the last frame that the next clip continues from still holds them, while other stories are not given that rule."""
+    """User Given a serial episode whose cast is listed When the clip writer runs Then each beat's action must name every recurring character and the whole cast must stay inside the framed area, so the last frame that the next clip continues from still holds them, while other stories are not given that rule."""
     serial = _segment_request(serial=True).casefold()
     other = _segment_request(serial=False).casefold()
 
     assert "name every recurring character listed above in every beat" in serial
-    assert "a tracking shot carries the whole cast" in serial
+    assert "stays inside the framed area" in serial
     assert "name every recurring character listed above" not in other
 
 
