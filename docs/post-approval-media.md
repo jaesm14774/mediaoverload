@@ -37,4 +37,4 @@ agentic --media-type publish_review --media-path <草稿影片> --goal "<主題>
 
 ## Reels 交付
 
-Instagram 與 Facebook 的 Reels 檔案若不符合交付規格（9:16、單邊不超過 1920、H.264 或 HEVC 的 MP4、23–60 fps、音訊 AAC 48 kHz），會轉成 720×1280，高於這個尺寸的替換檔在這兩個平台會被縮小。
+Instagram 與 Facebook 的 Reels 檔案符合交付規格（9:16、單邊不超過 1920、H.264 或 HEVC 的 MP4、23–60 fps、音訊 AAC 48 kHz）時原樣送出；不符合的才轉成 720×1280，這時高於此尺寸的替換檔在這兩個平台會被縮小。
