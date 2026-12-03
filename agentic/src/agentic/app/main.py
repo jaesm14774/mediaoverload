@@ -2273,6 +2273,8 @@ def _build_cli_goal(
         "reference_video_max_keyframes": args.reference_keyframes,
         "input_dir": args.input_dir,
         "media_paths": args.media_paths or [],
+        "post_approval_command": args.post_approval_command or [],
+        "post_approval_timeout_seconds": args.post_approval_timeout_seconds,
         "edit_input_paths": args.edit_input_paths or [],
         "drama_plan_source": args.drama_plan,
         "edit_profile": args.edit_profile,

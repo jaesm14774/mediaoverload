@@ -298,36 +298,50 @@ def _serve_social_pages() -> Iterator[tuple[str, _SiteState]]:
         thread.join(timeout=2)
 
 
+CHROME_STARTUP_TIMEOUT_SECONDS = 30
+
+
+def _wait_for_cdp(proc: subprocess.Popen, cdp_url: str, log_path: Path) -> None:
+    deadline = time.monotonic() + CHROME_STARTUP_TIMEOUT_SECONDS
+    while time.monotonic() < deadline and proc.poll() is None:
+        try:
+            if requests.get(f"{cdp_url}/json/version", timeout=0.5).ok:
+                return
+        except requests.RequestException:
+            pass
+        threading.Event().wait(0.1)
+    if proc.poll() is None:
+        outcome = f"did not answer within {CHROME_STARTUP_TIMEOUT_SECONDS}s"
+    else:
+        outcome = f"exited with code {proc.returncode}"
+    tail = log_path.read_bytes()[-2000:].decode("utf-8", "replace")
+    raise RuntimeError(f"Real Chrome CDP did not start: Chrome {outcome}. stderr tail:\n{tail}")
+
+
 @contextmanager
 def _launch_real_chrome_cdp(user_data_dir: Path) -> Iterator[str]:
     chrome = _find_chrome_executable()
     port = _find_free_port()
-    proc = subprocess.Popen(
-        [
-            chrome,
-            f"--remote-debugging-port={port}",
-            f"--user-data-dir={user_data_dir}",
-            "--headless=new",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-gpu",
-            "about:blank",
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    log_path = user_data_dir.with_name(f"chrome_{port}.log")
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("wb") as log:
+        proc = subprocess.Popen(
+            [
+                chrome,
+                f"--remote-debugging-port={port}",
+                f"--user-data-dir={user_data_dir}",
+                "--headless=new",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-gpu",
+                "about:blank",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=log,
+        )
     cdp_url = f"http://127.0.0.1:{port}"
     try:
-        for _ in range(50):
-            try:
-                resp = requests.get(f"{cdp_url}/json/version", timeout=0.5)
-                if resp.ok:
-                    break
-            except Exception:
-                pass
-            threading.Event().wait(0.1)
-        else:
-            raise RuntimeError("Real Chrome CDP did not start in time")
+        _wait_for_cdp(proc, cdp_url, log_path)
         yield cdp_url
     finally:
         proc.terminate()
@@ -374,7 +388,8 @@ def _close_chrome(cdp_url: str) -> None:
 class BrowserCdpPublishingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls._tmp = tempfile.TemporaryDirectory(prefix="browser-cdp-bdd-")
+        # Chrome helper processes can outlive the browser and keep files here open on Windows.
+        cls._tmp = tempfile.TemporaryDirectory(prefix="browser-cdp-bdd-", ignore_cleanup_errors=True)
         cls.root = Path(cls._tmp.name)
         cls.profile_dir = cls.root / "chrome_profile"
         cls.profile_dir.mkdir(parents=True, exist_ok=True)

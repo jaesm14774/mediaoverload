@@ -40,6 +40,18 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--input-dir", help="Input directory for publish/review workflows")
     parser.add_argument("--media-path", action="append", dest="media_paths", help="Explicit media path for publish/review workflows; repeatable")
+    parser.add_argument(
+        "--post-approval-command",
+        nargs="+",
+        metavar="ARG",
+        help=(
+            "publish_review only: program and arguments run after Discord approval, without a shell. "
+            "It gets --input <approved video> --output <path> and must create a higher-resolution copy; "
+            "its own arguments cannot start with '-' (put options inside a script); "
+            "only that copy is published"
+        ),
+    )
+    parser.add_argument("--post-approval-timeout-seconds", type=int, help="Time limit for --post-approval-command (default 1800)")
     parser.add_argument("--edit-input", action="append", dest="edit_input_paths", help="Ordered image/video input for image_sequence_edit; repeatable")
     parser.add_argument("--edit-input-root", action="append", dest="edit_input_roots", help="Approved root for image_sequence_edit inputs; repeatable")
     parser.add_argument("--drama-plan", help="JSON DramaPlan file for image_sequence_edit; compiles scenes into the deterministic timeline editor")
@@ -401,6 +413,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error("Serial series options require --serial-mode")
     if args.discord_review_timeout_seconds is not None and args.discord_review_timeout_seconds < 1:
         parser.error("--discord-review-timeout-seconds must be positive")
+    if args.post_approval_command:
+        if args.serial_mode or args.media_type.strip().lower() != "publish_review":
+            parser.error("--post-approval-command requires --media-type publish_review without --serial-mode")
+    if args.post_approval_timeout_seconds is not None and args.post_approval_timeout_seconds < 1:
+        parser.error("--post-approval-timeout-seconds must be positive")
     if args.media_type.strip().lower() == "long_video" and not (args.serial_mode or onboarding_workflow_mode):
         parser.error("--media-type long_video requires --serial-mode")
     return args
