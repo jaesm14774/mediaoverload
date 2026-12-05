@@ -109,19 +109,19 @@ def build_comfy_primitive(context: PlanningContext, goal: GoalRequest) -> Execut
     if goal.media_type == "image_refine":
         nodes = [
             ExecutionNode(
-                node_id="prompt-prepare",
-                skill_name="agent.prompt.compose",
-                inputs={"prompt": goal.prompt, "style": goal.style},
-                tags=["creative"],
-            ),
-            ExecutionNode(
                 node_id="asset-check",
                 skill_name="media.ensure_workflow",
                 inputs={
                     "workflow_name": workflow_manifest.name,
                 },
-                depends_on=["prompt-prepare"],
                 tags=["assets"],
+            ),
+            ExecutionNode(
+                node_id="prompt-prepare",
+                skill_name="agent.prompt.compose",
+                inputs={"prompt": goal.prompt, "style": goal.style},
+                depends_on=["asset-check"],
+                tags=["creative"],
             ),
             ExecutionNode(
                 node_id="img2img-render",
@@ -136,19 +136,19 @@ def build_comfy_primitive(context: PlanningContext, goal: GoalRequest) -> Execut
     else:
         nodes = [
             ExecutionNode(
-                node_id="prompt-prepare",
-                skill_name="agent.prompt.compose",
-                inputs={"prompt": goal.prompt, "style": goal.style},
-                tags=["creative"],
-            ),
-            ExecutionNode(
                 node_id="asset-check",
                 skill_name="media.ensure_workflow",
                 inputs={
                     "workflow_name": workflow_manifest.name,
                 },
-                depends_on=["prompt-prepare"],
                 tags=["assets"],
+            ),
+            ExecutionNode(
+                node_id="prompt-prepare",
+                skill_name="agent.prompt.compose",
+                inputs={"prompt": goal.prompt, "style": goal.style},
+                depends_on=["asset-check"],
+                tags=["creative"],
             ),
             ExecutionNode(
                 node_id="i2v-render",

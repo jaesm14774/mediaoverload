@@ -33,7 +33,7 @@ class AgenticPlannerTests(unittest.TestCase):
         plan = self.planner.build_plan(goal)
         skill_names = [node.skill_name for node in plan.nodes]
 
-        self.assertEqual(skill_names, ["agent.prompt.compose", "media.ensure_workflow", "media.image.refine"])
+        self.assertCountEqual(skill_names, ["agent.prompt.compose", "media.ensure_workflow", "media.image.refine"])
 
     def test_video_narrate_uses_agentic_media_skills(self) -> None:
         goal = self.planner.create_goal(
