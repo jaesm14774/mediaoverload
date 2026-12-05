@@ -26,17 +26,6 @@ def build_text2img2video(context: PlanningContext, goal: GoalRequest) -> Executi
         allowed_media_types={"image"},
     )
     image_width, image_height = context.canvas_dimensions(goal, image_manifest)
-    use_upscale_for_i2v = not bool(goal.constraints.get("skip_upscale_for_i2v", False))
-    upscale_manifest = (
-        context.manifest_from_goal_constraints(
-            goal,
-            *context.DEFAULT_UPSCALE_WORKFLOWS,
-            constraint_keys=("upscale_workflow_name",),
-            allowed_media_types={"image_upscale"},
-        )
-        if use_upscale_for_i2v
-        else None
-    )
     video_manifest = context.manifest_from_goal_constraints(
         goal,
         *context.DEFAULT_I2V_WORKFLOWS,
@@ -130,31 +119,6 @@ def build_text2img2video(context: PlanningContext, goal: GoalRequest) -> Executi
             stage="render",
         )
     )
-    if use_upscale_for_i2v:
-        nodes.extend(
-            [
-                ExecutionNode(
-                    node_id="upscale-asset-check",
-                    skill_name="media.ensure_workflow",
-                    inputs={
-                        "workflow_name": upscale_manifest.name,
-                    },
-                    depends_on=["render-image"],
-                    tags=["assets"],
-                    tool_name="asset.ensure_workflow_ready",
-                    stage="assets",
-                ),
-                ExecutionNode(
-                    node_id="upscale-image",
-                    skill_name="image.upscale",
-                    inputs={},
-                    depends_on=["render-image", "upscale-asset-check"],
-                    tags=["render", "upscale"],
-                    tool_name="comfy.workflow.image_upscale",
-                    stage="render",
-                ),
-            ]
-        )
     nodes.append(
         ExecutionNode(
             node_id="video-asset-check",
@@ -162,7 +126,7 @@ def build_text2img2video(context: PlanningContext, goal: GoalRequest) -> Executi
             inputs={
                 "workflow_name": video_manifest.name,
             },
-            depends_on=["upscale-image" if use_upscale_for_i2v else "render-image"],
+            depends_on=["render-image"],
             tags=["assets"],
             tool_name="asset.ensure_workflow_ready",
             stage="assets",
@@ -184,18 +148,12 @@ def build_text2img2video(context: PlanningContext, goal: GoalRequest) -> Executi
                     "auto_select_for_probe": stage_probe_auto_select,
                     "review_notes": review_notes,
                 },
-                depends_on=[
-                    "render-image"
-                    if pre_video_review or not use_upscale_for_i2v
-                    else "upscale-image"
-                ],
+                depends_on=["render-image"],
                 tags=["review", "stage"],
                 stage="review",
             )
         )
     animate_dependencies = ["idea-brief", "render-image", "video-asset-check"]
-    if use_upscale_for_i2v and not stage_review_enabled:
-        animate_dependencies.insert(2, "upscale-image")
     if stage_review_enabled:
         animate_dependencies = [
             "idea-brief",
@@ -311,7 +269,6 @@ def build_text2img2video(context: PlanningContext, goal: GoalRequest) -> Executi
                     inputs={"limit": selection_limit, "review_notes": review_notes},
                     depends_on=[
                         "render-image",
-                        *(["upscale-image"] if use_upscale_for_i2v else []),
                         final_video_node,
                         "gif-preview",
                     ],
@@ -364,21 +321,6 @@ def build_text2img2video(context: PlanningContext, goal: GoalRequest) -> Executi
                     tool_name="comfy.workflow.text_to_image",
                     stage="render",
                 ),
-                *(
-                    [
-                        ExecutionNode(
-                            node_id="review-upscale-image",
-                            skill_name="image.upscale",
-                            inputs={},
-                            depends_on=["review-render-image", "upscale-asset-check"],
-                            tags=["render", "upscale", "retry"],
-                            tool_name="comfy.workflow.image_upscale",
-                            stage="render",
-                        )
-                    ]
-                    if use_upscale_for_i2v
-                    else []
-                ),
                 ExecutionNode(
                     node_id="review-animate-video",
                     skill_name="image.animate",
@@ -400,11 +342,7 @@ def build_text2img2video(context: PlanningContext, goal: GoalRequest) -> Executi
                     },
                     depends_on=[
                         "review-refine-prompt",
-                        *(
-                            ["review-upscale-image"]
-                            if use_upscale_for_i2v
-                            else ["review-render-image"]
-                        ),
+                        "review-render-image",
                         "video-asset-check",
                     ],
                     tags=["render", "video", "retry"],
@@ -426,7 +364,6 @@ def build_text2img2video(context: PlanningContext, goal: GoalRequest) -> Executi
                     inputs={"limit": selection_limit, "review_notes": review_notes},
                     depends_on=[
                         "review-render-image",
-                        "review-upscale-image",
                         "review-animate-video",
                         "review-gif-preview",
                     ],
@@ -478,13 +415,10 @@ def build_text2img2video(context: PlanningContext, goal: GoalRequest) -> Executi
         )
         review_final_select_node.depends_on = [
             "review-render-image",
-            *(["review-upscale-image"] if use_upscale_for_i2v else []),
             review_final_video_node,
             "review-gif-preview",
         ]
     summary_dependencies = ["render-image", "animate-video", "video-qa", "gif-preview"]
-    if use_upscale_for_i2v:
-        summary_dependencies.insert(1, "upscale-image")
     if review_loop_enabled:
         summary_dependencies.append("review-final-select")
     nodes.append(
@@ -503,16 +437,10 @@ def build_text2img2video(context: PlanningContext, goal: GoalRequest) -> Executi
     metadata = {
         "selected_workflows": [
             image_manifest.name,
-            *([upscale_manifest.name] if use_upscale_for_i2v else []),
             video_manifest.name,
         ],
         "required_assets": [
             *[asset.to_dict() for asset in image_manifest.required_assets],
-            *(
-                [asset.to_dict() for asset in upscale_manifest.required_assets]
-                if use_upscale_for_i2v
-                else []
-            ),
             *[asset.to_dict() for asset in video_manifest.required_assets],
         ],
         "graph_overview": [node.node_id for node in nodes],

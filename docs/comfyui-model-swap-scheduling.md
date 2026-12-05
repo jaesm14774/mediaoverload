@@ -1,6 +1,6 @@
 # ComfyUI 換模型排程：減少 unload / reload
 
-日期：2026-11-21。狀態：研究與方案。提案 A（news_fusion 重排）曾實作並實測，沒有可量測的加速，已還原；程式碼沒有因此變動。
+日期：2026-11-21。狀態：研究與方案。2026-12-05 起換模型一定先重啟 ComfyUI（見 [comfyui_h3.md](comfyui_h3.md)），本頁的切換耗時是這條規則之前的量測。本頁提到的舊工作流與放大階段已停用，現況也以該頁為準。提案 A（news_fusion 重排）曾實作並實測，沒有可量測的加速，已還原；程式碼沒有因此變動。
 
 ## 結論先講
 
@@ -8,7 +8,7 @@
    - `news_fusion_story`：Krea → Klein → H3 → Klein → H3 → Klein → H3，3 個 beat 有 6 次家族切換，5 個 beat 有 10 次。依賴圖允許重排成固定 4 次，但實測（見「實測結果」）在這台機器上切換只花 0 到 6 秒，重排沒有可量測的加速，所以沒有採用。
    - `serial_video`：每集 Ref2VA（第 1 段）→ FastH3（第 2..N 段），下一集又回 Ref2VA。每集至少 2 次切換，7 集的系列約 13 次。依賴鏈限制，**無法用重排解決**，只能靠 A/B 決定是否改配方（見下）。
 2. **跨 job 批次化目前不值得做**。scheduler 是單執行緒、一次一個 job（`scheduler/scheduler.py:254-256`），目前環境檔設為每 1 小時一次（`SCHEDULER_INTERVAL_HOURS=1`，程式預設值是 4）。一個 job 在 H3 上就花數十分鐘，job 之間多一次切換相對很小。串行劇集還因為人工審核與 ledger 而不能並行（見提案 B）。手動連跑多個策略（例如 A/B 比較）時，把只用 Krea 的策略排在一起即可，不需要程式支援。
-3. **ComfyUI 端的佇列排序幫不上忙**。runner 每次只送一個 `/prompt` 並等它完成（`runner.py:56-143`、`comfy_backend.py:101-115`），ComfyUI 的 `front` / `number` 優先級無事可排。排程必須在 planner 端做。
+3. **ComfyUI 端的佇列排序幫不上忙**。runner 每次只送一個 `/prompt` 並等它完成（`runner.py:56-143`、`tools/comfyui/client.py`），ComfyUI 的 `front` / `number` 優先級無事可排。排程必須在 planner 端做。
 4. **不要在家族之間呼叫 `/free`**。Dynamic VRAM 本來就按「最近載入者優先」自行驅逐，`docs/krea2_comfyui_best_practice.md:51-65` 也已有同樣結論。
 5. **還沒量到兩件事：切換的實際成本，以及「連續同家族 prompt 是否真的保持熱」**。現有 `comfy_h3_summary.json` 每份只有一個 prompt，且混有舊的 Q4 GGUF 16 步實驗，我用「前後 prompt 的時間間隔」粗估冷熱差異，結果被混雜因素污染，所以不引用任何秒數。整份方案的前提是「同家族連續送件會留在熱狀態」；若本機像 issue 14276 那樣每個 prompt 都重載，分組就省不到東西，改善要從環境下手。下面「先量再決定」一節說明怎麼量，第一個實驗同時回答這兩件事。
 
@@ -39,9 +39,8 @@ ComfyUI 新版預設啟用 Dynamic VRAM（aimdo）。權重以檔案映射（mma
 | **news_fusion_story** | Krea → Klein → H3 → Klein → H3 → Klein → H3 | **2N**（N 為 beat 數；3 個 beat＝6，5 個＝10） | **4** | **重排節點順序** |
 | **serial_video** | 每集 Ref2VA → FastH3 ×（N-1）；下一集再 Ref2VA | 每集 2 | 每集 2 | 配方 A/B（可選） |
 
-另兩點屬於「單一 workflow 內部」：
+表中未列的項目：
 
-- `nova-anime-xl.json` 的三個 SDXL checkpoint（novaAnimeXL ilV180、waiIllustrious v150、novaAnimeXL ilV140）**全部在輸出路徑上**（我從輸出節點反向追蹤確認過，不是死節點），也就是每張圖會依序載入三個 SDXL checkpoint；`z_image_plus_nova_model` 與 `nova_model_plus_z_image_anime` 則是 Z-Image 加 SDXL 兩個模型。text2img 每次出 6 張候選，若 ComfyUI 無法同時留住這些模型，每張都可能來回換，次數可能比 news_fusion 還多。這三個 workflow 合計佔 text2img 權重的 4/10（nova 2、兩個混合各 1；`routing.yaml:44-50`，權重總和 10）。**這是假設，需先量**（見「先量再決定」）。若證實，先評估 ComfyUI 本身的批次機制（空 latent 的 `batch_size` 一次出多張，重用現有機制，但 8 GB 可能 OOM），再考慮把圖拆成兩階段、6 張都先過第一階段再過第二階段。
 - NVIDIA VFX 沒有 ComfyUI 權重檔，但與 H3 搶 VRAM 的情形沒有量過，不列入。
 
 ## 提案 A：news_fusion_story 重排節點（已實測，未採用）
@@ -100,7 +99,7 @@ concat → QA → GIF
 可能的槓桿，都需要先證明品質不掉：
 
 1. 第 1 段改用 FastH3 i2va，以上一集結尾幀當首幀，則整個系列只用一個 H3 家族，每集省 2 次切換。代價是失去 Ref2VA 的多參考身份綁定，**需要盲測**（做成單頁、勾選投票的 HTML，不要給零散的影片檔）。
-2. 兩個 32B 文字編碼器是不同量化檔（Q4_K_M GGUF 與 NVFP4 AWQ）。若兩者可互換，CLIP 就能共用；程式碼目前刻意把 `model_profile` 限定在 Ref2VA（`comfy_h3.py:131-135`），不確定能否互換，要先驗證。
+2. 兩個 32B 文字編碼器是不同量化檔（Q4_K_M GGUF 與 NVFP4 AWQ）。若兩者可互換，CLIP 就能共用；程式碼目前刻意把 `model_profile` 限定在 Ref2VA（`tools/comfyui/h3.py`），不確定能否互換，要先驗證。
 
 兩項都不是「重排」，而是產品決策，我不建議沒有 A/B 資料就動。
 
@@ -110,11 +109,8 @@ concat → QA → GIF
 - **每個家族之間 `/free`**：與 Dynamic VRAM 的驅逐策略重複，且 repo 文件已反對。
 - **用 ComfyUI 的 `front` / `number` 控制順序**：一次只有一個 prompt 在佇列，沒有可排的東西。
 - **`--cache-none` + `--disable-smart-memory`**：社群回報互相矛盾（[討論 6659](https://github.com/Comfy-Org/ComfyUI/discussions/6659)、[issue 14481](https://github.com/Comfy-Org/ComfyUI/issues/14481)），而且這是要「更積極卸載」，與我們想「少卸載」相反。
-- **移除 text2image2video 的 Tile Upscaler**：我原本以為它是白跑的，核對後發現角色設定走的路線已經跳過放大（`character_payload.py:639` 的 `skip_upscale_for_i2v`），只有直接呼叫 planner 才會建放大節點。所以預設路線沒有這個浪費，不用改。
 
 ## 先量再決定
-
-（text2image2video 的上述結論再確認：`skip_upscale_for_i2v` 比對的是 routing 選出的策略本身 `routing["generation_type"]`，所以不論是 CLI 指定還是 scheduler 加權抽到，都會跳過放大。）
 
 **環境（便宜，可能比重排效果更大）**
 
@@ -126,7 +122,7 @@ concat → QA → GIF
    issue 14276 指出 symlink 會觸發每次重載，junction 不會。
 3. `qwen_image_vae.safetensors` 的重複副本：2026-11-29 已用 SHA-256 確認三份內容相同並合併為 `vae/qwen_image_vae.safetensors` 單一檔案，krea2、anima 共用。
 
-**切換成本實測**：在 `comfy_backend.py:450-469` 已記錄每個 prompt 的 `node_execution_intervals` 與 `cached_node_ids`。下一次跑 news_fusion 時，比較「Klein 之後的第一個 H3 prompt」與「連續第二個 H3 prompt」的 `server_execution_seconds`，就能得到一次 Klein→H3 切換的真實成本；對 `z_image_plus_nova_model` 跑一次 6 張，比較第 1 張與第 2 張。這兩個數字決定提案 A 的收益與前述 hybrid workflow 拆階段值不值得做。同時看第二個 H3 prompt 是否明顯比第一個快、`cached_node_ids` 是否非空：若沒有，代表本機同家族連續送件也不熱，要先處理上面的環境項目，再談排程。
+**切換成本實測**：在 `tools/comfyui/client.py` 已記錄每個 prompt 的 `node_execution_intervals` 與 `cached_node_ids`。下一次跑 news_fusion 時，比較「Klein 之後的第一個 H3 prompt」與「連續第二個 H3 prompt」的 `server_execution_seconds`，就能得到一次 Klein→H3 切換的真實成本。這個數字決定提案 A 的收益。同時看第二個 H3 prompt 是否明顯比第一個快、`cached_node_ids` 是否非空：若沒有，代表本機同家族連續送件也不熱，要先處理上面的環境項目，再談排程。
 
 ## 實測結果（2026-11-21，news_fusion_story，3 個 beat，固定 seed，不審核不發佈）
 
@@ -146,13 +142,13 @@ concat → QA → GIF
 
 結論：**在這台機器、這個條件下，news_fusion 的重排沒有帶來可量測的加速**，切換不是瓶頸。這個重排正確、有測試，但新增了「接縫失敗要等 N 個 clip 跑完才發現」的代價（見提案 A 的副作用），收益不夠抵銷時應還原。
 
-這個量測沒有涵蓋：RAM 被其他程式吃掉、作業系統快取被擠掉時的切換成本；`serial_video` 的 Ref2VA 與 FastH3 互換（兩個不同的 32B 文字編碼器檔）；`nova-anime-xl` 一張圖載入三個 SDXL checkpoint 的情形。這三處的成本可能比上面大，需要各自量。
+這個量測沒有涵蓋：RAM 被其他程式吃掉、作業系統快取被擠掉時的切換成本；`serial_video` 的 Ref2VA 與 FastH3 互換（兩個不同的 32B 文字編碼器檔）。這兩處的成本可能比上面大，需要各自量。
 
 ## 實作順序（照 AGENTS.md「分層成長」）
 
 1. 量測（上面清單），不改程式。
 2. 提案 A：已做完並還原（實測無加速）。
-3. 視量測結果決定：hybrid image workflow 拆階段、serial_video 配方 A/B；兩者的切換成本都還沒量，先量再做。
+3. 視量測結果決定 serial_video 配方 A/B；它的切換成本還沒量，先量再做。
 
 ## 資料來源
 

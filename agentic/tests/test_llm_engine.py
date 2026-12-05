@@ -483,7 +483,7 @@ class LLMEngineTests(unittest.TestCase):
             mode="llm",
             manager=_FakeManager(
                 [
-                    '{"generation_type":"sticker_pack","workflow_plan":{"image_workflow_name":"nova-anime-xl","video_workflow_name":"minimax_h3_i2va","refine_workflow_name":"","upscale_workflow_name":""},"count_plan":{"image_count":1,"video_count":1,"segment_count":1,"review_selection_limit":3,"sticker_expression_count":8,"images_per_prompt":2},"reason":"Sticker prompt with clean outline fits sticker_pack best."}',
+                    '{"generation_type":"sticker_pack","workflow_plan":{"image_workflow_name":"image-model-a","video_workflow_name":"minimax_h3_i2va","refine_workflow_name":""},"count_plan":{"image_count":1,"video_count":1,"segment_count":1,"review_selection_limit":3,"sticker_expression_count":8,"images_per_prompt":2},"reason":"Sticker prompt with clean outline fits sticker_pack best."}',
                 ]
             ),
         )
@@ -494,9 +494,9 @@ class LLMEngineTests(unittest.TestCase):
             style="LINE sticker",
             generation_type_candidates=["text2img", "sticker_pack"],
             workflow_stage_candidates={
-                "text2img": {"image_workflow_name": ["nova_model_plus_z_image_anime"]},
+                "text2img": {"image_workflow_name": ["image-model-b"]},
                 "sticker_pack": {
-                    "image_workflow_name": ["nova-anime-xl", "nova_model_plus_z_image_anime"],
+                    "image_workflow_name": ["image-model-a", "image-model-b"],
                     "video_workflow_name": ["minimax_h3_i2va"],
                 },
             },
@@ -515,7 +515,7 @@ class LLMEngineTests(unittest.TestCase):
         ))
 
         self.assertEqual(result["generation_type"], "sticker_pack")
-        self.assertEqual(result["workflow_plan"]["image_workflow_name"], "nova-anime-xl")
+        self.assertEqual(result["workflow_plan"]["image_workflow_name"], "image-model-a")
         self.assertEqual(result["count_plan"]["images_per_prompt"], 2)
         self.assertEqual(result["count_plan"]["review_selection_limit"], 3)
         self.assertEqual(result["prompt_mode"], "llm")
@@ -523,7 +523,7 @@ class LLMEngineTests(unittest.TestCase):
     def test_route_generation_strategy_schema_locks_unavailable_sticker_stages(self) -> None:
         manager = _FakeManager(
             [
-                '{"generation_type":"sticker_pack","workflow_plan":{"image_workflow_name":"nova-anime-xl","video_workflow_name":"minimax_h3_i2va","refine_workflow_name":"","upscale_workflow_name":""},"count_plan":{"image_count":1,"video_count":1,"segment_count":1,"review_selection_limit":3,"sticker_expression_count":8,"images_per_prompt":2},"reason":"Sticker prompt with clean outline fits sticker_pack best."}',
+                '{"generation_type":"sticker_pack","workflow_plan":{"image_workflow_name":"image-model-a","video_workflow_name":"minimax_h3_i2va","refine_workflow_name":""},"count_plan":{"image_count":1,"video_count":1,"segment_count":1,"review_selection_limit":3,"sticker_expression_count":8,"images_per_prompt":2},"reason":"Sticker prompt with clean outline fits sticker_pack best."}',
             ]
         )
         engine = LLMPromptEngine(mode="llm", manager=manager)
@@ -534,9 +534,9 @@ class LLMEngineTests(unittest.TestCase):
             style="LINE sticker",
             generation_type_candidates=["text2img", "sticker_pack"],
             workflow_stage_candidates={
-                "text2img": {"image_workflow_name": ["nova_model_plus_z_image_anime"]},
+                "text2img": {"image_workflow_name": ["image-model-b"]},
                 "sticker_pack": {
-                    "image_workflow_name": ["nova-anime-xl", "nova_model_plus_z_image_anime"],
+                    "image_workflow_name": ["image-model-a", "image-model-b"],
                     "video_workflow_name": ["minimax_h3_i2va"],
                 },
             },
@@ -562,17 +562,13 @@ class LLMEngineTests(unittest.TestCase):
             sticker_branch["properties"]["workflow_plan"]["properties"]["refine_workflow_name"],
             {"const": ""},
         )
-        self.assertEqual(
-            sticker_branch["properties"]["workflow_plan"]["properties"]["upscale_workflow_name"],
-            {"const": ""},
-        )
 
     def test_route_generation_strategy_defaults_an_omitted_policy_count(self) -> None:
         engine = LLMPromptEngine(
             mode="llm",
             manager=_FakeManager(
                 [
-                    '{"generation_type":"text2image2video","workflow_plan":{"image_workflow_name":"anima_anime","video_workflow_name":"minimax_h3_i2va","refine_workflow_name":"","upscale_workflow_name":""},"count_plan":{"image_count":2},"reason":"Short character clip."}',
+                    '{"generation_type":"text2image2video","workflow_plan":{"image_workflow_name":"image-model-a","video_workflow_name":"minimax_h3_i2va","refine_workflow_name":""},"count_plan":{"image_count":2},"reason":"Short character clip."}',
                 ]
             ),
         )
@@ -584,7 +580,7 @@ class LLMEngineTests(unittest.TestCase):
             generation_type_candidates=["text2image2video"],
             workflow_stage_candidates={
                 "text2image2video": {
-                    "image_workflow_name": ["anima_anime"],
+                    "image_workflow_name": ["image-model-a"],
                     "video_workflow_name": ["minimax_h3_i2va"],
                 }
             },
@@ -603,7 +599,7 @@ class LLMEngineTests(unittest.TestCase):
             mode="llm",
             manager=_FakeManager(
                 [
-                    '{"generation_type":"text2img","workflow_plan":{"image_workflow_name":"nova-anime-xl","video_workflow_name":"","refine_workflow_name":"","upscale_workflow_name":""},"count_plan":{"image_count":1,"video_count":0,"segment_count":0,"review_selection_limit":1,"sticker_expression_count":0,"images_per_prompt":0},"reason":"Image-only request."}',
+                    '{"generation_type":"text2img","workflow_plan":{"image_workflow_name":"image-model-a","video_workflow_name":"","refine_workflow_name":""},"count_plan":{"image_count":1,"video_count":0,"segment_count":0,"review_selection_limit":1,"sticker_expression_count":0,"images_per_prompt":0},"reason":"Image-only request."}',
                 ]
             ),
         )
@@ -614,7 +610,7 @@ class LLMEngineTests(unittest.TestCase):
             style="anime",
             generation_type_candidates=["text2img"],
             workflow_stage_candidates={
-                "text2img": {"image_workflow_name": ["nova-anime-xl"]}
+                "text2img": {"image_workflow_name": ["image-model-a"]}
             },
             count_policies={
                 "text2img": {
@@ -640,7 +636,7 @@ class LLMEngineTests(unittest.TestCase):
                 character="Kirby",
                 style="LINE sticker",
                 generation_type_candidates=["sticker_pack", "text2img"],
-                workflow_stage_candidates={"sticker_pack": {"image_workflow_name": ["nova-anime-xl"]}},
+                workflow_stage_candidates={"sticker_pack": {"image_workflow_name": ["image-model-a"]}},
                 count_policies={
                     "sticker_pack": {
                         "image_count": {"min": 1, "max": 1},

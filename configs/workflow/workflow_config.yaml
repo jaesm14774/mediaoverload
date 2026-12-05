@@ -67,19 +67,6 @@ workflows:
         source: "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/main/qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors"
         expected_size: 6724090780
 
-  # Z-Image + Nova hybrid workflow.
-  "z_image_plus_nova_model.json":
-    exclude_sampler_node_ids: ["80:44"]
-
-  # Nova + Z-Image Anime hybrid workflow.
-  "nova_model_plus_z_image_anime.json":
-    exclude_sampler_node_ids: ["80:85"]
-
-  # Tile Upscaler SDXL - 圖片放大 workflow
-  "Tile Upscaler SDXL.json":
-    node_aliases:
-      load_image: "225"
-
   minimax_h3_t2va.json:
     summary: MiniMax H3 T2VA (FastH3 8-step) through ComfyUI with native stereo audio
     media_types:

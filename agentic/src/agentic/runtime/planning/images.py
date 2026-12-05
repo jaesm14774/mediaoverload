@@ -101,7 +101,7 @@ def build_comfy_primitive(context: PlanningContext, goal: GoalRequest) -> Execut
     constraints = goal.constraints
     input_image_path = constraints.get("input_image_path")
     if (
-        goal.media_type in {"image_refine", "image_upscale", "image_to_video"}
+        goal.media_type in {"image_refine", "image_to_video"}
         and not input_image_path
     ):
         raise ValueError(f"media_type '{goal.media_type}' requires --input-image")
@@ -130,24 +130,6 @@ def build_comfy_primitive(context: PlanningContext, goal: GoalRequest) -> Execut
                     "image_path": input_image_path,
                 },
                 depends_on=["prompt-prepare", "asset-check"],
-                tags=["render"],
-            ),
-        ]
-    elif goal.media_type == "image_upscale":
-        nodes = [
-            ExecutionNode(
-                node_id="asset-check",
-                skill_name="media.ensure_workflow",
-                inputs={
-                    "workflow_name": workflow_manifest.name,
-                },
-                tags=["assets"],
-            ),
-            ExecutionNode(
-                node_id="upscale-render",
-                skill_name="media.image.upscale",
-                inputs={"image_path": input_image_path},
-                depends_on=["asset-check"],
                 tags=["render"],
             ),
         ]

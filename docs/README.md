@@ -12,11 +12,12 @@
 ## architecture
 
 - [model-layout.md](model-layout.md)：ComfyUI 模型的唯一資料夾、家族分類與引用方式
-- [comfyui_h3.md](comfyui_h3.md)：H3 工作流與輸入契約
+- [comfyui_h3.md](comfyui_h3.md)：H3 工作流與輸入契約、換模型重啟規則與 ComfyUI add-on
 - [minimax_h3_prompting.md](minimax_h3_prompting.md)：H3 提示契約
 - [serial-video.md](serial-video.md)：連載短片的狀態、審核與 MySQL
 - [news-fusion-story.md](news-fusion-story.md)：新聞融合故事策略
 - [real-world-intruder.md](real-world-intruder.md)：誤闖真實世界策略
+- [native-h3-notebook.md](native-h3-notebook.md)：`--notebook` 把原生故事片做成手帳影片與角色破框
 - [html-frame-overlay.md](html-frame-overlay.md)：HTML frame 渲染器與疊圖 adapter（code as frame）
 - [editorial-pacing.md](editorial-pacing.md)：依動態量自動調整各段播放倍率
 - [game_sprite.md](game_sprite.md)：Game Sprite 輸出契約

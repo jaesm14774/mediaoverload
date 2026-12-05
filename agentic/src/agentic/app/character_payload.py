@@ -92,6 +92,7 @@ def build_goal_payload_from_character_config(
     preferred_generation_type = generation.preferred_generation_type
     duration_seconds = generation.duration_seconds
     motion_graphics_requested = bool(generation.motion_graphics)
+    notebook_requested = bool(generation.notebook)
     output_dir = generation.output_dir
     news_driven = generation.news_driven
     news_context_override = dict(generation.news_context or {})
@@ -228,6 +229,10 @@ def build_goal_payload_from_character_config(
     if motion_graphics_requested and config_generation_type != "text2image2video":
         raise ValueError(
             "--motion-graphics is supported only with the text2image2video generation type"
+        )
+    if notebook_requested and config_generation_type != "native_h3_story":
+        raise ValueError(
+            "--notebook is supported only with the native_h3_story generation type"
         )
     effective_news_driven = bool(
         news_driven
@@ -626,10 +631,6 @@ def build_goal_payload_from_character_config(
         ),
         "native_h3_creative_brief": native_h3_creative_brief,
         "native_h3_use_last_frame": bool(native_recipe.get("use_last_frame", False)),
-        # The pre-video gate selects from the raw keyframes. Upscaling before
-        # that gate creates an artifact that the selected I2V input never
-        # consumes, so keep the route's authoritative input to one raw frame.
-        "skip_upscale_for_i2v": config_generation_type == "text2image2video",
         "output_dir": str(resolved_output_dir),
         "reference_video_source": reference_video_source,
         "reference_video_depth": reference_video_depth,
@@ -663,9 +664,6 @@ def build_goal_payload_from_character_config(
         ),
         "refine_workflow_name": routing.get("workflow_plan", {}).get(
             "refine_workflow_name", ""
-        ),
-        "upscale_workflow_name": routing.get("workflow_plan", {}).get(
-            "upscale_workflow_name", ""
         ),
         "image_count": routing.get("count_plan", {}).get("image_count"),
         "video_count": routing.get("count_plan", {}).get("video_count"),
@@ -719,6 +717,8 @@ def build_goal_payload_from_character_config(
     }
     if motion_graphics_requested:
         constraints["enable_motion_graphics"] = True
+    if notebook_requested:
+        constraints["enable_notebook"] = True
     if config_generation_type == "series_carousel":
         constraints["series_members"] = select_series_members(
             character_selection.get("candidates") or [],

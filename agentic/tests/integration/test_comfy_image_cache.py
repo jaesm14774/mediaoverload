@@ -9,7 +9,7 @@ from urllib.request import urlopen
 import pytest
 from PIL import Image
 
-from agentic.tools.comfy_backend import AgenticMediaGenerator
+from agentic.tools.comfyui.client import AgenticMediaGenerator
 
 
 pytestmark = pytest.mark.integration

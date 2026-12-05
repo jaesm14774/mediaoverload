@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from agentic.tools.comfy_nvidia_vfx import (
+from agentic.tools.comfyui.nvidia_vfx import (
     ComfyNvidiaVfxToolset,
     _assemble_chunks,
     _probe_video,

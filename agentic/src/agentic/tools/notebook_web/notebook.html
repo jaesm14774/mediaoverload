@@ -1,0 +1,266 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>html,body{margin:0;padding:0;background:#000}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script>
+// A code-drawn notebook that the generated clip lives in: pages flip through the story beats, and the cut-out
+// subject leaves the photo to collide with the lettering. Everything is a function of PARAMS and the frame index.
+const P = window.PARAMS;
+const W = P.width, H = P.height;
+const main = document.getElementById('c'); main.width = W; main.height = H;
+const mg = main.getContext('2d');
+const offA = new OffscreenCanvas(W, H), offB = new OffscreenCanvas(W, H);
+const [VW, VH] = P.frame_size;
+// Each chapter page says which part of the clip its photo shows and where that photo sits on the page.
+const shownPart = page => [0, page.crop_top, VW, VH - page.crop_top];
+const TEXT = P.lettering;
+const HAND = '"DFKai-SB","標楷體","Noto Serif CJK TC",serif';
+const SANS = '"Noto Sans TC","Noto Sans CJK TC","Microsoft JhengHei",sans-serif';
+const NUMERALS = '一二三四五六七八';
+const clamp = x => Math.max(0, Math.min(1, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+const pop = x => { x = clamp(x); return x === 0 ? 0 : 1 + Math.exp(-7 * x) * Math.sin(13 * x - 1.6) * (1 - x); };
+function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+const toPage = (page, x, y) => [page.photo[0] + x * page.photo[2] / VW, page.photo[1] + (y - page.crop_top) * page.photo[2] / VW];
+
+const cache = new Map();
+function image(url) {
+  if (!cache.has(url)) {
+    const img = new Image(); img.src = url; cache.set(url, img.decode().then(() => img));
+    if (cache.size > 90) cache.delete(cache.keys().next().value);
+  }
+  return cache.get(url);
+}
+const frameUrl = i => P.frames_url + '/f_' + String(i + 1).padStart(5, '0') + '.jpg';
+const cutUrl = (kind, i) => P.cut_url + '/' + kind + '_' + String(i).padStart(5, '0') + '.png';
+
+// ---------------------------------------------------------------- paper and lettering
+const papers = new Map();
+function paper(seed) {
+  if (!papers.has(seed)) {
+    const c = new OffscreenCanvas(W, H), g = c.getContext('2d'), r = rng(seed * 977 + 13);
+    g.fillStyle = '#f6eedd'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = 'rgba(90,130,180,.20)'; g.lineWidth = 1.5;
+    for (let y = 70; y < H; y += 44) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    g.strokeStyle = 'rgba(205,80,80,.35)'; g.beginPath(); g.moveTo(44, 0); g.lineTo(44, H); g.stroke();
+    for (let k = 0; k < 4200; k++) { g.fillStyle = `rgba(110,85,50,${r() * .11})`; g.fillRect(r() * W, r() * H, 1.4, 1.4); }
+    for (let y = 80; y < H; y += 140) { g.fillStyle = '#d9cfba'; g.beginPath(); g.arc(17, y, 9, 0, 7); g.fill();
+      g.strokeStyle = '#8d8576'; g.lineWidth = 4; g.beginPath(); g.arc(4, y - 6, 17, -.9, 1.1); g.stroke(); }
+    const shade = g.createLinearGradient(0, 0, 90, 0); shade.addColorStop(0, 'rgba(70,45,20,.20)'); shade.addColorStop(1, 'rgba(70,45,20,0)');
+    g.fillStyle = shade; g.fillRect(0, 0, 90, H);
+    papers.set(seed, c);
+  }
+  return papers.get(seed);
+}
+function fit(g, str, size, family, weight, width) {   // the largest size up to `size` that keeps the line inside `width`
+  g.font = `${weight} ${size}px ${family}`;
+  const measured = g.measureText(str).width;
+  return measured > width ? size * width / measured : size;
+}
+function text(g, str, x, y, size, color, family = HAND, weight = 700, align = 'center', width = 600) {
+  g.font = `${weight} ${fit(g, str, size, family, weight, width)}px ${family}`;
+  g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = color; g.fillText(str, x, y);
+}
+function tape(g, x, y, w, angle, color = 'rgba(244,205,96,.75)') {
+  g.save(); g.translate(x, y); g.rotate(angle); g.fillStyle = color; g.fillRect(-w / 2, -17, w, 34);
+  g.fillStyle = 'rgba(255,255,255,.25)'; for (let k = -w / 2 + 6; k < w / 2; k += 14) g.fillRect(k, -17, 5, 34); g.restore();
+}
+function star(g, x, y, r, color, angle = 0) {
+  g.save(); g.translate(x, y); g.rotate(angle); g.beginPath();
+  for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5 - Math.PI / 2, d = k % 2 ? r * .46 : r; g.lineTo(d * Math.cos(a), d * Math.sin(a)); }
+  g.closePath(); g.fillStyle = color; g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); g.restore();
+}
+function scribble(g, pts, progress, color, width, seed) {
+  const r = rng(seed), dense = [];
+  for (let k = 0; k < pts.length - 1; k++) for (let t = 0; t < 1; t += .08)
+    dense.push([lerp(pts[k][0], pts[k + 1][0], t) + (r() - .5) * 3, lerp(pts[k][1], pts[k + 1][1], t) + (r() - .5) * 3]);
+  const n = Math.floor(dense.length * clamp(progress)); if (n < 2) return;
+  g.strokeStyle = color; g.lineWidth = width; g.lineCap = g.lineJoin = 'round'; g.beginPath();
+  dense.slice(0, n).forEach((p, k) => k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke();
+}
+
+// ---------------------------------------------------------------- the subject leaving the photo
+function crossing(page, src) {                        // 0 = inside the photo, 1 = clearly out over its top edge
+  const cut = P.cuts[src]; return page.leap && cut ? clamp((page.crop_top + 18 - cut[1]) / 30) : 0;
+}
+function subjectOnPage(page, src) {
+  if (crossing(page, src) <= 0) return null;
+  const b = P.cuts[src], a = toPage(page, b[0], b[1]), c = toPage(page, b[2], Math.min(b[3], page.crop_top + 40));
+  return [a[0], a[1], c[0], c[1]];
+}
+
+// ---------------------------------------------------------------- lettering physics, simulated once
+const titles = [];
+function layoutTitle(index) {
+  const probe = new OffscreenCanvas(10, 10).getContext('2d'), chapter = TEXT.chapters[index - 1];
+  const rows = [TEXT.kicker + NUMERALS[index - 1], chapter.title], chars = [];
+  rows.forEach((row, line) => {
+    let size = line ? 72 : 40; const y = line ? 222 : 140;
+    size = fit(probe, row, size, SANS, 900, 580 - row.length * 4);
+    probe.font = `900 ${size}px ${SANS}`;
+    const widths = [...row].map(ch => probe.measureText(ch).width + 4);
+    let x = W / 2 + 14 - widths.reduce((a, b) => a + b, 0) / 2;
+    [...row].forEach((ch, k) => { chars.push({ ch, x: x + widths[k] / 2, y, size, line }); x += widths[k]; });
+  });
+  return chars;
+}
+function simulate(page, chars) {
+  const state = chars.map(() => ({ x: 0, y: 0, a: 0, vx: 0, vy: 0, va: 0 })), history = [];
+  for (let n = 0; n < page.src.length; n++) {
+    const hero = subjectOnPage(page, page.src[n]);
+    state.forEach((s, k) => {
+      const c = chars[k], px = c.x + s.x, py = c.y + s.y;
+      if (hero) {
+        const cx = (hero[0] + hero[2]) / 2, cy = (hero[1] + hero[3]) / 2, rx = (hero[2] - hero[0]) / 2 + c.size * .35, ry = (hero[3] - hero[1]) / 2 + c.size * .35;
+        const dx = (px - cx) / rx, dy = (py - cy) / ry, d = Math.hypot(dx, dy);
+        if (d < 1) { const push = (1 - d) * 17, ux = d > .01 ? dx / d : 0, uy = d > .01 ? dy / d : -1;
+          s.vx += ux * push; s.vy += uy * push - (1 - d) * 4; s.va += (ux >= 0 ? 1 : -1) * (1 - d) * .12; }
+      }
+      s.vx = (s.vx - s.x * .055) * .83; s.vy = (s.vy - s.y * .055) * .83; s.va = (s.va - s.a * .05) * .85;
+      s.x += s.vx; s.y += s.vy; s.a += s.va;
+    });
+    history.push(state.map(s => [s.x, s.y, s.a]));
+  }
+  return history;
+}
+function drawTitle(g, index, n) {
+  const { chars, history } = titles[index];
+  chars.forEach((c, k) => {
+    const s = history[Math.min(n, history.length - 1)][k];
+    g.save(); g.translate(c.x + s[0], c.y + s[1]); g.rotate(s[2]);
+    g.lineJoin = 'round'; g.lineWidth = c.line ? 10 : 7; g.strokeStyle = '#fffdf6'; g.font = `900 ${c.size}px ${SANS}`;
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.strokeText(c.ch, 0, 0);
+    g.fillStyle = c.line ? '#3a2a33' : '#c2476b'; g.fillText(c.ch, 0, 0); g.restore();
+  });
+}
+
+// ---------------------------------------------------------------- pages
+async function drawPhoto(g, src, rect, crop, tilt, caption) {
+  const img = await image(frameUrl(src));
+  const cx = rect[0] + rect[2] / 2, cy = rect[1] + rect[3] / 2;
+  g.save(); g.translate(cx, cy); g.rotate(tilt); g.translate(-cx, -cy);
+  g.shadowColor = 'rgba(50,30,10,.36)'; g.shadowBlur = 26; g.shadowOffsetY = 12;
+  g.fillStyle = '#fffdf8'; g.fillRect(rect[0] - 16, rect[1] - 16, rect[2] + 32, rect[3] + (caption ? 74 : 32));
+  g.shadowColor = 'transparent';
+  g.drawImage(img, crop[0], crop[1], crop[2], crop[3], rect[0], rect[1], rect[2], rect[3]);
+  if (caption) text(g, caption, cx, rect[1] + rect[3] + 32, 24, '#6b5b4e');
+  g.restore();
+}
+async function drawBreakout(g, page, src, n) {
+  const k = crossing(page, src); if (k <= 0) return;
+  const [outline, hero] = await Promise.all([image(cutUrl('o', src)), image(cutUrl('h', src))]);
+  const photo = page.photo, S = photo[2] / VW, cx = photo[0] + photo[2] / 2, cy = photo[1] + photo[3] / 2;
+  // While the clip holds on the leap, the sticker bounces off the page so nothing stands still. It never
+  // shrinks below its own size, which would uncover the same subject in the photo underneath.
+  const held = clamp((n - page.hold[0]) / (page.hold[1] - page.hold[0]));
+  const spring = 1 + .13 * Math.abs(Math.sin(3 * Math.PI * held)) * (1 - held), box = P.cuts[src], fx = (box[0] + box[2]) / 2, fy = box[3];
+  g.save(); g.translate(cx, cy); g.rotate(page.tilt); g.translate(-cx, -cy);
+  g.translate(photo[0], photo[1] - page.crop_top * S); g.scale(S, S);
+  g.translate(fx, fy); g.scale(spring, spring); g.translate(-fx, -fy);
+  g.globalAlpha = k; g.shadowColor = 'rgba(60,20,30,.42)'; g.shadowBlur = 20; g.shadowOffsetY = 12; g.drawImage(outline, 0, 0);
+  g.shadowColor = 'transparent'; g.globalAlpha = 1; g.drawImage(hero, 0, 0);
+  g.restore();
+}
+function shout(g, a, words, n) {
+  const u = clamp((n - a.from) / 10), out = clamp((a.to - n) / 6);
+  if (u <= 0 || out <= 0) return;
+  g.save(); g.globalAlpha = Math.min(u * 2, out); g.translate(a.x, a.y); g.rotate(a.angle); g.scale(pop(u), pop(u));
+  const size = fit(g, words, 48, HAND, 700, 230);
+  g.lineJoin = 'round'; g.lineWidth = 11; g.strokeStyle = '#fffdf6'; g.font = `700 ${size}px ${HAND}`;
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.strokeText(words, 0, 0); g.fillStyle = '#d8392b'; g.fillText(words, 0, 0);
+  g.restore();
+}
+function header(g, page) {
+  text(g, TEXT.cover_title, 70, 62, 25, '#8a7766', HAND, 700, 'left', 520);
+  text(g, page, W - 40, 62, 25, '#8a7766', HAND, 700, 'right', 80);
+}
+async function chapter(g, index, n) {
+  const page = P.pages[index], src = page.src[n], words = TEXT.chapters[index - 1];
+  g.drawImage(paper(index), 0, 0);
+  header(g, 'p.' + index);
+  const photo = page.photo;
+  await drawPhoto(g, src, photo, shownPart(page), page.tilt, '實況紀錄　' + (src / P.fps).toFixed(1).padStart(4, '0') + ' 秒');
+  tape(g, photo[0] + 24, photo[1] - 8, 130, -.62); tape(g, photo[0] + photo[2] - 20, photo[1] - 6, 130, .66, 'rgba(150,205,190,.75)');
+  drawTitle(g, index, n);
+  await drawBreakout(g, page, src, n);
+  const letters = [...words.note], written = clamp((n - 10) / 22);
+  const size = fit(g, words.note, 40, HAND, 700, 560), noteY = Math.min(1188, photo[1] + photo[3] + 160);
+  text(g, letters.slice(0, Math.ceil(written * letters.length)).join(''), 96, noteY, size, '#4d4036', HAND, 700, 'left', 560);
+  scribble(g, [[96, noteY + 34], [96 + letters.length * size, noteY + 28]], clamp((n - 32) / 14), '#e58aa4', 7, 5 + index);
+  shout(g, page.shout, words.shout, n);
+  if (page.stamp === null) star(g, 660, 1130, 26, ['#ffd24a', '#8ed3c4', '#ff8fb0'][index % 3], .25 + n * .015);
+  else closing(g, photo, n - page.stamp);
+}
+async function cover(g, n) {
+  g.fillStyle = '#c9667f'; g.fillRect(0, 0, W, H);
+  const r = rng(5); for (let k = 0; k < 5200; k++) { g.fillStyle = `rgba(80,20,40,${r() * .16})`; g.fillRect(r() * W, r() * H, 2, 2); }
+  g.fillStyle = '#a94d66'; g.fillRect(0, 0, 54, H);
+  g.strokeStyle = 'rgba(255,240,232,.6)'; g.setLineDash([16, 12]); g.lineWidth = 4; g.strokeRect(84, 44, W - 128, H - 88); g.setLineDash([]);
+  const u = pop(clamp((n - 4) / 24));
+  g.save(); g.translate(388, 332); g.rotate(-.035); g.scale(u, u);
+  g.shadowColor = 'rgba(60,10,25,.35)'; g.shadowBlur = 24; g.shadowOffsetY = 10; g.fillStyle = '#fff8ea'; g.fillRect(-258, -140, 516, 280); g.shadowColor = 'transparent';
+  text(g, TEXT.cover_title, 0, -34, 80, '#3a2a33', SANS, 900, 'center', 470);
+  text(g, TEXT.cover_subtitle, 0, 72, 34, '#7a6355', HAND, 700, 'center', 470);
+  g.restore();
+  tape(g, 168, 208, 150, -.7); tape(g, 612, 204, 150, .72, 'rgba(150,205,190,.8)');
+  const grow = pop(clamp((n - 16) / 26)), bob = Math.sin(n / 6) * 9;
+  if (P.cover_box) {
+    const [outline, hero] = await Promise.all([image(P.cut_url + '/cover_o.png'), image(P.cut_url + '/cover_h.png')]);
+    const b = P.cover_box, s = Math.min(520 / (b[2] - b[0]), 520 / (b[3] - b[1]));
+    g.save(); g.translate(384, 820 + bob); g.rotate(-.08); g.scale(s * grow, s * grow); g.translate(-(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2);
+    g.shadowColor = 'rgba(60,10,25,.4)'; g.shadowBlur = 22; g.shadowOffsetY = 12; g.drawImage(outline, 0, 0); g.shadowColor = 'transparent'; g.drawImage(hero, 0, 0); g.restore();
+  } else {
+    const s = Math.min(480 / VW, 540 / VH) * grow;
+    if (s > 0) await drawPhoto(g, P.cover_frame, [384 - VW * s / 2, 820 + bob - VH * s / 2, VW * s, VH * s], [0, 0, VW, VH], -.06);
+  }
+  star(g, 150, 560, 34 * grow, '#ffd24a', n * .04); star(g, 630, 1070, 26 * grow, '#8ed3c4', -n * .05); star(g, 612, 540, 20 * grow, '#fff0a8', n * .03);
+  text(g, '打開看看 →', 388, 1158, 38, '#fff3e6');
+}
+function closing(g, photo, n) {                      // the story's last words and the stamp, over the running clip
+  const u = clamp((n + 8) / 14); if (u <= 0) return;
+  g.save(); g.globalAlpha = u; text(g, TEXT.conclusion, W / 2 + 14, 1244, 38, '#3a2a33', HAND, 700, 'center', 600); g.restore();
+  const stamp = clamp(n / 7); if (stamp <= 0) return;
+  // On the photo's lower corner, clear of the caption and the note written under it.
+  g.save(); g.translate(photo[0] + photo[2] - 70, photo[1] + photo[3] - 70); g.rotate(-.28);
+  const s = lerp(2.2, .82, ease(stamp)); g.scale(s, s); g.globalAlpha = stamp;
+  g.strokeStyle = '#d8392b'; g.lineWidth = 9; g.beginPath(); g.arc(0, 0, 96, 0, 7); g.stroke(); g.lineWidth = 3; g.beginPath(); g.arc(0, 0, 80, 0, 7); g.stroke();
+  g.fillStyle = 'rgba(255,248,240,.82)'; g.beginPath(); g.arc(0, 0, 78, 0, 7); g.fill();
+  const letters = [...TEXT.stamp], half = Math.ceil(letters.length / 2);
+  text(g, letters.slice(0, half).join(''), 0, -26, 46, '#d8392b', SANS, 900, 'center', 130);
+  text(g, letters.slice(half).join(''), 0, 28, 46, '#d8392b', SANS, 900, 'center', 130); g.restore();
+}
+async function drawPage(canvas, index, n) {
+  const g = canvas.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.imageSmoothingQuality = 'high';
+  const kind = P.pages[index].kind;
+  if (kind === 'cover') await cover(g, n); else await chapter(g, index, n);
+}
+
+window.renderFrame = async function (i) {
+  const f = P.timeline[i];
+  mg.setTransform(1, 0, 0, 1, 0, 0); mg.globalAlpha = 1;
+  if (f.flip === undefined) { await drawPage(offB, f.page, f.n); mg.drawImage(offB, 0, 0); return; }
+  const from = f.page - 1;
+  await drawPage(offA, from, P.pages[from].length - 1); await drawPage(offB, f.page, 0);
+  mg.drawImage(offB, 0, 0);
+  const t = ease(f.flip), w = Math.cos(t * Math.PI / 2), lift = Math.sin(t * Math.PI) * 70;
+  const under = mg.createLinearGradient(W * w, 0, W * w + 190, 0);
+  under.addColorStop(0, 'rgba(40,20,5,.45)'); under.addColorStop(1, 'rgba(40,20,5,0)');
+  mg.fillStyle = under; mg.fillRect(W * w, 0, 190, H);
+  for (let x = 0; x < W; x += 6) {                    // the turning page, bent: far strips rise toward the viewer
+    const u = x / W, grow = 1 + lift / H * u * 1.5;
+    mg.drawImage(offA, x, 0, 6, H, x * w, -(grow - 1) * H / 2, 6 * w + 1, H * grow);
+  }
+  const fold = mg.createLinearGradient(0, 0, W * w + 1, 0);
+  fold.addColorStop(0, 'rgba(255,250,235,0)'); fold.addColorStop(.75, `rgba(255,250,235,${.28 * Math.sin(t * Math.PI)})`); fold.addColorStop(1, `rgba(60,35,10,${.35 * Math.sin(t * Math.PI)})`);
+  mg.fillStyle = fold; mg.fillRect(0, 0, W * w, H);
+};
+window.READY = (async () => {
+  await document.fonts.ready;
+  P.pages.forEach((page, index) => {
+    if (page.kind !== 'chapter') return;
+    const chars = layoutTitle(index); titles[index] = { chars, history: simulate(page, chars) };
+  });
+  return { frames: P.timeline.length };
+})();
+</script>

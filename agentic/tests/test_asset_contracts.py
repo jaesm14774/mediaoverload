@@ -108,10 +108,10 @@ def test_user_given_the_cli_when_viewing_help_then_only_implemented_asset_capabi
 def test_user_given_a_missing_model_when_the_goal_runs_then_readiness_explains_installation_and_no_media_is_generated(
     tmp_path,
 ):
-    """User Given an image and a workflow with a missing model When its upscale goal runs Then it fails with an installation action and produces no generated media."""
+    """User Given an image and a workflow with a missing model When its refine goal runs Then it fails with an installation action and produces no generated media."""
     workflow_dir = tmp_path / "configs/workflow"
     shutil.copytree(REPO / "configs/workflow", workflow_dir)
-    name = "upscale_acceptance"
+    name = "refine_acceptance"
     (workflow_dir / f"{name}.json").write_text(
         json.dumps({"1": {"class_type": "SaveImage", "inputs": {}}}),
         encoding="utf-8",
@@ -121,12 +121,12 @@ def test_user_given_a_missing_model_when_the_goal_runs_then_readiness_explains_i
             {
                 "workflows": {
                     name: {
-                        "media_types": ["image_upscale"],
+                        "media_types": ["image_refine"],
                         "required_assets": [
                             {
                                 "name": "acceptance-model.safetensors",
-                                "kind": "upscale_model",
-                                "target_dir": "models/upscale_models",
+                                "kind": "diffusion_model",
+                                "target_dir": "models/diffusion_models",
                             }
                         ],
                     }
@@ -145,8 +145,8 @@ def test_user_given_a_missing_model_when_the_goal_runs_then_readiness_explains_i
     result = runner.run(
         planner.build_plan(
             GoalRequest(
-                prompt="Enlarge the source image",
-                media_type="image_upscale",
+                prompt="Repaint the source image",
+                media_type="image_refine",
                 constraints={"workflow_name": name, "input_image_path": str(image)},
             )
         )

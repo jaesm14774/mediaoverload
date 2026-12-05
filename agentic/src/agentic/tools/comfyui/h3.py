@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import random
 import shutil
 import subprocess
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import partial
 from fractions import Fraction
 from dataclasses import replace
 from pathlib import Path
@@ -32,12 +32,9 @@ from agentic.h3_reference import build_reference_lineage, normalize_reference_ma
 from agentic.minimax_prompting import require_h3_prompt
 from agentic.runtime.h3_modes import H3Mode, resolve_h3_mode, validate_h3_payload
 from agentic.runtime.registry import ToolRegistry
-from agentic.tools.comfy_adapter import ComfyAdapter
-from agentic.tools.comfy_backend import (
-    ComfyPromptTiming,
-    get_object_info_for_nodes,
-    restart_comfyui,
-)
+from agentic.tools.comfyui.adapter import ComfyAdapter
+from agentic.tools.comfyui.client import ComfyPromptTiming, require_node_types
+from agentic.tools.comfyui.process import comfy_endpoint, render_alone
 from agentic.tools.ffmpeg_adapter import FFmpegAdapter
 
 
@@ -252,8 +249,7 @@ class ComfyH3Toolset:
                  comfy_host: str | None = None, comfy_port: int | None = None) -> None:
         self.asset_registry = asset_registry
         self.output_root = output_root
-        self.comfy_host = comfy_host or os.environ.get("COMFYUI_HOST") or "127.0.0.1"
-        self.comfy_port = comfy_port or int(os.environ.get("COMFYUI_PORT") or 8188)
+        self.comfy_host, self.comfy_port = comfy_endpoint(comfy_host, comfy_port)
         self.adapter = ComfyAdapter()
 
     def register_tools(self, registry: ToolRegistry) -> None:
@@ -323,8 +319,6 @@ class ComfyH3Toolset:
             "saved_files": [],
             "comfy_prompt_timings": [],
         }
-        generator = None
-        render_failed = False
         try:
             with _timed_phase(phase_seconds, "workflow_prepare_seconds"):
                 template = self.asset_registry.load_workflow_template(manifest)
@@ -336,93 +330,73 @@ class ComfyH3Toolset:
                 run_dir.mkdir(parents=True, exist_ok=True)
                 videos.mkdir(parents=True, exist_ok=True)
                 raw.mkdir(parents=True, exist_ok=True)
-            with _timed_phase(phase_seconds, "comfy_restart_seconds"):
-                restart_comfyui(self.comfy_host, self.comfy_port)
-            with _timed_phase(phase_seconds, "generator_connect_seconds"):
-                generator = self.adapter.build_generator(
-                    host=self.comfy_host,
-                    port=self.comfy_port,
-                )
-            with _timed_phase(phase_seconds, "node_preflight_seconds"):
-                required_node_types = {
-                    str(node["class_type"]) for node in graph.values()
-                }
-                node_info = get_object_info_for_nodes(generator, required_node_types)
-                missing_nodes = sorted(required_node_types - node_info.keys())
-                if missing_nodes:
-                    raise RuntimeError(
-                        "ComfyUI is missing required H3 node type(s): "
-                        + ", ".join(missing_nodes)
+            with render_alone(
+                self.comfy_host,
+                self.comfy_port,
+                lambda: self.adapter.build_generator(host=self.comfy_host, port=self.comfy_port),
+                timed=partial(_timed_phase, phase_seconds),
+            ) as generator:
+                with _timed_phase(phase_seconds, "node_preflight_seconds"):
+                    require_node_types(
+                        generator,
+                        {str(node["class_type"]) for node in graph.values()},
+                        description="required H3 node type(s)",
                     )
-            with _timed_phase(phase_seconds, "conditioning_upload_seconds"):
-                for item in evidence["conditioning_files"]:
-                    upload = generator.upload_image(item["path"], include_sha256=True)
-                    if upload.sha256 is None:
-                        raise RuntimeError(
-                            "ComfyUI conditioning upload did not return SHA-256 evidence"
+                with _timed_phase(phase_seconds, "conditioning_upload_seconds"):
+                    for item in evidence["conditioning_files"]:
+                        upload = generator.upload_image(item["path"], include_sha256=True)
+                        if upload.sha256 is None:
+                            raise RuntimeError(
+                                "ComfyUI conditioning upload did not return SHA-256 evidence"
+                            )
+                        item["sha256"] = upload.sha256
+                        node = graph[item["upload_node"]]
+                        node["inputs"][
+                            "file" if node["class_type"] == "LoadVideo" else "image"
+                        ] = upload.comfy_path
+                base_seed = graph["9"]["inputs"]["noise_seed"]
+                for index in range(count):
+                    graph["9"]["inputs"]["noise_seed"] = (base_seed + index) % (2**64)
+                    graph_path = run_dir / f"comfy_h3_request_{index + 1:02d}.json"
+                    with _timed_phase(phase_seconds, "workflow_write_seconds"):
+                        graph_path.write_text(
+                            json.dumps(graph, indent=2, ensure_ascii=False),
+                            encoding="utf-8",
                         )
-                    item["sha256"] = upload.sha256
-                    node = graph[item["upload_node"]]
-                    node["inputs"][
-                        "file" if node["class_type"] == "LoadVideo" else "image"
-                    ] = upload.comfy_path
-            base_seed = graph["9"]["inputs"]["noise_seed"]
-            for index in range(count):
-                graph["9"]["inputs"]["noise_seed"] = (base_seed + index) % (2**64)
-                graph_path = run_dir / f"comfy_h3_request_{index + 1:02d}.json"
-                with _timed_phase(phase_seconds, "workflow_write_seconds"):
-                    graph_path.write_text(
-                        json.dumps(graph, indent=2, ensure_ascii=False),
-                        encoding="utf-8",
-                    )
-                prompt_timings: list[ComfyPromptTiming] = []
-                prompt_succeeded = False
-                try:
-                    with _timed_phase(phase_seconds, "comfy_generate_seconds"):
-                        paths = generator.generate(
-                            workflow_path=str(graph_path),
-                            workflow=graph,
-                            updates=[],
-                            output_dir=str(raw),
-                            file_prefix=f"h3_{mode.value}_{index + 1:02d}",
-                            timing_sink=prompt_timings,
+                    prompt_timings: list[ComfyPromptTiming] = []
+                    prompt_succeeded = False
+                    try:
+                        with _timed_phase(phase_seconds, "comfy_generate_seconds"):
+                            paths = generator.generate(
+                                workflow_path=str(graph_path),
+                                workflow=graph,
+                                updates=[],
+                                output_dir=str(raw),
+                                file_prefix=f"h3_{mode.value}_{index + 1:02d}",
+                                timing_sink=prompt_timings,
+                            )
+                        prompt_succeeded = True
+                    finally:
+                        self._record_comfy_prompt_timing(
+                            summary,
+                            index + 1,
+                            prompt_succeeded,
+                            prompt_timings,
                         )
-                    prompt_succeeded = True
-                finally:
-                    self._record_comfy_prompt_timing(
-                        summary,
-                        index + 1,
-                        prompt_succeeded,
-                        prompt_timings,
-                    )
-                files = [Path(path) for path in paths if Path(path).suffix.lower() == ".mp4"]
-                if len(files) != 1 or not files[0].is_file():
-                    raise RuntimeError(f"ComfyUI H3 did not produce one real MP4: {paths}")
-                target = videos / f"h3_{mode.value}_{index + 1:02d}.mp4"
-                with _timed_phase(phase_seconds, "delivery_seconds"):
-                    actual = deliver_video(files[0], target, evidence["delivery"])
-                summary["saved_files"].append(str(target))
-                summary["render_attempts"].append({"seed": graph["9"]["inputs"]["noise_seed"],
-                    "request_path": str(graph_path), "raw_video_path": str(files[0]), "actual": actual})
+                    files = [Path(path) for path in paths if Path(path).suffix.lower() == ".mp4"]
+                    if len(files) != 1 or not files[0].is_file():
+                        raise RuntimeError(f"ComfyUI H3 did not produce one real MP4: {paths}")
+                    target = videos / f"h3_{mode.value}_{index + 1:02d}.mp4"
+                    with _timed_phase(phase_seconds, "delivery_seconds"):
+                        actual = deliver_video(files[0], target, evidence["delivery"])
+                    summary["saved_files"].append(str(target))
+                    summary["render_attempts"].append({"seed": graph["9"]["inputs"]["noise_seed"],
+                        "request_path": str(graph_path), "raw_video_path": str(files[0]), "actual": actual})
             summary["success"] = True
         except Exception as exc:
-            render_failed = True
             summary.update(success=False, error=str(exc))
             raise
         finally:
-            if generator is not None and generator.communicator.ws is not None:
-                generator.communicator.ws.close()
-            # H3 stays resident in the process; the next image or VFX model load on
-            # top of it bluescreens the same way (docs/comfyui_h3.md).
-            restart_after_error: Exception | None = None
-            if generator is not None:
-                try:
-                    with _timed_phase(phase_seconds, "comfy_restart_after_seconds"):
-                        restart_comfyui(self.comfy_host, self.comfy_port)
-                except Exception as exc:
-                    restart_after_error = exc
-                    summary.update(success=False)
-                    summary.setdefault("error", f"ComfyUI restart after render failed: {exc}")
             summary["wall_seconds"] = time.perf_counter() - started
             summary["phase_seconds"] = dict(phase_seconds)
             summary_path.parent.mkdir(parents=True, exist_ok=True)
@@ -430,8 +404,6 @@ class ComfyH3Toolset:
                 json.dumps(summary, indent=2, ensure_ascii=False, default=str),
                 encoding="utf-8",
             )
-            if restart_after_error is not None and not render_failed:
-                raise restart_after_error
         return {"run_dir": str(run_dir), "saved_files": summary["saved_files"], "summary_path": str(summary_path),
                 "workflow_name": manifest.name, "h3_mode": mode.value, "provider": "comfyui",
                 "wall_seconds": summary["wall_seconds"],

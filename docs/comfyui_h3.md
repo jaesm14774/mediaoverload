@@ -10,7 +10,25 @@ Krea 生圖、修圖與 H3 影片共用同一個 ComfyUI HTTP 服務。應用程
 | L2VA | `minimax_h3_l2va` | 只有尾圖 |
 | Ref2VA | `minimax_h3_ref2va` | 有序圖片與可選參考影片，不接收參考音軌 |
 
+目前使用中的工作流是 Krea 2、MiniMax H3，以及替 H3 準備關鍵畫格的 FLUX Klein。停用的工作流（Anima、Nova、Nova／Z-Image 混合、SDXL tile 放大）放在 `configs/workflow/legacy/`，runtime 不讀這個資料夾；pipeline 也沒有獨立的 image upscale 階段。
+
 各工作流都是 ComfyUI API node graph。資產、預設值與 conditioning recipes 放在 `configs/workflow/workflow_config.yaml`。`comfy.render_h3` 以同一個 ComfyAdapter 提交；策略、故事規劃、候選圖選擇、人工審查、編輯、QA 與發布仍使用既有技能圖。
+
+## 程式位置
+
+所有與 ComfyUI 打交道的程式都在 `agentic/src/agentic/tools/comfyui/`：
+
+| 檔案 | 負責 |
+|---|---|
+| `process.py` | ComfyUI 位址（`COMFYUI_HOST`／`COMFYUI_PORT`）、add-on 協定、重啟、`render_alone`（一次渲染獨佔一個程序） |
+| `client.py` | HTTP／websocket 傳輸、送件與換模型重啟、上傳下載、節點檢查、`AgenticMediaGenerator` |
+| `node_manager.py`、`diagnostics.py` | workflow 節點改寫、拒收原因與圖檢查 |
+| `adapter.py` | 工具使用的入口：建立 generator、改寫節點 |
+| `workflow_assets.py`、`workflow_tool.py` | workflow 清單與資產檢查、生圖與修圖 |
+| `h3.py`、`nvidia_vfx.py`、`matte.py` | H3 影片、NVIDIA VFX 後處理、BiRefNet 去背 |
+| `custom_nodes/mediaoverload_guard/` | 複製進 ComfyUI 執行的 add-on；在 pipeline 端 import 不做任何事 |
+
+與 ComfyUI 無關的影音處理（轉檔、串接、編碼）走 `tools/ffmpeg_adapter.py`。
 
 ## 服務與模型
 
@@ -24,19 +42,48 @@ T2VA、I2VA、FL2VA 與 L2VA 使用 FastVideo 的 FastH3 8 步蒸餾：INT8 Conv
 
 本機 RTX 4060 8GB（128GB RAM）實測：FastH3 5 秒 608x352 片段暖機後約 72 秒（原 16 步 Q4 GGUF 約 290 秒）、15 秒片段約 277 秒，VRAM 峰值約 7.3GB、系統 RAM 峰值約 69GB。首次載入需額外數十秒；盲測品質與原版互有勝負。Ref2VA 15 秒（362 幀）、512x640、3 張參考圖、q2 text encoder：原 16 步約 75 分鐘（取樣約 73 分鐘），改用 8 步 turbo LoRA 後 33 分 34 秒（取樣約 32 分鐘，約快 2.3 倍）。這是單次實測，未做同輸入的 16 步畫質對照，也未測 q4 text encoder 搭配 LoRA。
 
-## 渲染前後重啟 ComfyUI
+## 一個 ComfyUI 程序只裝一組模型
 
-每次 `comfy.render_h3` 在連線前與渲染結束後（成功或失敗都做），各經 ComfyUI-Manager 的 `POST /v2/manager/reboot` 重啟一次 ComfyUI，等新程序回應 `/system_stats` 才繼續；Manager 拒絕、程序未重啟或逾時未回來都直接失敗，不在舊程序上渲染。因此 ComfyUI 必須以 `--enable-manager` 啟動，且 Manager 允許 reboot（監聽 loopback，或 Manager 設定 `network_mode = personal_cloud`，安全等級為 normal 以下）。每次重啟實測 31.3 秒，Manager 會自動拿掉 `--windows-standalone-build`，其餘啟動參數保留（reboot 端點、放行條件與參數處理依 ComfyUI-Manager 4.2.2 原始碼）。「舊程序已關閉」以連續多次探測失敗判定，單次斷線不算重啟完成。
-
-原因：本機（RTX 4060 8GB、Windows）反覆藍屏，2026-11-09 至 11-27 共 7 份 dump 皆為 `dxgmms2.sys` 的 VidMm page-in use-after-free（`ExpandLargePagePte`，與 [ComfyUI#16246](https://github.com/Comfy-Org/ComfyUI/issues/16246) 同堆疊）。對照執行紀錄，觸發點是「大模型在動態顯存下載入、而先前的大模型仍常駐於同一個程序」，方向不固定：Krea2 之後載入 H3（11-09、11-23、11-26）、H3 之後載入 Krea2（11-27 受控重現，基準第 1 次迭代即藍屏，ComfyUI log 停在 `Requested to load Krea2` 後約 3 秒）、同一程序連續約 15 次 H3 之後（11-20）、以及只有圖片工作的 Krea2 節點內（11-21，當時沒有任何 H3 渲染）。因此 H3 前後各重啟一次，讓 H3 永遠單獨活在自己的程序裡；11-20 與 11-21 不一定被這個規則涵蓋（見下方「未涵蓋」）。
+原因：本機（RTX 4060 8GB、Windows）反覆藍屏，2026-11-09 至 11-27 共 7 份 dump 皆為 `dxgmms2.sys` 的 VidMm page-in use-after-free（`ExpandLargePagePte`，與 [ComfyUI#16246](https://github.com/Comfy-Org/ComfyUI/issues/16246) 同堆疊）。對照執行紀錄，觸發點是「大模型在動態顯存下載入、而先前的大模型仍常駐於同一個程序」，方向不固定：Krea2 之後載入 H3（11-09、11-23、11-26）、H3 之後載入 Krea2（11-27 受控重現，基準第 1 次迭代即藍屏，ComfyUI log 停在 `Requested to load Krea2` 後約 3 秒）、同一程序連續約 15 次 H3 之後（11-20）、以及只有圖片工作的 Krea2 節點內（11-21，當時沒有任何 H3 渲染）。
 
 受控重現（`Krea2 → H3 → Krea2 …` 交替、每步 fsync 日誌）：不重啟的基準在第 1 次迭代藍屏；H3 前後各重啟的版本連續 40 次迭代、80 次模型切換沒有藍屏。過去不重啟時約每 12 至 15 次 H3 渲染一次藍屏，80 次乾淨切換純靠運氣的機率低於 1%，所以這是強的支持證據，但基準只有 1 次樣本、也只在本機這一張卡上驗證；關掉 dynamic VRAM 或 Comfy compiler 也能避開，但 H3 渲染會慢 5 至 10 倍，因此不採用。
 
-未涵蓋：圖片模型之間的切換（例如 Krea2 與 Klein，11-21 的情形）沒有測試，也不重啟；並行限制見下。
+因此換模型一定先換程序，由 ComfyUI add-on（`agentic/src/agentic/tools/comfyui/custom_nodes/mediaoverload_guard`）把關，流程端與 ComfyUI 網頁介面送出的工作都經過它：
 
-代價：每次 `comfy.render_h3` 多約 62 秒，外加重新載入模型。serial_video 每集 3 至 4 段連續 H3，重啟的效益只來自「H3 之後有別的模型要載入」，連續 H3 之間的重啟是為了讓每次 H3 都從乾淨程序開始。
+- 一組模型是指 workflow 裡出現的權重檔名（`.safetensors`、`.gguf` 等，換 LoRA 也算）加上節點型別集合，因為有些節點不指名檔案就自己載模型（NVIDIA VFX）。
+- 程序已經接過一組模型後，不同組的 `POST /prompt` 回 409 拒收。檢查與入列在同一把鎖裡，兩個來源不會擠進同一個新程序。
+- 流程端收到拒收後等佇列清空、重啟 ComfyUI、重接 websocket 再送一次。重啟失敗就什麼都不送：裝著舊模型的程序會一直拒收。
+- 佇列裡還有工作時，重啟要求（含網頁介面的 Restart）一律拒絕，不會切掉別人的渲染。流程端重啟前要求佇列連續空 5 秒，給剛渲染完的一方取回結果的緩衝。
+- ComfyUI 沒裝 add-on 時流程端不送任何工作。
+- 顯存不足的重試是重啟 ComfyUI 後用同一組參數再送一次，不呼叫 `/free`。
+- 在網頁介面手動換模型、或在圖裡加減節點型別後送出，會看到「restart ComfyUI before changing models」，按 Manager 的 Restart 後再送。
 
-並行限制：同一個 run 內所有節點循序執行，NVIDIA VFX 也是循序節點，不會被重啟切斷；但跨程序（排程器、手動 CLI、ComfyUI 網頁介面）沒有鎖，重啟前不檢查佇列，會殺掉其他來源正在跑的工作。`execute` 內的接線需要真實 H3 資產，只有重啟契約有本機測試，尚未以真實 H3 渲染驗收。
+代價：每次換模型多一次重啟（實測 31.3 秒，另加 5 秒空佇列等待與重新載入模型）。
+
+## 重啟
+
+重啟經 ComfyUI-Manager 的 `POST /v2/manager/reboot`，等新程序回應 `/system_stats` 才繼續；Manager 拒絕、程序未重啟或逾時未回來都直接失敗，不在舊程序上渲染。因此 ComfyUI 必須以 `--enable-manager` 啟動，且 Manager 允許 reboot（監聽 loopback，或 Manager 設定 `network_mode = personal_cloud`，安全等級為 normal 以下）。Manager 會自動拿掉 `--windows-standalone-build`，其餘啟動參數保留（依 ComfyUI-Manager 4.2.2 原始碼）。「舊程序已關閉」以連續多次探測失敗判定，單次斷線不算重啟完成。
+
+除了換模型的閘門，`comfy.render_h3` 與 `comfy.subject_matte` 經 `render_alone` 在開始前與結束後（成功或失敗都做）各重啟一次，讓每次 H3 與去背都獨自活在乾淨程序裡，連續 H3 之間也一樣（11-20 的情形）。渲染失敗時回報渲染本身的錯誤，重啟也失敗則附在同一個例外上；渲染成功但事後重啟失敗，整次呼叫算失敗。
+
+Manager 以 `os.execv` 重啟，Windows 上每次都讓新程序繼承的檔案 handle 表多 576 bytes，第 114 次超過上限而以 `OSError: [Errno 12] Not enough space` 失敗，舊程序之後再也無法重啟（2026-12-05）。add-on 改成開一個不繼承 handle 的新程序並立刻結束舊程序（和 execv 一樣不做 Python 收尾），同時去掉每次啟動重複疊加的 `PATH` 與 `PYTORCH_CUDA_ALLOC_CONF`。
+
+## 安裝 ComfyUI add-on
+
+```powershell
+Copy-Item -Recurse -Force .\agentic\src\agentic\tools\comfyui\custom_nodes\mediaoverload_guard D:\ComfyUI_windows_portable\ComfyUI\custom_nodes\
+```
+
+複製後關掉 ComfyUI 再重新啟動（冷啟動）。add-on 有改動時同樣要重新複製並重啟。`GET /mediaoverload/guard` 會回目前程序裝著哪一組模型。
+
+## 未涵蓋
+
+- 用不含副檔名的名稱（例如模型 repo id）挑模型的 loader 換模型時看不出差別；目前 `configs/workflow` 沒有這種 loader。
+- 同一個 prompt 內部的換載不受閘門保護：H3 與 Klein 本身就會在一個 prompt 裡先後載入文字編碼器與擴散模型。把好幾個生圖模型串在同一個 prompt 的 Nova／Z-Image 混合工作流已停用，但從 ComfyUI 網頁手動送出仍不受保護。
+- 同一組模型在同一程序連續生圖不重啟；11-21 的 Krea2 節點內藍屏不一定被任何規則涵蓋。
+- 上游 comfy-aimdo 的缺陷尚未修好（ComfyUI#16246 未結），不能保證零藍屏。
+- 閘門的 GPU 實測樣本小：2026-12-05 只靠閘門換模型跑 6 輪（Krea2 → H3，第 3、6 輪中間插 Klein），14 次切換每次都在新程序裡、沒有藍屏。6 次 H3 在沒有任何保護時也多半不會藍屏，所以這只證明閘門在顯示卡上照設計運作；Klein → Krea2 與 H3 → Klein 方向沒跑到。
+- 兩個來源同時工作時，若一方在另一方重啟的約半分鐘內送件，送件端最多等 90 秒；取回大型結果超過 5 秒仍可能被另一方的重啟打斷而失敗。
 
 ## 輸入與交付
 
@@ -53,7 +100,7 @@ H3 使用 24 FPS、有效 CFG 1、8 步；FastH3 模式為 res_multistep、video
 ## 驗證
 
 ```powershell
-python -m pytest agentic/tests/test_comfy_h3.py agentic/tests/test_comfy_restart.py agentic/tests/test_h3_modes.py agentic/tests/test_h3_prompt_delivery.py -q
+python -m pytest agentic/tests/test_comfy_h3.py agentic/tests/test_comfy_restart.py agentic/tests/test_comfy_model_gate.py agentic/tests/test_comfyui_restart_hook.py agentic/tests/test_h3_modes.py agentic/tests/test_h3_prompt_delivery.py -q
 python scripts/run_h3_modes_e2e.py --models-root <COMFYUI_MODELS_ROOT，例如 E:\comfyui_extra\models> --output-root <驗收輸出目錄> --mode t2va --smoke
 ```
 

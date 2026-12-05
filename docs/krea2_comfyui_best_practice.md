@@ -52,12 +52,12 @@ The manifest provides these expected assets; validate the current installation b
 
 Successful image jobs retain ComfyUI models between candidates. Do not call
 `/free` before or after every image: `free_memory: true` resets ComfyUI node
-caches as well as unloading models. Image OOM recovery may explicitly release
-the cache and retry the same recipe once.
+caches as well as unloading models. Image OOM recovery restarts ComfyUI and
+retries the same recipe once.
 
-H3 uses the same ComfyUI queue and model manager as image generation. ComfyUI
-loads the video workflow's weights and releases other models as needed;
-there is no second renderer or cross-process GPU handoff. The default balanced
+H3 uses the same ComfyUI service as image generation. One ComfyUI process holds
+one set of model files: changing to another set restarts ComfyUI first (see
+[comfyui_h3.md](comfyui_h3.md)). The default balanced
 H3 video profile remains 608x352.
 
 ## Latency diagnosis
@@ -68,9 +68,10 @@ Compare the same canvas, steps, prompt, conditioning and delivered outputs. Keep
 
 ## Other image routes
 
-Krea remains the first candidate for image-assisted stages. Existing Anima,
-Nova, hybrid Nova/Z-Image and character-specific candidates remain separately
-selectable when their assets are ready.
+Krea 2 is currently the only image generation workflow in use, and FLUX Klein edits its frames for
+the MiniMax H3 routes. The Anima, Nova, Nova/Z-Image hybrid, character keyframe
+and SDXL tile upscale workflows are retired to `configs/workflow/legacy/`, which
+the runtime does not read.
 
 ## Primary references
 

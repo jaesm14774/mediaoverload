@@ -9,6 +9,8 @@ class ContractError(RuntimeError):
 
 
 MIN_VIDEO_DURATION_SECONDS = 10
+# Frame rate of the code-drawn notebook film that can wrap a native story clip.
+NOTEBOOK_FPS = 24
 DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS = 1800
 VIDEO_OUTPUT_MEDIA_TYPES = frozenset(
     {

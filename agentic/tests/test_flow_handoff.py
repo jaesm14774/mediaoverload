@@ -75,7 +75,7 @@ def test_render_video_delivers_exact_length_with_stereo_audio(tmp_path: Path, mo
     thread.join()
     target = Path(result["saved_files"][0])
     assert target.is_file()
-    from agentic.tools.comfy_h3 import probe_video
+    from agentic.tools.comfyui.h3 import probe_video
 
     info = probe_video(target)
     assert (info["width"], info["height"], info["length"]) == (640, 360, 124)

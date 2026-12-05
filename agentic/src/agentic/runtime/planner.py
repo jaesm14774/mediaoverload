@@ -56,7 +56,6 @@ PLAN_BUILDERS = {
     "image_sequence_edit": build_image_sequence_edit,
     "image": build_image,
     "image_refine": build_comfy_primitive,
-    "image_upscale": build_comfy_primitive,
     "image_to_video": build_comfy_primitive,
     "long_video": build_long_video,
 }

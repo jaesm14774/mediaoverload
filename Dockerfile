@@ -18,6 +18,8 @@ COPY . .
 
 # 安裝 Python 依賴
 RUN pip install --no-cache-dir -r requirements.txt
+# HTML frame rendering (the notebook film) drives a real Chrome.
+RUN playwright install --with-deps chrome
 
 # 運行排程器
 CMD ["python", "scheduler/scheduler.py"]

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from agentic.runtime.contracts import GoalRequest
 from agentic.runtime.llm_engine import LLMPromptEngine
-from agentic.runtime.pair_interaction import PAIR_INTERACTION_CRAFT
+from agentic.runtime.pair_interaction import PAIR_INTERACTION_CRAFT, PAIR_STANDOUT_CRAFT
 from agentic.runtime.prompt_tasks import scenes
 from agentic.storyboard import load_storyboard
 
@@ -218,7 +218,7 @@ class _StoryModel:
         )
 
 
-def _native_prompts(context: dict, character: str, *, loop: bool) -> str:
+def _native_prompts(context: dict, character: str, *, loop: bool, news: dict | None = None) -> str:
     model = _StoryModel()
     engine = LLMPromptEngine(
         mode="llm", manager=SimpleNamespace(text_model=model, vision_model=model)
@@ -229,7 +229,7 @@ def _native_prompts(context: dict, character: str, *, loop: bool) -> str:
         style="polished 2D anime",
         duration_seconds=15,
         base_storyboard=load_storyboard(REPO_ROOT / "configs/storyboards/native_h3_15s.yaml"),
-        news_context={},
+        news_context=news or {},
         replayable_loop=loop,
     )
     return " ".join(model.prompts)
@@ -240,6 +240,14 @@ def test_user_given_two_cast_members_when_a_native_story_is_written_then_the_wri
     for loop in (True, False):
         prompt = _native_prompts(_pair_context(), "KingDedede and Lesser Slow Loris", loop=loop)
         assert PAIR_INTERACTION_CRAFT in prompt
+
+
+def test_user_given_two_cast_members_and_news_when_a_native_story_is_written_then_no_writer_is_asked_to_keep_the_peak_small():
+    """User Given two selected characters and a news article When the native H3 story is planned and written Then the pair is still asked to answer each other, but never to keep their peak small."""
+    prompt = _native_prompts(_pair_context(), "KingDedede and Lesser Slow Loris", loop=False, news=NEWS)
+
+    assert PAIR_STANDOUT_CRAFT in prompt
+    assert "small, physical, specific moment" not in prompt
 
 
 def test_user_given_one_cast_member_when_a_native_story_is_written_then_no_pair_wording_reaches_the_writer():

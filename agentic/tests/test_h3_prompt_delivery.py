@@ -15,7 +15,7 @@ from agentic.runtime.registry import ToolRegistry
 from agentic.skills.agent_primitives import AgentMediaSkills
 from agentic.skills.longvideo import LongVideoSkills
 from agentic.storyboard import format_native_h3_prompt
-from agentic.tools.comfy_h3 import ComfyH3Toolset
+from agentic.tools.comfyui.h3 import ComfyH3Toolset
 
 
 class RecordedTextModel:

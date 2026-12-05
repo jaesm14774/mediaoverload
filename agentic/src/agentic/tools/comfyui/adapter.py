@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from agentic.tools.comfy_backend import AgenticMediaGenerator, AgenticNodeManager
+from agentic.tools.comfyui.client import AgenticMediaGenerator
+from agentic.tools.comfyui.node_manager import AgenticNodeManager
 
 
 class ComfyAdapter:

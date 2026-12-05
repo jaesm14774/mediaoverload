@@ -31,6 +31,21 @@ def slug_path_component(
     return slug or default
 
 
+VIDEO_SUFFIXES = {".mp4", ".mov", ".webm", ".mkv"}
+
+
+def first_file(outputs: Any, keys: tuple[str, ...], suffixes: set[str] | None = None) -> str:
+    """The first file path a node's outputs name under these keys, optionally of the given types."""
+    if not isinstance(outputs, dict):
+        return ""
+    for key in keys:
+        value = outputs.get(key)
+        for item in value if isinstance(value, list) else [value]:
+            if isinstance(item, str) and item and (suffixes is None or Path(item).suffix.lower() in suffixes):
+                return item
+    return ""
+
+
 def asset_check_result(result: dict[str, object], success_log: str) -> SkillResult:
     """Convert the common asset-readiness response into a skill result."""
     asset_status = result.get("asset_status", [])

@@ -56,6 +56,10 @@ The loop strategy builds on this:
 
 - `native_h3_loop_story` (10 s, 243 frames): one reviewed Krea2 keyframe is bound as both `image_path` and `last_image_path` of an FL2VA render, so the clip ends where it began. No ending keyframe, FLUX refine, or distinct-state check is involved; `native-keyframe-source-check` reads the opening node for both frames. The loop is not `news_grounded`: `--news-url` pins its springboard article, otherwise the default news pick is used. The local FL2VA contract accepts the same image for both inputs, and one prototype render completed on the local GPU. Whether the seam reads as seamless on a given take is a human judgement in Discord review; tests only prove the binding.
 
+### News story standout moment
+
+For `native_h3_story` news stories, the planning, draft and revision writers all receive `NATIVE_H3_PEAK_RULE` (`runtime/prompt_tasks/native_h3.py`): one beat about two thirds through is the largest movement of the clip, changes the picture visibly from the opening frame, and exchanging or steadying an object never counts. A gentle emotion does not shrink it, and a pair uses the pair craft without its small-peak sentence. The draft and revision writers skip it when the planned feeling is sadness, concern, tension or solemnity, and the rule exempts serious public harm. The ending stays in motion and settles only at the very end. The motivating case was a tender festival-invitation story that rendered as two characters passing a lantern for 15 seconds (2026-12-04). One render per change is a sample, not a guarantee.
+
 ## Review and limits
 
 Local contracts verify which prompt and image paths reach the ComfyUI boundary. They do not prove visual quality. Review the generated video for identity, image adherence, visible action, endpoint continuity, and audible scene response. The official MiniMax prompt skill and ComfyUI H3 documentation are the format sources:
@@ -71,7 +75,7 @@ Local contracts verify which prompt and image paths reach the ComfyUI boundary. 
 - Image-conditioned H3 prompt writing: `agentic/src/agentic/runtime/prompt_tasks/scenes.py`
 - Long-video prompt dependencies: `agentic/src/agentic/runtime/planning/long_video.py`
 - Render integration: `agentic/src/agentic/skills/longvideo.py`
-- ComfyUI renderer: `agentic/src/agentic/tools/comfy_h3.py`
+- ComfyUI renderer: `agentic/src/agentic/tools/comfyui/h3.py`
 
 Serial episodes (2026-11-17): the first full Ref2VA clip of episode 1 was nearly static (motion ~0.45 per 3 s against 4-24 in the 2026-11-06..12 serial clips) because the serial writer rules asked to "spread the planned action across the whole clip" and the plan's action for the opening beat was sleeping, breathing and glowing. The serial plan and the H3 writer now require every segment, the first included, to be two or three big continuous body moves from the first second, never a sleeping or resting pose, with a quick score instead of a lullaby.
 

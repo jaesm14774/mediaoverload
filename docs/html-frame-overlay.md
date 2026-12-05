@@ -1,6 +1,6 @@
 # HTML frame 疊圖
 
-把一張決定性的 HTML 頁面（code as frame）逐幀渲染成透明 RGBA 幀，疊在影片上。目前是獨立的工具，**沒有接到任何 strategy**。研究背景與實測見 [cinecode-study.md](cinecode-study.md)。
+把一張決定性的 HTML 頁面（code as frame）逐幀渲染成透明 RGBA 幀。疊圖 adapter 是獨立工具；渲染器另外被 [native-h3-notebook.md](native-h3-notebook.md) 的手帳影片使用。研究背景與實測見 [cinecode-study.md](cinecode-study.md)。
 
 ## 頁面合約
 
@@ -27,7 +27,7 @@
 ## 依賴與限制
 
 - 依賴 `playwright`（已加入 `agentic/pyproject.toml`，根目錄 `requirements.txt` 由它安裝）與本機 Chrome；沒有 Chrome 時 `FrameRenderError` 訊息含 browser，測試會 skip。
-- 目前的 `Dockerfile`（`python:3.12-slim`）沒有安裝 Chrome，容器內無法渲染；等第一個 strategy 要接這個工具時再決定容器方案。
+- `Dockerfile` 以 `playwright install --with-deps chrome` 安裝 Chrome；映像重新建置後容器內才能渲染。
 - 離開 `with` 後再呼叫 `__exit__` 無害，再要幀會被拒絕；渲染器關閉時 Chrome 與 Playwright 一併結束。
 - 驗收見 `agentic/tests/test_html_frame_overlay.py`（真 Chrome、真 ffmpeg）。
-- 未驗證：與 ComfyUI 並行運作的穩定性、Docker 內的 Chrome、H3 對程式畫文字的保形度。
+- 未驗證：與 ComfyUI 並行運作的穩定性、Docker 內的 Chrome（映像尚未重建）、H3 對程式畫文字的保形度。

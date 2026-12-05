@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from agentic.runtime.prompt_tasks.native_h3 import sanitize_native_h3_creative_brief
 from agentic.runtime.prompt_tasks.native_h3 import format_native_h3_arc_guidance
+from agentic.runtime.prompt_tasks.native_h3 import NATIVE_H3_PEAK_RULE
 
 import json
 import unittest
@@ -2581,6 +2582,41 @@ class NativeH3KeyframePromptTests(unittest.TestCase):
         ).casefold()
         self.assertIn("vigorous full-body action", sent)
         self.assertIn("standing, gazing, leaning, or weather alone never counts", sent)
+
+    def _news_story_requests(self, emotion: str) -> list[str]:
+        """What each writer of one news story is asked, planning first and revision last."""
+        plan = {
+            "news_trace": {"source_category": "other", "fit_assessment": {"fit": "conditional", "best_fitting_emotion": emotion}},
+            "recommended_scene": {"payoff_kind": emotion, "source_prop": None},
+        }
+        story = {"story_name": "The Invitation", "style_description": "Soft pastel animation.", "native_shots": [{"time_range": "0-5s", "primary_action": "Kirby waves."}, {"time_range": "5-10s", "primary_action": "Kirby spins."}, {"time_range": "10-15s", "primary_action": "Kirby lands."}]}
+        manager = ScriptedLLMManager([plan, {"story": story}, {"story": story}], repeat_last=True)
+        LLMPromptEngine(mode="llm", manager=manager).generate_native_h3_storyboard(
+            character="Kirby",
+            style="pastel animation",
+            duration_seconds=15,
+            base_storyboard=load_storyboard(Path(__file__).resolve().parents[2] / "configs/storyboards/native_h3_15s.yaml"),
+            news_context={"title": "county invites neighbours to a spring festival", "keyword": "festival"},
+        )
+        return [str(request["messages"][1]["content"]) for request in manager.text_model.requests]
+
+    def test_user_given_gentle_news_when_the_story_is_written_then_every_writer_is_asked_for_one_standout_moment(self) -> None:
+        """User Given news with a gentle feeling, When the story is planned, drafted and revised, Then each writer is asked for one standout moment that changes the picture and none is asked to hold the ending still."""
+        requests = self._news_story_requests("tenderness")
+
+        self.assertEqual(len(requests), 3)
+        for asked in requests:
+            self.assertIn(NATIVE_H3_PEAK_RULE, asked)
+            for stillness in ("must freeze on", "Make the last shot one held pose", "describe the same held pose"):
+                self.assertNotIn(stillness, asked)
+        self.assertIn("vigorous full-body action", requests[-1])
+
+    def test_user_given_serious_news_when_the_story_is_written_then_the_writers_of_the_shots_are_not_asked_for_a_spectacle(self) -> None:
+        """User Given news whose honest feeling is solemn, When the story is drafted and revised, Then the shot writers are not asked for a standout spectacle."""
+        requests = self._news_story_requests("solemnity")
+
+        for asked in requests[1:]:
+            self.assertNotIn(NATIVE_H3_PEAK_RULE, asked)
 
 
 

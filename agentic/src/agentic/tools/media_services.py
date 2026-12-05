@@ -9,6 +9,7 @@ from agentic.runtime.contracts import MIN_VIDEO_DURATION_SECONDS
 from agentic.tools.editing_adapter import OpenCutEditAdapter
 from agentic.tools.ffmpeg_adapter import FFmpegAdapter
 from agentic.tools.motion_graphics_adapter import MotionGraphicsAdapter
+from agentic.tools.notebook_adapter import NotebookFilmAdapter
 from agentic.tools.sketch_inset_adapter import SketchInsetAdapter
 from agentic.tools.sprite_adapter import SpriteAdapter
 from agentic.tools.tts_adapter import TTSAdapter
@@ -257,6 +258,26 @@ class MediaServiceTools:
             output_path=str(payload["output_path"]),
         )
 
+    def conform_clip(self, payload: dict[str, object]) -> dict[str, object]:
+        return {
+            "video_path": self._ffmpeg_service().conform_clip(
+                str(payload["video_path"]),
+                str(payload["output_path"]),
+                frame_rate=int(payload["frame_rate"]),
+                max_width=int(payload["max_width"]),
+            )
+        }
+
+    def notebook_film(self, payload: dict[str, object]) -> dict[str, object]:
+        return NotebookFilmAdapter(self._ffmpeg_service()).compose(
+            video_path=str(payload["video_path"]),
+            matte_path=str(payload["matte_path"]),
+            shots=list(payload["shots"]),
+            pacing_segments=list(payload["pacing_segments"]),
+            lettering=dict(payload["lettering"]),
+            output_path=str(payload["output_path"]),
+        )
+
     def merge_audio_video(self, payload: dict[str, object]) -> dict[str, object]:
         service = self._ffmpeg_service()
         return {
@@ -381,6 +402,8 @@ def register_media_service_tools(
     tool_registry.register("media.probe_video", tools.probe_video, "Read video stream timing, canvas, and audio metadata")
     tool_registry.register("media.compose_motion_graphics", tools.compose_motion_graphics, "Render a declarative Pillow motion layer over a source video")
     tool_registry.register("media.sketch_inset", tools.sketch_inset, "Tape a kid's sketch into a clip's top-left corner and fade it out")
+    tool_registry.register("media.conform_clip", tools.conform_clip, "Re-encode a clip to a fixed frame rate and maximum width")
+    tool_registry.register("media.notebook_film", tools.notebook_film, "Film a matted clip inside a code-drawn notebook")
     tool_registry.register("media.merge_audio_video", tools.merge_audio_video, "Merge one audio track into a video")
     tool_registry.register("audio.concat_tracks", tools.concat_audio, "Concatenate multiple audio tracks")
     tool_registry.register("media.create_video_from_image", tools.create_video_from_image, "Create a video from a still image and audio")

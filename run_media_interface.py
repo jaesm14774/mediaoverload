@@ -189,6 +189,11 @@ def main(
         action="store_true",
         help="Add declarative program-rendered motion graphics to a text2image2video short",
     )
+    parser.add_argument(
+        "--notebook",
+        action="store_true",
+        help="Deliver a native_h3_story clip retold as a code-drawn notebook film",
+    )
     parser.add_argument("--review-notes", type=str, default="", help="Review notes for planner retry branches")
     parser.add_argument("--output-dir", type=str, help="Override output directory")
     parser.add_argument("--comfy-host", type=str, help="Override ComfyUI host")
@@ -235,6 +240,7 @@ def main(
             rng=random.Random(args.routing_seed),
             seed=args.seed,
             motion_graphics=args.motion_graphics,
+            notebook=args.notebook,
             story_complexity=args.story_complexity,
         ),
         review=CharacterReviewOptions(

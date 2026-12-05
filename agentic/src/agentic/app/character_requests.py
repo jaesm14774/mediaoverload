@@ -27,6 +27,7 @@ class CharacterGenerationOptions:
     image_count: int | None = None
     subject_mode: str | None = None
     motion_graphics: bool = False
+    notebook: bool = False
     story_complexity: str | None = None
     # A serial series' locked canvas and style; replaces the random per-run draw.
     creative_profile: dict[str, Any] | None = None

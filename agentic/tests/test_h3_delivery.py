@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from agentic.tools.comfy_h3 import deliver_video
+from agentic.tools.comfyui.h3 import deliver_video
 
 
 def native_video(tmp_path: Path, native_frames: int, audio_channels: int = 2) -> Path:

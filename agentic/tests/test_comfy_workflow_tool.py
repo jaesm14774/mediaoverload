@@ -7,8 +7,8 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from agentic.tools.comfy_workflow_tool import ComfyWorkflowSpec, ComfyWorkflowToolset, NodeBinding
-from agentic.tools.comfy_backend import ComfyUploadResult
+from agentic.tools.comfyui.workflow_tool import ComfyWorkflowSpec, ComfyWorkflowToolset, NodeBinding
+from agentic.tools.comfyui.client import ComfyUploadResult
 
 
 class _FakeGenerator:
@@ -63,11 +63,10 @@ class _OomOnceGenerator(_FakeGenerator):
     def __init__(self) -> None:
         super().__init__()
         self.failed_once = False
-        self.communicator = SimpleNamespace(free_memory=self._free_memory)
-        self.free_memory_calls = 0
+        self.restarts = 0
 
-    def _free_memory(self) -> None:
-        self.free_memory_calls += 1
+    def restart(self) -> None:
+        self.restarts += 1
 
     def generate(
         self,
@@ -92,6 +91,11 @@ class _OomOnceGenerator(_FakeGenerator):
             workflow=workflow,
             timing_sink=timing_sink,
         )
+
+
+class _OomThenStuckGenerator(_OomOnceGenerator):
+    def restart(self) -> None:
+        raise RuntimeError("restart refused")
 
 
 class _FakeAdapter:
@@ -249,11 +253,38 @@ class ComfyWorkflowToolsetTests(unittest.TestCase):
                 )
 
         self.assertEqual(result["memory_retry_count"], 1)
-        self.assertEqual(adapter.generator.free_memory_calls, 1)
+        self.assertEqual(adapter.generator.restarts, 1)
         self.assertEqual(len(result["saved_files"]), 1)
 
 
 
+
+
+    def test_user_runs_out_of_memory_given_comfyui_cannot_restart_when_the_retry_is_prepared_then_both_problems_are_reported(self) -> None:
+        """User runs out of GPU memory Given ComfyUI cannot restart for the retry When the failure is reported Then it names both the memory problem and the restart problem."""
+        with TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            asset_registry = _FakeAssetRegistry(temp_root)
+            with patch.object(ComfyWorkflowToolset, "_build_specs", return_value={}):
+                toolset = ComfyWorkflowToolset(asset_registry=asset_registry, output_root=temp_root)
+            adapter = _FakeAdapter()
+            adapter.generator = _OomThenStuckGenerator()
+            toolset.adapter = adapter
+            toolset.specs = {
+                "comfy.workflow.image_to_video": ComfyWorkflowSpec(
+                    name="comfy.workflow.image_to_video",
+                    workflow_name="demo",
+                    output_folder="videos",
+                    file_prefix="agentic_i2v",
+                    count_payload_key="video_count",
+                )
+            }
+            with patch.object(toolset, "_check_server"), self.assertRaisesRegex(RuntimeError, "out of memory.*restart refused"):
+                toolset.execute(
+                    "comfy.workflow.image_to_video",
+                    {"workflow_name": "demo", "run_dir": str(temp_root), "video_count": 1,
+                     "prompt": "Kirby crosses a meadow. The camera follows his steps."},
+                )
 
     def test_build_updates_uses_alias_binding_and_uploaded_image(self) -> None:
         with TemporaryDirectory() as temp_dir:
@@ -332,7 +363,7 @@ class ComfyWorkflowToolsetTests(unittest.TestCase):
             image_binding=NodeBinding(kind="image", alias="load_image", node_type="LoadImage", input_key="image"),
         )
 
-        with patch("agentic.tools.comfy_adapter.ComfyAdapter.resolve_alias", return_value="84"):
+        with patch("agentic.tools.comfyui.adapter.ComfyAdapter.resolve_alias", return_value="84"):
             with self.assertRaisesRegex(ValueError, "stale_alias.*image"):
                 self._build_updates_on(
                     workflow, spec, {"input_image_path": "C:\\in.png"}, image_filename="in.png"
@@ -432,7 +463,7 @@ class ComfyWorkflowToolsetTests(unittest.TestCase):
             toolset.specs = {
                 "comfy.workflow.text_to_image": ComfyWorkflowSpec(
                     name="comfy.workflow.text_to_image",
-                    workflow_name="nova_model_plus_z_image_anime",
+                    workflow_name="default-image-workflow",
                     output_folder="images",
                     file_prefix="agentic_image",
                     prompt_binding=NodeBinding(kind="prompt", node_type="PrimitiveString", title="positive"),
@@ -444,17 +475,17 @@ class ComfyWorkflowToolsetTests(unittest.TestCase):
                     "comfy.workflow.text_to_image",
                     {
                         "run_dir": temp_root / "run-1",
-                        "workflow_name": "anima_anime",
+                        "workflow_name": "requested-image-workflow",
                         "prompt": "Kirby in rainy Taipei",
                     },
                 )
 
             summary = json.loads(Path(result["summary_path"]).read_text(encoding="utf-8"))
 
-            self.assertEqual(asset_registry.manifest_requests, ["anima_anime"])
-            self.assertEqual(result["workflow_name"], "anima_anime")
-            self.assertEqual(summary["requested_workflow_name"], "anima_anime")
-            self.assertEqual(summary["workflow_name"], "anima_anime")
+            self.assertEqual(asset_registry.manifest_requests, ["requested-image-workflow"])
+            self.assertEqual(result["workflow_name"], "requested-image-workflow")
+            self.assertEqual(summary["requested_workflow_name"], "requested-image-workflow")
+            self.assertEqual(summary["workflow_name"], "requested-image-workflow")
             self.assertEqual(summary["payload"]["run_dir"], str(temp_root / "run-1"))
             self.assertEqual(toolset.adapter.generator.generate_calls[0]["file_prefix"], "agentic_image")
             self.assertTrue(Path(result["saved_files"][0]).exists())
@@ -471,7 +502,7 @@ class ComfyWorkflowToolsetTests(unittest.TestCase):
 class AgenticNodeManagerCustomUpdatesTests(unittest.TestCase):
     """BDD contracts for prompt binding when workflow node types vary."""
 
-    # Minimal workflow that only has CLIPTextEncode nodes (like anima_anime.json)
+    # Minimal workflow that only has CLIPTextEncode nodes (hand-exported graphs look like this)
     CLIP_ONLY_WORKFLOW: dict = {
         "11": {
             "inputs": {"text": "original positive", "clip": ["45", 0]},
@@ -486,7 +517,7 @@ class AgenticNodeManagerCustomUpdatesTests(unittest.TestCase):
     }
 
     def _updates_for(self, prompt: str, negative: str) -> list[dict]:
-        from agentic.tools.comfy_backend import AgenticNodeManager
+        from agentic.tools.comfyui.node_manager import AgenticNodeManager
         return AgenticNodeManager.generate_updates(
             self.CLIP_ONLY_WORKFLOW,
             updates_config=[
@@ -496,7 +527,7 @@ class AgenticNodeManagerCustomUpdatesTests(unittest.TestCase):
         )
 
     def test_positive_prompt_falls_back_to_clip_text_encode(self) -> None:
-        # Regression: anima_anime.json has no PrimitiveString nodes — prompt was silently dropped.
+        # Regression: a graph with no PrimitiveString nodes — prompt was silently dropped.
         updates = self._updates_for("injected positive", "injected negative")
         types = [u["type"] for u in updates]
         self.assertIn("CLIPTextEncode", types, "CLIPTextEncode fallback update must be emitted")
@@ -512,7 +543,7 @@ class AgenticNodeManagerCustomUpdatesTests(unittest.TestCase):
         )
 
     def test_positive_update_targets_positive_node(self) -> None:
-        from agentic.tools.comfy_backend import AgenticComfyCommunicator
+        from agentic.tools.comfyui.client import AgenticComfyCommunicator
         updates = self._updates_for("MY PROMPT", "ugly")
         workflow_copy = {k: {"inputs": dict(v["inputs"]), "class_type": v["class_type"], "_meta": dict(v["_meta"])} for k, v in self.CLIP_ONLY_WORKFLOW.items()}
         communicator = AgenticComfyCommunicator.__new__(AgenticComfyCommunicator)
@@ -535,7 +566,7 @@ def test_user_given_a_changed_workflow_alias_config_when_resolving_again_then_th
     tmp_path, monkeypatch
 ):
     """User Given a workflow alias config that changes on disk When the alias is resolved again Then the updated node ID is returned."""
-    from agentic.tools.comfy_backend import AgenticNodeManager
+    from agentic.tools.comfyui.node_manager import AgenticNodeManager
 
     config_path = tmp_path / "configs" / "workflow" / "workflow_config.yaml"
     config_path.parent.mkdir(parents=True)

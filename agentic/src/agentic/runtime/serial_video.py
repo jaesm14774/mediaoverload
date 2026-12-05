@@ -3460,7 +3460,7 @@ class SerialVideoStore:
         path = _existing_file(video_path)
         if path.suffix.lower() != ".mp4":
             raise ValueError("Every serial segment render must be a generated MP4 video.")
-        from agentic.tools.comfy_h3 import probe_video
+        from agentic.tools.comfyui.h3 import probe_video
 
         probe_video(path)
         digest = _sha256(path)
@@ -3495,7 +3495,7 @@ class SerialVideoStore:
         path = _existing_file(video_path)
         if path.suffix.lower() != ".mp4":
             raise ValueError("A delivered serial segment must be an MP4 video.")
-        from agentic.tools.comfy_h3 import probe_video
+        from agentic.tools.comfyui.h3 import probe_video
 
         probe_video(path)
         digest = _sha256(path)
@@ -3729,7 +3729,7 @@ class SerialVideoStore:
         if final_path.suffix.lower() != ".mp4":
             self.fail_episode(episode_id, "assembled output was not an MP4 video")
             raise ValueError("Serial episode delivery must be a video MP4.")
-        from agentic.tools.comfy_h3 import probe_video
+        from agentic.tools.comfyui.h3 import probe_video
 
         probe_video(final_path)
         digest = _sha256(final_path)

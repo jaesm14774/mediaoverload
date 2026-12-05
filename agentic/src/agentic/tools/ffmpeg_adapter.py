@@ -172,6 +172,62 @@ class FFmpegAdapter:
             "stream_count": len(streams),
         }
 
+    def conform_clip(self, video_path: str, output_path: str, *, frame_rate: int, max_width: int) -> str:
+        """Re-encode a clip with picture and sound to a fixed frame rate, at most max_width wide, sides divisible by eight."""
+        info = self.probe_media(video_path)
+        if not info["has_video"] or not info["has_audio"]:
+            raise ValueError(f"A conformed clip needs picture and sound: {video_path}")
+        width = min(max_width, int(info["width"])) // 8 * 8
+        height = round(int(info["height"]) * width / int(info["width"]) / 8) * 8
+        self._ensure_parent(output_path)
+        self._run(
+            [
+                "ffmpeg", "-v", "error", "-y", "-i", video_path,
+                "-vf", f"fps={frame_rate},scale={width}:{height}:flags=lanczos,setsar=1",
+                "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", output_path,
+            ]
+        )
+        return output_path
+
+    @staticmethod
+    def run_binary(arguments: list[str], *, data: bytes | None = None) -> bytes:
+        """Run FFmpeg on raw picture or sound bytes and return what it writes to stdout."""
+        command = ["ffmpeg", "-v", "error", "-y", *arguments]
+        try:
+            completed = subprocess.run(
+                command,
+                input=data,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=True,
+                timeout=FFMPEG_COMMAND_TIMEOUT_SECONDS,
+            )
+        except FileNotFoundError as exc:
+            raise RuntimeError("ffmpeg is not installed or not available in PATH.") from exc
+        except subprocess.CalledProcessError as exc:
+            stderr = (exc.stderr or b"").decode("utf-8", "replace").strip()
+            raise RuntimeError(f"Command failed: {' '.join(command)}\n{stderr}") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"Command timed out after {FFMPEG_COMMAND_TIMEOUT_SECONDS} seconds: {' '.join(command)}") from exc
+        return completed.stdout
+
+    def encode_rgba_frames(
+        self, frames: Iterable[bytes], output_path: str, *, width: int, height: int, frame_rate: int, frame_count: int
+    ) -> str:
+        """Encode a stream of raw RGBA frames as a silent H.264 video.
+
+        The producer of the frames sets the pace (a page renderer is far slower than FFmpeg), so no time limit applies.
+        """
+        self._ensure_binaries()
+        self._ensure_parent(output_path)
+        command = [
+            "ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{width}x{height}",
+            "-r", str(frame_rate), "-i", "pipe:0", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", output_path,
+        ]
+        self._run_with_rgba_frames(command, frames, width * height * 4, frame_count, output_path, timeout_seconds=None)
+        return output_path
+
     @staticmethod
     def count_video_frames(media_path: str) -> int:
         """Count video frames without decoding unrelated audio streams."""
@@ -860,6 +916,8 @@ class FFmpegAdapter:
         bytes_per_frame: int,
         frame_count: int,
         output_path: str,
+        *,
+        timeout_seconds: float | None = FFMPEG_COMMAND_TIMEOUT_SECONDS,
     ) -> None:
         joined_command = " ".join(command)
         with tempfile.TemporaryFile() as stderr_file:
@@ -888,12 +946,12 @@ class FFmpegAdapter:
             )
             writer.start()
             try:
-                return_code = process.wait(timeout=FFMPEG_COMMAND_TIMEOUT_SECONDS)
+                return_code = process.wait(timeout=timeout_seconds)
             except subprocess.TimeoutExpired as exc:
                 FFmpegAdapter._stop_rgba_stream(process, writer)
                 Path(output_path).unlink(missing_ok=True)
                 raise RuntimeError(
-                    f"Command timed out after {FFMPEG_COMMAND_TIMEOUT_SECONDS} seconds: {joined_command}"
+                    f"Command timed out after {timeout_seconds} seconds: {joined_command}"
                 ) from exc
             except BaseException:
                 FFmpegAdapter._stop_rgba_stream(process, writer)
@@ -1362,6 +1420,8 @@ class FFmpegAdapter:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=True,
                 timeout=FFMPEG_COMMAND_TIMEOUT_SECONDS,
             )

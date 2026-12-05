@@ -60,7 +60,7 @@ Ref2VA（`minimax_h3_ref2va.json`）仍使用 Q4 GGUF 流程，下列檔名與�
 
 取得並確認可公開引用的上游頁面後，再補入本頁；不要自行推測或拼造模型 URL。
 
-下列工作流目前沒有在 `workflow_config.yaml` 或程式中宣告 `required_assets`，`AssetRegistry` 不會檢查其模型，本頁也沒有來源網址：
+下列工作流已停用，放在 `configs/workflow/legacy/`，runtime 不讀。表格只記錄那些 JSON 引用哪些模型檔，本頁沒有來源網址：
 
 | 工作流 | 引用的模型檔 |
 |---|---|

@@ -343,7 +343,7 @@ class H3ModePlanTests(unittest.TestCase):
         context = SimpleNamespace(
             node=SimpleNamespace(
                 inputs={
-                    "workflow_name": "kirby_keyframe_anima",
+                    "workflow_name": "krea2_turbo",
                     "image_count": 2,
                     "max_regenerations": 0,
                 },
@@ -460,7 +460,7 @@ class H3ModePlanTests(unittest.TestCase):
         context = SimpleNamespace(
             node=SimpleNamespace(
                 inputs={
-                    "workflow_name": "kirby_keyframe_anima",
+                    "workflow_name": "krea2_turbo",
                     "image_count": 3,
                     "max_regenerations": 0,
                 },

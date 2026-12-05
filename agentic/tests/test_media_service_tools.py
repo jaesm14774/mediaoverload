@@ -16,7 +16,7 @@ from unittest.mock import Mock, patch
 import requests
 from PIL import Image
 
-from agentic.tools.comfy_backend import AgenticComfyCommunicator
+from agentic.tools.comfyui.client import AgenticComfyCommunicator
 from agentic.tools.media_services import MediaServiceTools
 from agentic.tools.social_native import (
     FacebookPlatform,
@@ -285,33 +285,6 @@ class AgenticComfyCommunicatorTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=2)
-
-    def test_free_memory_uses_comfy_endpoint_with_timeout(self) -> None:
-        communicator = AgenticComfyCommunicator(host="127.0.0.1", port=8188)
-
-        class FakeResponse:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
-            def read(self):
-                return b"{}"
-
-        captured: dict[str, object] = {}
-
-        def fake_urlopen(req, timeout):
-            captured["request"] = req
-            captured["timeout"] = timeout
-            return FakeResponse()
-
-        with patch("agentic.tools.comfy_backend.request.urlopen", side_effect=fake_urlopen):
-            communicator.free_memory()
-
-        self.assertEqual(captured["timeout"], 30)
-        self.assertEqual(captured["request"].get_method(), "POST")  # type: ignore[union-attr]
-        self.assertIn(b"unload_models", captured["request"].data)  # type: ignore[union-attr]
 
 
 class TTSAdapterTests(unittest.TestCase):

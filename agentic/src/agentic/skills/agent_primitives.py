@@ -614,20 +614,6 @@ class AgentMediaSkills:
             ],
         )
 
-    def upscale_image(self, context: SkillContext) -> SkillResult:
-        result = self.tools.call(
-            "comfy.workflow.image_upscale",
-            {
-                "run_dir": str(self._build_run_dir(context.plan.goal.prompt, "upscale")),
-                "image_path": self._resolve_image_path(context),
-            },
-        )
-        return SkillResult(
-            status="success",
-            outputs=result,
-            logs=["Upscaled an image with an agent media primitive."],
-        )
-
     def animate_image(self, context: SkillContext) -> SkillResult:
         workflow_name = str(context.node.inputs.get("workflow_name", ""))
         raw_prompt = self._resolve_prompt(context)
@@ -1720,7 +1706,6 @@ def register_agent_primitive_skills(
     skill_registry.register("media.image.generate_keyframe", media.generate_keyframe, "Generate a keyframe from text or a prior frame")
     skill_registry.register("media.image.confirm_keyframe_sources", media.confirm_keyframe_source_files, "Confirm keyframe source files exist without assessing character identity")
     skill_registry.register("media.image.confirm_last_frame_source", media.confirm_last_frame_source, "Confirm the native H3 L2VA last-frame source file exists without assessing character identity")
-    skill_registry.register("media.image.upscale", media.upscale_image, "Upscale an image as an agent media primitive")
     skill_registry.register("media.image.animate", media.animate_image, "Animate an image as an agent media primitive")
     skill_registry.register("media.image.render_batch", media.render_image_batch, "Render a batch of images as an agent media primitive")
     skill_registry.register("media.story_card.vignette", media.render_story_card_vignette, "Render one story-card vignette per page")
