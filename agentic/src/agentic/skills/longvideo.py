@@ -27,6 +27,7 @@ from agentic.runtime.story_service import NativeH3StoryService
 from agentic.runtime.strategies import REPLAYABLE_LOOP_GENERATION_TYPES
 from agentic.runtime.serial_video import store_from_constraints
 from agentic.skills.news_fusion import register_news_fusion_skills
+from agentic.skills.notebook import register_notebook_skills
 from agentic.skills.real_world_intruder import register_real_world_intruder_skills
 from agentic.skills.shared import build_run_dir, slug_path_component
 from agentic.storyboard import (
@@ -1064,6 +1065,12 @@ def register_longvideo_skills(
         llm_engine=story_service.llm_engine if story_service else None,
     )
     register_real_world_intruder_skills(
+        skill_registry,
+        tool_registry,
+        output_root,
+        llm_engine=story_service.llm_engine if story_service else None,
+    )
+    register_notebook_skills(
         skill_registry,
         tool_registry,
         output_root,

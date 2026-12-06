@@ -19,10 +19,9 @@ from agentic.runtime.prompt_tasks.real_world_intruder import (
 )
 from agentic.runtime.prompting import include_role_description, selected_role_description
 from agentic.runtime.registry import SkillRegistry, ToolRegistry
-from agentic.skills.shared import build_run_dir
+from agentic.skills.shared import VIDEO_SUFFIXES, build_run_dir, first_file
 
 FRAME_KEYS = ("selected_frame_path", "selected_assets", "saved_files")
-VIDEO_SUFFIXES = {".mp4", ".mov", ".webm", ".mkv"}
 # The reference clips lose their charm when the camera drifts or the intruder swells to fill the frame.
 LOCKED_SCENE = (
     "Real photograph look with one flat 2D cartoon character; locked-off static tripod shot, the camera never moves and "
@@ -49,17 +48,6 @@ def timed_shots(story: dict[str, Any]) -> str:
         tail = f" {PAYOFF_TAIL}" if number == len(BEAT_FIELDS) else ""
         shots.append(f"[Shot {number}] {cut}{story[field]}{tail}")
     return " ".join(shots)
-
-
-def _first_file(outputs: Any, keys: tuple[str, ...] = FRAME_KEYS, suffixes: set[str] | None = None) -> str:
-    if not isinstance(outputs, dict):
-        return ""
-    for key in keys:
-        value = outputs.get(key)
-        for item in value if isinstance(value, list) else [value]:
-            if isinstance(item, str) and item and (suffixes is None or Path(item).suffix.lower() in suffixes):
-                return item
-    return ""
 
 
 class RealWorldIntruderSkills:
@@ -135,7 +123,7 @@ class RealWorldIntruderSkills:
         story = context.state.node_outputs.get(str(inputs["story_node"]))
         if not isinstance(story, dict):
             raise RuntimeError("Intruder clip rendering needs the written story")
-        first = _first_file(context.state.node_outputs.get(str(inputs["anchor_node"])))
+        first = first_file(context.state.node_outputs.get(str(inputs["anchor_node"])), FRAME_KEYS)
         if not first:
             raise RuntimeError("Intruder clip did not resolve its keyframe")
         length = int(inputs["length"])
@@ -171,8 +159,8 @@ class RealWorldIntruderSkills:
 
     def compose(self, context: SkillContext) -> SkillResult:
         inputs = context.node.inputs
-        clip = _first_file(context.state.node_outputs.get(str(inputs["clip_node"])), ("saved_files", "video_path"), VIDEO_SUFFIXES)
-        sketch = _first_file(context.state.node_outputs.get(str(inputs["sketch_node"])))
+        clip = first_file(context.state.node_outputs.get(str(inputs["clip_node"])), ("saved_files", "video_path"), VIDEO_SUFFIXES)
+        sketch = first_file(context.state.node_outputs.get(str(inputs["sketch_node"])), FRAME_KEYS)
         if not clip:
             raise RuntimeError("Sketch inset needs the rendered clip")
         if not sketch:

@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 import websocket
 
-from agentic.tools.comfy_backend import AgenticComfyCommunicator, ComfyPromptTiming
+from agentic.tools.comfyui.client import AgenticComfyCommunicator, ComfyPromptTiming
 
 
 class _FakeClock:
@@ -102,6 +102,18 @@ class _HistoryCompletedWebsocket(_CompletedWebsocket):
         raise websocket.WebSocketTimeoutException("terminal event missing")
 
 
+def _answer_addon_identity(handler: BaseHTTPRequestHandler) -> bool:
+    """MediaOverload's add-on names the ComfyUI process before anything is submitted to it."""
+    if handler.path != "/mediaoverload/guard":
+        return False
+    body = b'{"process": "p1", "models": null}'
+    handler.send_response(200)
+    handler.send_header("Content-Length", str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)
+    return True
+
+
 class ComfySubmitTimeoutTests(unittest.TestCase):
     def test_user_given_comfy_is_slow_to_acknowledge_a_prompt_when_the_submit_times_out_then_the_failure_names_the_submit_and_the_orphaned_job_is_interrupted_by_its_own_id(self) -> None:
         """User Given ComfyUI accepts a prompt but is too busy to acknowledge it in time When the submit times out Then the failure names the submit and the job the client can no longer wait for is interrupted by its own prompt id instead of burning the GPU."""
@@ -125,6 +137,8 @@ class ComfySubmitTimeoutTests(unittest.TestCase):
                 self.send_error(404)
 
             def do_GET(self) -> None:
+                if _answer_addon_identity(self):
+                    return
                 if self.path == "/queue" and accepted_ids:
                     body = json.dumps(
                         {"queue_running": [[0, accepted_ids[0]]], "queue_pending": []}
@@ -391,6 +405,8 @@ class ComfyExecutionTimingTests(unittest.TestCase):
                 self.wfile.write(body)
 
             def do_GET(self) -> None:
+                if _answer_addon_identity(self):
+                    return
                 if self.path == "/history/completed-prompt":
                     body = json.dumps(
                         {

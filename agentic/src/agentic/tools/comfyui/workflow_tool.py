@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import random
 import time
 import urllib.error
@@ -12,8 +11,9 @@ from typing import Any
 
 from agentic.assets.registry import AssetRegistry
 from agentic.runtime.registry import ToolRegistry
-from agentic.tools.comfy_backend import ComfyPromptTiming, get_object_info_for_nodes
-from agentic.tools.comfy_adapter import ComfyAdapter
+from agentic.tools.comfyui.client import ComfyPromptTiming, get_object_info_for_nodes
+from agentic.tools.comfyui.process import comfy_endpoint
+from agentic.tools.comfyui.adapter import ComfyAdapter
 
 
 
@@ -41,7 +41,6 @@ class ComfyWorkflowSpec:
     height_binding: NodeBinding | None = None
     steps_binding: NodeBinding | None = None
     image_binding: NodeBinding | None = None
-    seed_enabled: bool = True
     denoise_binding: NodeBinding | None = None
     default_payload: dict[str, Any] = field(default_factory=dict)
     timeout_seconds: int | None = None
@@ -51,14 +50,12 @@ class ComfyWorkflowSpec:
 class ComfyWorkflowToolset:
     DEFAULT_IMAGE_WORKFLOWS = ("krea2_turbo",)
     DEFAULT_REFINE_WORKFLOWS = ("flux3_image_klein_img2img",)
-    DEFAULT_UPSCALE_WORKFLOWS = ("Tile Upscaler SDXL",)
 
     def __init__(self, asset_registry: AssetRegistry, output_root: Path, comfy_host: str | None = None, comfy_port: int | None = None) -> None:
         self.asset_registry = asset_registry
         self.output_root = output_root
         self.output_root.mkdir(parents=True, exist_ok=True)
-        self.comfy_host = comfy_host or os.environ.get("COMFYUI_HOST") or "127.0.0.1"
-        self.comfy_port = comfy_port or self._read_port(os.environ.get("COMFYUI_PORT"))
+        self.comfy_host, self.comfy_port = comfy_endpoint(comfy_host, comfy_port)
         self.adapter = ComfyAdapter()
         self.specs = self._build_specs()
 
@@ -81,7 +78,6 @@ class ComfyWorkflowToolset:
             )
         tool_registry.register("comfy.render_image", self._build_handler("comfy.workflow.text_to_image"), "Render a real image through ComfyUI")
         tool_registry.register("comfy.render_image_to_image", self._build_handler("comfy.workflow.image_to_image"), "Render a real image-to-image workflow through ComfyUI")
-        tool_registry.register("comfy.upscale_image", self._build_handler("comfy.workflow.image_upscale"), "Upscale an image through ComfyUI")
 
     def _build_handler(self, spec_name: str):
         def handler(payload: dict[str, object]) -> dict[str, object]:
@@ -129,10 +125,9 @@ class ComfyWorkflowToolset:
         output_dir.mkdir(parents=True, exist_ok=True)
         render_count = max(1, int(merged_payload.get(spec.count_payload_key, 1)))
         base_seed = merged_payload.get("seed")
-        if spec.seed_enabled:
-            if base_seed is None:
-                base_seed = random.randint(1, 999999999)
-            base_seed = int(base_seed)
+        if base_seed is None:
+            base_seed = random.randint(1, 999999999)
+        base_seed = int(base_seed)
         try:
             saved_files, render_attempts, memory_retry_count = self._generate_candidates(
                 spec=spec,
@@ -207,8 +202,7 @@ class ComfyWorkflowToolset:
         memory_retry_count = 0
         for run_index in range(render_count):
             iteration_payload = dict(merged_payload)
-            if spec.seed_enabled:
-                iteration_payload["seed"] = (base_seed + run_index) % (2**64)
+            iteration_payload["seed"] = (base_seed + run_index) % (2**64)
             phase_started = time.perf_counter()
             updates = self._build_updates(
                 spec,
@@ -235,10 +229,13 @@ class ComfyWorkflowToolset:
             try:
                 rendered_files = generator.generate(**generate_kwargs)
             except Exception as exc:
-                # Retry the same recipe once after releasing cached models on memory pressure.
+                # Retry the same recipe once in a fresh ComfyUI process on memory pressure.
                 if not self._is_memory_error(exc):
                     raise
-                self._release_comfy_memory(generator)
+                try:
+                    generator.restart()
+                except Exception as restart_error:
+                    raise RuntimeError(f"{exc}; ComfyUI could not restart for a retry: {restart_error}") from restart_error
                 memory_retry_count += 1
                 rendered_files = generator.generate(**generate_kwargs)
             saved_files.extend(rendered_files)
@@ -262,16 +259,6 @@ class ComfyWorkflowToolset:
     def _is_memory_error(error: BaseException) -> bool:
         message = str(error).lower()
         return "out of memory" in message or "cuda out of memory" in message or "allocation on device" in message
-
-    @staticmethod
-    def _release_comfy_memory(generator: Any) -> None:
-        communicator = getattr(generator, "communicator", None)
-        free_memory = getattr(communicator, "free_memory", None)
-        if callable(free_memory):
-            try:
-                free_memory()
-            except Exception:
-                return
 
     def _build_updates(
         self,
@@ -306,14 +293,14 @@ class ComfyWorkflowToolset:
             updates.append(self._required_update(spec, image_binding, image_filename, str(workflow_path), graph))
 
         seed = payload.get("seed")
-        if seed is None and spec.seed_enabled:
+        if seed is None:
             seed = random.randint(1, 999999999)
 
         return self.adapter.generate_updates(
             workflow=graph,
             updates_config=updates,
             description=None,
-            seed=seed if spec.seed_enabled else None,
+            seed=seed,
             workflow_path=str(workflow_path),
         )
 
@@ -436,7 +423,6 @@ class ComfyWorkflowToolset:
     def _build_specs(self) -> dict[str, ComfyWorkflowSpec]:
         image_workflow = self._preferred_workflow_name(*self.DEFAULT_IMAGE_WORKFLOWS)
         refine_workflow = self._preferred_workflow_name(*self.DEFAULT_REFINE_WORKFLOWS)
-        upscale_workflow = self._preferred_workflow_name(*self.DEFAULT_UPSCALE_WORKFLOWS)
         return {
             "comfy.workflow.text_to_image": ComfyWorkflowSpec(
                 name="comfy.workflow.text_to_image",
@@ -462,22 +448,10 @@ class ComfyWorkflowToolset:
                 steps_binding=NodeBinding(kind="steps", node_type="KSampler", input_key="steps"),
                 denoise_binding=NodeBinding(kind="denoise", node_type="KSampler", input_key="denoise"),
             ),
-            "comfy.workflow.image_upscale": ComfyWorkflowSpec(
-                name="comfy.workflow.image_upscale",
-                workflow_name=upscale_workflow,
-                output_folder="upscaled",
-                file_prefix="agentic_upscale",
-                count_payload_key="image_count",
-                image_binding=NodeBinding(kind="image", alias="load_image", node_type="LoadImage", input_key="image"),
-                seed_enabled=False,
-            ),
-
         }
 
     def _check_server(self) -> None:
-        host = self.comfy_host or "127.0.0.1"
-        port = self.comfy_port or 8188
-        url = f"http://{host}:{port}/system_stats"
+        url = f"http://{self.comfy_host}:{self.comfy_port}/system_stats"
         try:
             with urllib.request.urlopen(url, timeout=5) as response:
                 if response.status >= 400:
@@ -486,21 +460,10 @@ class ComfyWorkflowToolset:
             raise RuntimeError(self._connection_error_message()) from exc
 
     def _connection_error_message(self) -> str:
-        host = self.comfy_host or "127.0.0.1"
-        port = self.comfy_port or 8188
         return (
-            f"ComfyUI is not reachable at {host}:{port}. "
+            f"ComfyUI is not reachable at {self.comfy_host}:{self.comfy_port}. "
             "Start ComfyUI first, or pass --comfy-host/--comfy-port to agentic."
         )
-
-    @staticmethod
-    def _read_port(value: str | None) -> int | None:
-        if not value:
-            return None
-        try:
-            return int(value)
-        except ValueError:
-            return None
 
     @staticmethod
     def _serialize_payload(payload: dict[str, Any]) -> dict[str, Any]:

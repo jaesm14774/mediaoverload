@@ -15,9 +15,9 @@ from typing import Any, NamedTuple, TypeAlias
 from urllib import error, parse, request
 
 import websocket
-import yaml
 
-from agentic.tools.comfy_diagnostics import describe_rejection, validate_workflow_graph
+from agentic.tools.comfyui.diagnostics import describe_rejection, validate_workflow_graph
+from agentic.tools.comfyui.process import MODEL_SWITCH_REFUSAL, comfy_endpoint, guarded_process_id, restart_comfyui
 
 
 class ComfyUploadResult(NamedTuple):
@@ -61,74 +61,19 @@ def get_object_info_for_nodes(
     return node_info
 
 
-_CONNECTION_DROPPED = (ConnectionResetError, ConnectionAbortedError, http.client.RemoteDisconnected)
-_DOWN_PROBES_REQUIRED = 3
+def require_node_types(generator: Any, node_types: Iterable[str], *, description: str, hint: str = "") -> None:
+    """Refuse a render before it starts when ComfyUI lacks a node it needs."""
+    wanted = set(node_types)
+    missing = sorted(wanted - get_object_info_for_nodes(generator, wanted).keys())
+    if missing:
+        raise RuntimeError(f"ComfyUI is missing {description}: {', '.join(missing)}{hint}")
 
 
-def _comfy_answers(base_url: str) -> bool:
-    try:
-        with request.urlopen(f"{base_url}/system_stats", timeout=3):
-            return True
-    except Exception:
-        return False
+_SWITCH_ATTEMPTS = 5
 
 
-def restart_comfyui(
-    host: str,
-    port: int,
-    *,
-    timeout_seconds: float = 180.0,
-    poll_seconds: float = 0.5,
-) -> None:
-    """Restart ComfyUI through ComfyUI-Manager and wait until the new process answers.
-
-    Loading a large model under dynamic VRAM while another large model is still
-    resident in the same process bluescreens this machine (dxgmms2 VidMm page-in
-    race, see docs/comfyui_h3.md); a fresh process has nothing resident.
-    Manager answers the request by dropping the connection, so that is success;
-    an HTTP error means Manager refused, and carrying on with a stale process is
-    never a fallback.
-    """
-    base_url = f"http://{host}:{port}"
-    reboot = request.Request(
-        f"{base_url}/v2/manager/reboot",
-        data=b"{}",
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with request.urlopen(reboot, timeout=30):
-            pass
-    except error.HTTPError as exc:
-        raise RuntimeError(
-            f"ComfyUI-Manager refused the restart request (HTTP {exc.code}); "
-            "enable Manager with --enable-manager and a security level that allows reboot"
-        ) from exc
-    except error.URLError as exc:
-        if not isinstance(exc.reason, _CONNECTION_DROPPED):
-            raise RuntimeError(f"ComfyUI is not reachable at {base_url}: {exc.reason}") from exc
-    except _CONNECTION_DROPPED:
-        pass  # Manager drops the connection as ComfyUI goes down: that is success
-    except TimeoutError as exc:
-        raise RuntimeError(f"ComfyUI-Manager at {base_url} did not answer the restart request") from exc
-
-    # One dropped probe can be the old process closing a socket, so the restart
-    # only counts as seen after several failed probes in a row.
-    deadline = time.monotonic() + timeout_seconds
-    failed_probes = 0
-    while True:
-        if _comfy_answers(base_url):
-            if failed_probes >= _DOWN_PROBES_REQUIRED:
-                return
-            failed_probes = 0
-        else:
-            failed_probes += 1
-        if time.monotonic() >= deadline:
-            break
-        time.sleep(poll_seconds)
-    if failed_probes < _DOWN_PROBES_REQUIRED:
-        raise RuntimeError("ComfyUI did not restart after the Manager reboot request")
-    raise RuntimeError(f"ComfyUI did not come back within {timeout_seconds:.0f}s after restarting")
+class _ModelSwitchRefused(RuntimeError):
+    pass
 
 
 # While a prompt is queued the wait has no deadline; it re-checks the queue this often.
@@ -143,8 +88,7 @@ class AgenticComfyCommunicator:
         timeout: int | None = None,
         clock: Callable[[], float] | None = None,
     ) -> None:
-        self.host = host or os.environ.get("COMFYUI_HOST", "127.0.0.1")
-        self.port = port or int(os.environ.get("COMFYUI_PORT", "8188"))
+        self.host, self.port = comfy_endpoint(host, port)
         self.client_id = str(uuid.uuid4())
         self.server_address = f"{self.host}:{self.port}"
         self._clock = clock or time.perf_counter
@@ -153,9 +97,18 @@ class AgenticComfyCommunicator:
         # A busy ComfyUI (large model swaps, RTX video nodes) can accept a prompt
         # long before its HTTP handler answers; a short limit orphans the job.
         self.submit_timeout = 300.0
+        self.restart_poll_seconds = 0.5
+        self.restart_quiet_seconds = 5.0
+        # A restart takes about half a minute; wait that out before calling ComfyUI unreachable.
+        self.restart_wait_seconds = 90.0
         self.ws: websocket.WebSocket | None = None
+        self._ws_process: str | None = None
 
     def connect_websocket(self) -> None:
+        if self.ws is not None:
+            self.ws.shutdown()  # the process behind it may be gone: no closing handshake to wait for
+        # Read first: a restart between the two only causes one more reconnect.
+        self._ws_process = self._guarded_process()
         self.ws = websocket.WebSocket()
         try:
             connect_timeout = max(0.1, float(os.environ.get("COMFYUI_CONNECT_TIMEOUT_SECONDS", "30")))
@@ -168,7 +121,38 @@ class AgenticComfyCommunicator:
             ping_timeout=10,
         )
 
+    def restart(self) -> None:
+        """Replace the ComfyUI process, then listen to the new one."""
+        restart_comfyui(
+            self.host,
+            self.port,
+            poll_seconds=self.restart_poll_seconds,
+            quiet_seconds=self.restart_quiet_seconds,
+            idle_timeout_seconds=float(self.timeout),
+        )
+        self.connect_websocket()
+
+    def _guarded_process(self) -> str:
+        return guarded_process_id(
+            self.server_address,
+            request_timeout=self.submit_timeout,
+            wait_seconds=self.restart_wait_seconds,
+            poll_seconds=self.restart_poll_seconds,
+        )
+
     def queue_prompt(self, prompt: dict[str, Any], prompt_id: str) -> dict[str, Any]:
+        """Submit a prompt, restarting ComfyUI first whenever its process holds other models."""
+        process = self._guarded_process()
+        if self._ws_process not in (None, process):
+            self.connect_websocket()  # someone else restarted ComfyUI since this socket opened
+        for _ in range(_SWITCH_ATTEMPTS - 1):
+            try:
+                return self._post_prompt(prompt, prompt_id)
+            except _ModelSwitchRefused:
+                self.restart()
+        return self._post_prompt(prompt, prompt_id)
+
+    def _post_prompt(self, prompt: dict[str, Any], prompt_id: str) -> dict[str, Any]:
         payload = json.dumps(
             {"prompt": prompt, "client_id": self.client_id, "prompt_id": prompt_id}
         ).encode("utf-8")
@@ -178,7 +162,8 @@ class AgenticComfyCommunicator:
                 return json.loads(response.read())
         except error.HTTPError as exc:
             body = exc.read().decode("utf-8", "replace")
-            raise RuntimeError(describe_rejection(exc.code, body)) from exc
+            refused = _ModelSwitchRefused if MODEL_SWITCH_REFUSAL in body else RuntimeError
+            raise refused(describe_rejection(exc.code, body)) from exc
         except (TimeoutError, socket.timeout) as exc:
             raise RuntimeError(
                 f"ComfyUI did not acknowledge /prompt within {self.submit_timeout:g} seconds"
@@ -270,26 +255,6 @@ class AgenticComfyCommunicator:
             url += f"/{parse.quote(node_type, safe='')}"
         with request.urlopen(url, timeout=30) as response:
             return json.loads(response.read())
-
-    def free_memory(self) -> None:
-        """Release cached models explicitly during image OOM recovery.
-
-        Successful jobs retain their cache; ComfyUI manages model residency
-        when the next workflow needs memory. Cleanup failure must not hide
-        the original generation error.
-        """
-        payload = json.dumps({"unload_models": True, "free_memory": True}).encode("utf-8")
-        req = request.Request(
-            f"http://{self.server_address}/free",
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        try:
-            with request.urlopen(req, timeout=30) as response:
-                response.read()
-        except Exception:
-            return
 
     def cancel_prompt(self, prompt_id: str) -> None:
         """Stop only this communicator's prompt: dequeue it, or interrupt it by id.
@@ -858,182 +823,10 @@ class AgenticMediaGenerator:
         """Expose ComfyUI node metadata for workflow preflight checks."""
         return self.communicator.get_object_info(node_type)
 
+    def restart(self) -> None:
+        """Replace the ComfyUI process, then listen to the new one."""
+        self.communicator.restart()
 
-class AgenticNodeManager:
-    BUILTIN_STRATEGIES = {
-        "text": {
-            "priority": [
-                {"node_type": "PrimitiveString", "input_key": "value", "filter_key": "is_negative"},
-                {"node_type": "CLIPTextEncode", "input_key": "text", "filter_key": "is_negative"},
-            ]
-        },
-        "sampler": {
-            "priority": [
-                {"node_type": "RandomNoise", "input_key": "noise_seed"},
-                {"node_type": "KSamplerAdvanced", "input_key": "noise_seed"},
-                {"node_type": "KSampler", "input_key": "seed"},
-                {"node_type": "MMAudioSampler", "input_key": "seed"},
-            ]
-        },
-    }
-
-    @staticmethod
-    def load_workflow_config() -> dict[str, Any]:
-        config_path = Path("configs/workflow/workflow_config.yaml")
-        if not config_path.exists():
-            return {}
-        try:
-            content = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-            return dict(content.get("workflows", {}))
-        except Exception:
-            return {}
-
-    @classmethod
-    def match_workflow_config(cls, workflow_path: str) -> dict[str, Any] | None:
-        normalized = workflow_path.replace("\\", "/")
-        configs = cls.load_workflow_config()
-        if normalized in configs:
-            return configs[normalized]
-        for key, value in configs.items():
-            if normalized.endswith(key) or Path(normalized).name == key:
-                return value
-        return None
-
-    @classmethod
-    def resolve_alias(cls, workflow_path: str, alias_name: str) -> str | None:
-        config = cls.match_workflow_config(workflow_path)
-        if not config:
-            return None
-        aliases = config.get("node_aliases", {})
-        return str(aliases.get(alias_name)) if alias_name in aliases else None
-
-    @staticmethod
-    def get_node_indices(workflow: dict[str, Any], node_type: str, **filters: Any) -> list[int]:
-        communicator = AgenticComfyCommunicator()
-        matching = communicator.identify_all_nodes(workflow).get(node_type, [])
-        if filters:
-            filtered = []
-            for node in matching:
-                metadata = node.get("metadata", {})
-                if all(
-                    (str(value).lower() in str(metadata.get("title_lower", "")) if key == "title" else metadata.get(key) == value)
-                    for key, value in filters.items()
-                ):
-                    filtered.append(node)
-            matching = filtered
-        return list(range(len(matching)))
-
-    @staticmethod
-    def create_node_update(node_type: str, node_index: int, inputs: dict[str, Any], **additional_params: Any) -> dict[str, Any]:
-        return {"type": node_type, "node_index": node_index, "inputs": inputs, **additional_params}
-
-    @classmethod
-    def generate_updates(
-        cls,
-        workflow: dict[str, Any],
-        updates_config: list[dict[str, Any]] | None = None,
-        description: str | None = None,
-        seed: int | None = None,
-        use_noise_seed: bool = False,
-        exclude_sampler_indices: list[int] | None = None,
-        workflow_path: str | None = None,
-        **additional_params: Any,
-    ) -> list[dict[str, Any]]:
-        del workflow_path
-        updates: list[dict[str, Any]] = []
-        if updates_config:
-            updates.extend(cls._generate_custom_updates(workflow, updates_config))
-        has_text_update = any(u.get("node_type") in {"PrimitiveString", "CLIPTextEncode"} for u in (updates_config or []))
-        if description is not None and not has_text_update:
-            updates.extend(cls._generate_builtin_text_updates(workflow, description, **additional_params))
-        if seed is not None:
-            updates.extend(
-                cls._generate_builtin_sampler_updates(
-                    workflow,
-                    seed,
-                    use_noise_seed=use_noise_seed,
-                    exclude_indices=exclude_sampler_indices or [],
-                )
-            )
-        return updates
-
-    @classmethod
-    def _generate_custom_updates(
-        cls, workflow: dict[str, Any], updates_config: list[dict[str, Any]]
-    ) -> list[dict[str, Any]]:
-        results: list[dict[str, Any]] = []
-        for config in updates_config:
-            if "node_id" in config:
-                results.append({"type": "direct_update", "node_id": config["node_id"], "inputs": dict(config.get("inputs", {}))})
-                continue
-            node_type = str(config.get("node_type", ""))
-            node_index = int(config.get("node_index", 0))
-            inputs = dict(config.get("inputs", {}))
-            filters = dict(config.get("filter", {}))
-            indices = cls.get_node_indices(workflow, node_type, **filters)
-            if not indices and node_type == "PrimitiveString" and "value" in inputs:
-                # Fallback: workflow uses CLIPTextEncode directly instead of PrimitiveString
-                # (e.g. Krea2 workflows). Reuse the same title/is_negative filters so
-                # positive and negative nodes are matched correctly.
-                fallback_indices = cls.get_node_indices(workflow, "CLIPTextEncode", **filters)
-                if fallback_indices:
-                    clip_index = min(node_index, len(fallback_indices) - 1)
-                    results.append(cls.create_node_update("CLIPTextEncode", fallback_indices[clip_index], {"text": inputs["value"]}, **filters))
-                continue
-            if indices and node_index < len(indices):
-                results.append(cls.create_node_update(node_type, indices[node_index], inputs, **filters))
-            elif indices:
-                for index in indices:
-                    results.append(cls.create_node_update(node_type, index, inputs, **filters))
-        return results
-
-    @classmethod
-    def _generate_builtin_text_updates(
-        cls,
-        workflow: dict[str, Any],
-        description: str,
-        **additional_params: Any,
-    ) -> list[dict[str, Any]]:
-        filter_value = additional_params.get("is_negative", False)
-        for priority in cls.BUILTIN_STRATEGIES["text"]["priority"]:
-            node_type = priority["node_type"]
-            input_key = priority["input_key"]
-            filter_key = priority["filter_key"]
-            indices = cls.get_node_indices(workflow, node_type, **{filter_key: filter_value})
-            if indices:
-                return [
-                    cls.create_node_update(node_type, index, {input_key: description}, **{filter_key: filter_value})
-                    for index in indices
-                ]
-        return []
-
-    @classmethod
-    def _generate_builtin_sampler_updates(
-        cls,
-        workflow: dict[str, Any],
-        seed: int,
-        use_noise_seed: bool = False,
-        exclude_indices: list[int] | None = None,
-    ) -> list[dict[str, Any]]:
-        exclude = set(exclude_indices or [])
-        priorities = list(cls.BUILTIN_STRATEGIES["sampler"]["priority"])
-        if use_noise_seed:
-            priorities.sort(key=lambda item: 0 if item["input_key"] == "noise_seed" else 1)
-        updates: list[dict[str, Any]] = []
-        for priority in priorities:
-            node_type = priority["node_type"]
-            input_key = priority["input_key"]
-            if use_noise_seed and input_key == "seed":
-                continue
-            indices = [
-                index
-                for index in cls.get_node_indices(workflow, node_type)
-                if index not in exclude
-            ]
-            if indices:
-                updates.extend(
-                    cls.create_node_update(node_type, index, {input_key: seed + index}) for index in indices
-                )
-                if use_noise_seed and input_key == "noise_seed":
-                    break
-        return updates
+    def close(self) -> None:
+        if self.communicator.ws is not None:
+            self.communicator.ws.close()

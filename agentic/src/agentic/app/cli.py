@@ -20,7 +20,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--models-root",
         help="ComfyUI models folder for asset checks (default: COMFYUI_MODELS_ROOT)",
     )
-    parser.add_argument("--input-image", help="Input image path for img2img/i2v/upscale workflows")
+    parser.add_argument("--input-image", help="Input image path for img2img/i2v workflows")
     parser.add_argument("--input-video", help="Input video path for frame extraction workflows")
     parser.add_argument(
         "--reference-video",

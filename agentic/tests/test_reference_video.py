@@ -89,7 +89,6 @@ class ReferenceVideoTests(unittest.TestCase):
                     "seed": 1234,
                     "duration_override_seconds": 6,
                     "video_frame_rate": 24,
-                    "skip_upscale_for_i2v": True,
                 },
             )
         )

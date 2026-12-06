@@ -8,7 +8,7 @@ from threading import Thread
 from PIL import Image
 import pytest
 
-from agentic.tools.comfy_backend import AgenticComfyCommunicator
+from agentic.tools.comfyui.client import AgenticComfyCommunicator
 
 
 @pytest.fixture

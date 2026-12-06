@@ -156,7 +156,7 @@ class FlowHandoffToolset:
                 "provider": "flow_handoff"}
 
     def render_video(self, payload: dict[str, Any]) -> dict[str, Any]:
-        from agentic.tools.comfy_h3 import deliver_video  # lazy: pulls in PIL/ffmpeg helpers
+        from agentic.tools.comfyui.h3 import deliver_video  # lazy: pulls in PIL/ffmpeg helpers
 
         directory = handoff_dir(self.output_root)
         width, height = int(payload.get("width") or 608), int(payload.get("height") or 352)

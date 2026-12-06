@@ -24,19 +24,12 @@ if str(AGENTIC_SRC) not in sys.path:
 from agentic.assets.registry import AssetRegistry
 from agentic.runtime.h3_modes import H3Mode, mode_contract
 from agentic.runtime.registry import ToolRegistry
-from agentic.tools.comfy_h3 import register_comfy_h3_tools
-from agentic.tools.comfy_workflow_tool import register_comfy_workflow_tools
+from agentic.tools.comfyui.h3 import register_comfy_h3_tools
+from agentic.tools.comfyui.workflow_tool import register_comfy_workflow_tools
 from agentic.tools.media_services import register_media_service_tools
 
 
-IMAGE_WORKFLOW_CANDIDATES = (
-    "krea2_turbo",
-    "nova-anime-xl",
-    "nova_model_plus_z_image_anime",
-    "z_image_plus_nova_model",
-    "anima_anime",
-    "kirby_keyframe_anima",
-)
+IMAGE_WORKFLOW = "krea2_turbo"
 CANVAS = {"width": 608, "height": 352, "frame_rate": 24}
 MODE_PROFILES: dict[H3Mode, dict[str, Any]] = {
     H3Mode.T2VA: {"length": 362, "duration": 362 / 24},
@@ -53,16 +46,6 @@ def _first_saved(result: dict[str, object], suffixes: tuple[str, ...]) -> str:
         if path.suffix.lower() in suffixes and path.is_file():
             return str(path)
     raise RuntimeError(f"Renderer returned no usable artifact with suffixes {suffixes}: {result}")
-
-
-def _select_image_workflow(registry: AssetRegistry) -> str:
-    for name in IMAGE_WORKFLOW_CANDIDATES:
-        try:
-            registry.get_manifest(name)
-            return name
-        except KeyError:
-            continue
-    raise RuntimeError(f"None of the image workflows are available under configs/workflow: {IMAGE_WORKFLOW_CANDIDATES}")
 
 
 def _check_assets(registry: AssetRegistry, workflow_names: list[str]) -> dict[str, list[dict[str, Any]]]:
@@ -308,7 +291,7 @@ def main() -> int:
     models_root = Path(args.models_root).expanduser().resolve()
     output_root.mkdir(parents=True, exist_ok=True)
     registry = AssetRegistry(REPO_ROOT / "agentic", models_root=models_root)
-    image_workflow = _select_image_workflow(registry)
+    image_workflow = IMAGE_WORKFLOW
     selected_modes = [H3Mode(value) for value in (args.modes or [mode.value for mode in H3Mode])]
     workflow_names = [image_workflow, *(mode_contract(mode.value).workflow_name for mode in selected_modes)]
     if H3Mode.REF2VA in selected_modes:

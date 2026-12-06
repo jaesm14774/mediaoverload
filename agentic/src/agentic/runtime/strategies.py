@@ -12,7 +12,6 @@ WORKFLOW_STAGE_KEYS = (
     "image_workflow_name",
     "video_workflow_name",
     "refine_workflow_name",
-    "upscale_workflow_name",
 )
 
 
@@ -37,7 +36,7 @@ GENERATION_STRATEGIES = {
         "text2video", ("video_workflow_name", "image_workflow_name")
     ),
     "text2image2video": GenerationStrategy(
-        "text2img2video", (*_IMAGE, "video_workflow_name", "upscale_workflow_name")
+        "text2img2video", (*_IMAGE, "video_workflow_name")
     ),
     "text2image2image": GenerationStrategy(
         "text2img2img", (*_IMAGE, "refine_workflow_name")

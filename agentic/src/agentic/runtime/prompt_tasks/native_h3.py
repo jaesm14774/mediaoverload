@@ -22,6 +22,20 @@ NATIVE_H3_ACTIVE_PROTAGONIST = (
     "push, or pull); standing, gazing, leaning, or weather alone never counts as the action, and the reaction to a "
     "change comes after the character has acted."
 )
+NATIVE_H3_PEAK_RULE = (
+    "Unless the article reports serious public harm such as armed conflict, disaster, injury, or death, one beat "
+    "about two thirds of the way through is the clip's standout moment: its largest movement, caused by a "
+    "selected character's own body, ability, or signature action, so big that a viewer reads it with the sound off on "
+    "a phone and the picture at that instant looks clearly different from the opening frame. The earlier beats build "
+    "toward it and the last beat shows what it changed while the characters are still moving. Offering, holding, "
+    "steadying, or rebalancing something, and the same movement repeated, never count as this moment. It belongs to "
+    "the clearly fictional analogy: invent it from the source's own concrete objects, place, and action, inside the "
+    "visible scene under the locked camera, and claim no outcome the source does not report. The chosen emotion decides "
+    "how the moment feels, not how big it is, so a gentle story has one too. The visual style's mood describes surface "
+    "and light and never slows or shrinks the action. For a pair this moment is their peak."
+)
+# Honest feelings of serious news: the story stays restrained and asks for no standout spectacle.
+_NATIVE_H3_RESTRAINED_PAYOFFS = frozenset({"sadness", "concern", "tension", "solemnity"})
 _NATIVE_H3_CHAINING_VISUAL_GUIDANCE = (
     "When the selected primary news mechanism is combining or chaining actions, show two different, voluntary actions in order; the second "
     "must use or complete a visible result of the first. For a selected pair and a manipulable analogy, let both "
@@ -38,12 +52,12 @@ _NATIVE_H3_CHAINING_VISUAL_GUIDANCE = (
 
 
 _NATIVE_H3_READABLE_ENDING_RULE = (
-    "For every final held frame, use a three-quarter front view with every selected face visible. Preserve the exact "
+    "For every final frame, use a three-quarter front view with every selected face visible. Preserve the exact "
     "contact, task result, and chosen emotion. Name what each character's eyes and mouth are doing and where their "
     "gaze lands; keep their pupils on the partner or story event instead of posing together for the viewer. For "
     "curiosity, give each selected character a distinct, source-consistent facial or body reaction that respects "
     "their canonical anatomy; do not invent facial features a character does not have. Name the exact reaction "
-    "in the held pose. Do not add a hand gesture or body contact unless the story beat names it. "
+    "in that pose. Do not add a hand gesture or body contact unless the story beat names it. "
     "Do not flatten the chosen emotion into a generic neutral pose. Do not "
     "trade away the facial reaction to show characters' backs looking at a prop. Refer to each selected character by "
     "their exact name; do not infer gender or use gendered pronouns."
@@ -59,7 +73,7 @@ _NATIVE_H3_CHARACTER_ABILITY_RULE = (
 
 
 _NATIVE_H3_HELD_PAYOFF_RULE = (
-    "The final shot must freeze on a drawable consequence of the chosen emotion. If the payoff depends on a payload or "
+    "The final shot must end on a drawable consequence of the chosen emotion, reached while still moving and settling only in its last moment. If the payoff depends on a payload or "
     "contact, keep the payload and exact character contact visible in the final state_change, with each character's "
     "readable reaction. Include the task payload, its location, and its visible completed result in the final "
     "state_change. Never point at an empty container when its contents are supposed to be the payoff; show the contents "
@@ -200,9 +214,6 @@ def generate_native_h3_storyboard(
         if character_names
         else "Selected cast: the protagonist."
     )
-    pair_craft = pair_interaction_craft(resolved_subject_context)
-    if pair_craft:
-        cast_directive = f"{cast_directive} {pair_craft}"
     character_profile = dict(resolved_subject_context.get("character_profile") or {})
     canonical_profiles = []
     if character_profile:
@@ -256,6 +267,9 @@ def generate_native_h3_storyboard(
     # A replayable loop uses the article only as a springboard for its gag, so
     # it skips the fact-faithful plan, held-pose rules, and revision pass.
     news_story = has_news_source and not replayable_loop
+    pair_craft = pair_interaction_craft(resolved_subject_context, standout_peak=news_story)
+    if pair_craft:
+        cast_directive = f"{cast_directive} {pair_craft}"
     reuse_visual_guidance = (
         "For news about reusing or invoking one saved Skill, show one character choosing a specific action, "
         "then choosing to perform that same action again when it is invoked; both performances are voluntary. "
@@ -336,7 +350,9 @@ def generate_native_h3_storyboard(
                 "Choose one primary article mechanism for the 15-second scene; do not combine separate product features or add a second metaphor just to fill the timeline.",
                 _NATIVE_H3_HELD_PAYOFF_RULE,
                 _NATIVE_H3_SOURCE_PROP_RULE,
-                "If choosing comedy, build one silent-readable visual joke: a clear setup, a physically understandable surprise caused by the source-linked action, and a held reaction frozen on the reversal. It must still read as funny to a viewer who has not read the headline. A coincidental accident after the task, a prop merely changing shape, wide eyes, a smile, or an exaggerated sad face followed by relief is not a comic payoff. If removing the source mechanism leaves the exact same gag, choose curiosity or shared satisfaction instead.",
+                "recommended_scene.escalation and payoff must build and deliver the standout moment described next. "
+                + NATIVE_H3_PEAK_RULE,
+                "If choosing comedy, build one silent-readable visual joke: a clear setup, a physically understandable surprise caused by the source-linked action, and a reaction on the reversal that stays alive. It must still read as funny to a viewer who has not read the headline. A coincidental accident after the task, a prop merely changing shape, wide eyes, a smile, or an exaggerated sad face followed by relief is not a comic payoff. If removing the source mechanism leaves the exact same gag, choose curiosity or shared satisfaction instead.",
                 "Make character_signature specific to the selected character and use it to cause the action, not decorate it. Do not borrow one character's signature ability for another. Ground the comic reversal in a named body movement, contact point, or established ability; never use unexplained force, decorative particles, or a new prop as the punchline.",
                 _NATIVE_H3_CHARACTER_ABILITY_RULE,
                 "Classify by the article's primary event: product_or_service is a product or service launch, change, availability, or adoption; human_interest is a story about people's lives, relationships, care work, or personal outcomes, including work delivered through a public or charitable service; practical_how_to is procedural instruction; use other otherwise. The presence of a service organization or program alone does not make a human story product_or_service.",
@@ -457,6 +473,9 @@ def generate_native_h3_storyboard(
                 "news_trace": planned_news_trace,
                 "recommended_scene": recommended_scene,
             }
+    asks_for_peak = news_story and str(
+        (news_plan.get("recommended_scene") or {}).get("payoff_kind") or "curiosity"
+    ) not in _NATIVE_H3_RESTRAINED_PAYOFFS
     prompt_sections = [
         f"Character reference: {subject_reference}",
         (
@@ -493,7 +512,7 @@ def generate_native_h3_storyboard(
                 "Preserve the article's defining subject, stated consequence, factual actors, and causal order. A character's desire may motivate a response but may not replace the source event. If the article reports an automatic change, show the existing item changing on its own before any character acts; a character or ability must not trigger that reported change.",
                 "Use the planned source_prop consistently; if it is null, invent no physical prop. Keep one clear, continuous source-to-character cause-and-effect chain, consistent setting, and 3 to 5 silent-readable native_shots. A symbolic object changing shape alone is not a character payoff.",
                 "Keep every shot on the selected primary news mechanism and omit later-mentioned secondary features from the visual analogy. Each shot must advance a distinct visible state or character action; do not repeat a row of characters watching the same object with only stronger adjectives. Avoid decorative glow, particles, and sparkles unless the source reports them.",
-                "Translate recommended_scene's hook, escalation, payoff, emotional_shift, and held_reaction into ordered shots without changing the article's trigger into a different kind of action or cause. Give each selected character a distinct, drawable response suited to the source stakes; active intervention is appropriate only when the fictional role and source support it. For serious public news, let posture, attention, distance, and the environment carry the response. Keep the visual thesis specific enough that it could not illustrate unrelated news; show the reported trigger, its consequence, and the planned reveal through visible cause and effect. For platform- or default-driven adoption, carry the source-owned change across a connected field of endpoints, show the reported coverage contrast in the environment, and let the character witness it rather than operate a switch. The last shot's action and state_change must describe the same held pose. Its final state_change must be directly drawable: name each character's relative position, body orientation, important limb placement, exact body-part contact, eyes and mouth expression, gaze target, and source_prop location. Replace vague endings such as 'sit in a heap' with that specific pose, and keep the final action's physical consequence consistent with it. Follow the three-quarter front camera rule so neither face disappears behind the task; keep their gaze on the partner or event instead of posing together for the viewer.",
+                "Translate recommended_scene's hook, escalation, payoff, emotional_shift, and held_reaction into ordered shots without changing the article's trigger into a different kind of action or cause. Give each selected character a distinct, drawable response suited to the source stakes; active intervention is appropriate only when the fictional role and source support it. For serious public news, let posture, attention, distance, and the environment carry the response. Keep the visual thesis specific enough that it could not illustrate unrelated news; show the reported trigger, its consequence, and the planned reveal through visible cause and effect. For platform- or default-driven adoption, carry the source-owned change across a connected field of endpoints, show the reported coverage contrast in the environment, and let the character witness it rather than operate a switch. The last shot's state_change describes the pose its action arrives at. Its final state_change must be directly drawable: name each character's relative position, body orientation, important limb placement, exact body-part contact, eyes and mouth expression, gaze target, and source_prop location. Replace vague endings such as 'sit in a heap' with that specific pose, and keep the final action's physical consequence consistent with it. Follow the three-quarter front camera rule so neither face disappears behind the task; keep their gaze on the partner or event instead of posing together for the viewer.",
                 "Honor recommended_scene.payoff_kind. For comedy, make one specific character habit lead to an understandable setup, a surprising but physically earned reversal, and a held reaction that completes the joke; a smile or wide eyes alone is not a punchline. For curiosity, tenderness, sadness, awe, concern, tension, solemnity, or relief, make the chosen feeling visible in a source-appropriate posture, gaze, and environment. Serious real-world stakes rule out comedy even when the selected style is cozy or playful. Never make victims, injury, death, or grief funny.",
                 "Return world.setting as one specific drawable place and world.visual_language as a clear medium and surface, palette and light, composition, and compatible motion or transition rule that carry this article's chosen emotion across every shot; use the selected profile for texture, not for a preset subject, palette, or mood. The news source sets the emotional tone and visual structure. Keep the source mechanism and selected character in one integrated focal relationship, not a character portrait beside a separate news icon; use camera, depth, scale, environment, and one coherent medium to make the article-specific trigger and consequence readable without text. Keep the character's body and expression lively when the scene's honest tone allows, while preserving the article's cause and consequence. Do not replace a reported language or policy condition with a numeric or manual control. For high-stakes news, stage the characters as witnesses unless the source supports another role, and do not turn public danger into a harmless gag. Keep character reactions visible and avoid a sales-style product mockup. Do not omit either world field. Preserve source dates, account audience, and consequences, and label a rumor as a rumor rather than a confirmed event. If the source says the new feature is similar, do not call it identical or say all functionality is preserved. Do not infer complete feature parity from a saved-item migration or invent shutdowns, lost work, outages, guarantees, or real-world harm. Do not show a readable headline, interface, label, or logo.",
                 "Return one story object with a specific visual title, required world {setting, visual_language}, story_spine, and native_shots. Each shot uses time, title, action, physical_cause, state_change, and camera. Only include gag_card for payoff_kind=comedy, with character_signature, character_desire, source_prop, prop_rule, expectation, physical_escalation, surprising_harmless_reversal, and held_expressive_reaction; omit gag_card for every other payoff_kind.",
@@ -561,6 +580,7 @@ def generate_native_h3_storyboard(
         [
             f"Video action and camera direction: {VIDEO_MOTION_DIRECTION}",
             NATIVE_H3_ACTIVE_PROTAGONIST,
+            *([NATIVE_H3_PEAK_RULE] if asks_for_peak else []),
             "In every native_shots entry, action describes visible movement through a changed result and camera describes the opening framing, one decisive motivated move or intentional lock, its relation to the action, what it reveals, and the ending composition. "
             + (
                 "The final shot's last move returns the character and every prop to the opening arrangement, still in motion in the last frame."
@@ -602,14 +622,16 @@ def generate_native_h3_storyboard(
             f"Draft story: {json.dumps(draft_story, ensure_ascii=False)}",
             "Keep exactly the selected cast and their distinct roles. Preserve the article's defining event, factual actors, dates, and causal order; label rumors as rumors and never promote them to confirmed dates or events. If the source says similar functionality, keep that qualifier and never call the replacement identical or fully preserved. Keep fictional actions clearly separate from reported facts in news_trace.source_limit; do not invent outages, lost work, guarantees, or real-world harm.",
             "Keep story_spine chronology explicit: premise and stakes describe unresolved opening conditions; climax contains the source-supported causal change; resolution contains only the bounded reported or clearly fictional-analogy outcome. Never put a later state in premise, stakes, or the first shot. Each shot starts from the previous shot's state and advances one visible change.",
-            "Keep one source-connected cause-and-effect chain across 3 to 5 ordered shots. Keep every shot on the selected primary news mechanism and omit secondary features from its visual analogy. Each shot must advance a distinct visible state or character action; do not repeat characters watching the same object with only stronger adjectives. Use a source-specific setting from world.setting and retain world.visual_language. Make the last shot one held pose, with action and state_change describing the same body positions and expressions for every selected character. The final state_change must be directly drawable: name each character's relative position, body orientation, important limb placement, exact body-part contact, canonical facial or body expression, gaze target, and source_prop location. Match the reaction to payoff_kind and each selected character's anatomy. Keep faces readable from the three-quarter front and have gaze follow the partner or story event, not a shared audience-facing presentation.",
-            "Follow the plan's honest emotion. A comic ending needs an identifiable character habit, setup, physically earned surprise, active interaction, and a held reaction frozen on the funny reversal; a prop change, smile, pair of wide eyes, or two-stage emotional explanation is not a punchline. It must read without a headline, caption, or readable text. For high-stakes public news, comedy is unavailable: keep the character a witness unless the source supports another role, and use source-true scale and environment with concern, tension, solemnity, or awe. For a low-stakes migration, do not stage tearful grief or a dramatic loss scare. If no source-connected physical joke survives that silent-frame test, choose curiosity or shared relief instead of pretending the result is funny. For sadness or tenderness, let the specific feeling read in posture and contact without a forced smile.",
+            "Keep one source-connected cause-and-effect chain across 3 to 5 ordered shots. Keep every shot on the selected primary news mechanism and omit secondary features from its visual analogy. Each shot must advance a distinct visible state or character action; do not repeat characters watching the same object with only stronger adjectives. Use a source-specific setting from world.setting and retain world.visual_language. The last shot stays in motion and settles only at its very end; its state_change describes that ending's body positions and expressions for every selected character. The final state_change must be directly drawable: name each character's relative position, body orientation, important limb placement, exact body-part contact, canonical facial or body expression, gaze target, and source_prop location. Match the reaction to payoff_kind and each selected character's anatomy. Keep faces readable from the three-quarter front and have gaze follow the partner or story event, not a shared audience-facing presentation.",
+            "Follow the plan's honest emotion. A comic ending needs an identifiable character habit, setup, physically earned surprise, active interaction, and a living reaction on the funny reversal; a prop change, smile, pair of wide eyes, or two-stage emotional explanation is not a punchline. It must read without a headline, caption, or readable text. For high-stakes public news, comedy is unavailable: keep the character a witness unless the source supports another role, and use source-true scale and environment with concern, tension, solemnity, or awe. For a low-stakes migration, do not stage tearful grief or a dramatic loss scare. If no source-connected physical joke survives that silent-frame test, choose curiosity or shared relief instead of pretending the result is funny. For sadness, let the specific feeling read in posture and contact; for tenderness, let it read in faces and bodies through the action; force no smile.",
             _NATIVE_H3_CHARACTER_ABILITY_RULE,
             _NATIVE_H3_HELD_PAYOFF_RULE,
             _NATIVE_H3_READABLE_ENDING_RULE,
             _NATIVE_H3_SOURCE_PROP_RULE,
             cast_directive,
         ]
+        if asks_for_peak:
+            revision_guidance.extend([NATIVE_H3_ACTIVE_PROTAGONIST, NATIVE_H3_PEAK_RULE])
         if planned_news_category == "product_or_service":
             revision_guidance.extend(
                 [

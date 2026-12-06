@@ -38,16 +38,11 @@ routing:
     failure_policy: fallback_to_top
 
   # These are applied only after workflow JSON candidates are resolved and
-  # locally available required assets are checked.  Keep Krea available, but
-  # do not make it the implicit first-choice winner for every image stage.
+  # locally available required assets are checked. A workflow is in use when it
+  # sits in configs/workflow and is listed here; configs/workflow/legacy is not read.
   workflow_selection_weights:
     image_workflow_name:
       krea2_turbo: 3
-      anima_anime: 2
-      nova-anime-xl: 2
-      z_image_plus_nova_model: 1
-      nova_model_plus_z_image_anime: 1
-      kirby_keyframe_anima: 1
     refine_workflow_name:
       flux3_image_klein_img2img: 3
     video_workflow_name:
@@ -77,19 +72,9 @@ routing:
     text2img:
       image_workflow_name:
         - krea2_turbo
-        - anima_anime
-        - nova-anime-xl
-        - z_image_plus_nova_model
-        - nova_model_plus_z_image_anime
-        - kirby_keyframe_anima
     text2video:
       image_workflow_name:
         - krea2_turbo
-        - anima_anime
-        - nova-anime-xl
-        - z_image_plus_nova_model
-        - nova_model_plus_z_image_anime
-        - kirby_keyframe_anima
       video_workflow_name:
         - minimax_h3_t2va
     text2image2video:
@@ -97,8 +82,6 @@ routing:
         - krea2_turbo
       video_workflow_name:
         - minimax_h3_i2va
-      upscale_workflow_name:
-        - Tile Upscaler SDXL
     native_h3_story:
       image_workflow_name:
         - krea2_turbo
@@ -154,11 +137,6 @@ routing:
     sticker_pack:
       image_workflow_name:
         - krea2_turbo
-        - anima_anime
-        - nova-anime-xl
-        - z_image_plus_nova_model
-        - nova_model_plus_z_image_anime
-        - kirby_keyframe_anima
       video_workflow_name:
         - minimax_h3_i2va
     # Additive game asset route. Its stage contract is separate from the
@@ -720,38 +698,6 @@ routing:
         - change pose or story state from the ending prompt
         - multi-segment H3 transition anchor
         - Krea2 source image refinement
-      anima_anime:
-        - anime character
-        - line sticker
-        - expressive face
-        - clean anime line art
-        - simple background
-        - mascot style
-      nova-anime-xl:
-        - anime character
-        - detailed illustration
-        - scenic background
-        - polished key visual
-        - fantasy scene
-        - 2.5d anime
-      z_image_plus_nova_model:
-        - anime character
-        - fast ideation
-        - multiple candidates
-        - quick anime render
-        - dynamic composition
-      nova_model_plus_z_image_anime:
-        - hybrid anime refinement
-        - SDXL base then Z-Image Anime
-        - controlled redraw
-        - style and detail polish
-        - fast key visual iteration
-      kirby_keyframe_anima:
-        - Kirby opening keyframe
-        - character reference
-        - approved first frame
-        - direct Anima render
-        - story keyframe candidates
       minimax_h3_t2va:
         - text to video
         - prompt driven video
@@ -781,11 +727,6 @@ routing:
         - reference video motion
         - identity and style preservation
         - no reference audio
-      Tile Upscaler SDXL:
-        - upscale final image
-        - recover details
-        - higher resolution
-        - texture enhancement
     workflow_descriptions:
       krea2_turbo:
         summary: "本機 RTX 4060 8GB 取向的 Krea 2 Turbo 低 VRAM T2I workflow；以 Q4_0 GGUF、Qwen3-VL 4B 與 Qwen Image VAE 產生 Kirby 首幀或參考圖。"
@@ -804,36 +745,6 @@ routing:
         tradeoffs:
           - "FLUX Klein 不產生影片；影片段落仍由 H3 負責。"
           - "輸出用途依 FLUX Kommunity License v1 條件；符合商用輸出的 Qualifying User 門檻為含關係企業年化營收低於 US$5M，其他用途需另行取得 BFL 授權。"
-      anima_anime:
-        summary: "Anima Preview 2 anime 生圖 workflow，保留作為 Krea2 之外的角色與貼圖候選。"
-        strengths:
-          - "偏乾淨線條、角色表情與簡潔二次元構圖。"
-        tradeoffs:
-          - "需要本機 Anima 資產；未安裝時 runtime 會在資產檢查階段拒絕執行。"
-      nova-anime-xl:
-        summary: "Nova SDXL anime workflow，適合高完成度角色圖、完整背景與主視覺。"
-        strengths:
-          - "偏精緻角色、場景敘事與封面級構圖。"
-        tradeoffs:
-          - "需要本機 Nova/SDXL 資產，速度與顯存需求高於 Krea2 Q4。"
-      z_image_plus_nova_model:
-        summary: "Z-Image Turbo 先構圖、Nova SDXL 後細化的混合 workflow；保留為明確的混合候選，不是純 Z-Image 路線。"
-        strengths:
-          - "適合快速探索後再做 reference-attention 細化。"
-        tradeoffs:
-          - "兩階段圖像流程較吃資源，且需要 Z-Image 與 Nova 資產。"
-      nova_model_plus_z_image_anime:
-        summary: "Nova 與 Z-Image Anime 混合 workflow，保留作為 hybrid anime refine/key visual 候選。"
-        strengths:
-          - "可用於受控重繪、快速 key visual 迭代與身份保留。"
-        tradeoffs:
-          - "需要完整 Nova 與 Z-Image Anime 資產；不等同於純 Z-Image workflow。"
-      kirby_keyframe_anima:
-        summary: "Kirby 專用 Anima keyframe workflow，保留作為角色故事開場候選。"
-        strengths:
-          - "直接產生 landscape keyframe，可接 H3 I2V。"
-        tradeoffs:
-          - "需要 Anima 資產，Krea2 是目前已完成本機 live 驗證的首選。"
       minimax_h3_fl2va:
         summary: "MiniMax H3 15 秒影像條件 workflow（FastH3 8 步蒸餾）；ComfyUI 依策略綁定首幀、尾幀或兩者。"
         strengths:
@@ -876,13 +787,6 @@ routing:
         tradeoffs:
           - "需要先有可讀取的輸入圖片與 H3 模型資產，VRAM／system RAM 壓力高於一般生圖。"
           - "若沒有既有畫面控制需求，純 prompt 的 `minimax_h3_t2va` 更直接。"
-      Tile Upscaler SDXL:
-        summary: "最終放大與細節回填 workflow，適合交付前提升解析度、紋理細節與局部清晰度。"
-        strengths:
-          - "manifest 顯示依賴 SDXL checkpoint、lightning lora 與 tile controlnet，定位是交付前 quality lift。"
-          - "適合 higher resolution、detail enhancement、final upscale。"
-        tradeoffs:
-          - "這不是重做構圖的 workflow，應放在成品後段而不是創作前段。"
     count_guidance:
       text2img:
         image_count_rule: "固定產生六張候選圖，交由使用者挑選要採用的主視覺。"

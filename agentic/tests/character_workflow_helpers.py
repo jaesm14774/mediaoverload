@@ -31,6 +31,7 @@ _GENERATION_FIELDS = {
     "seed",
     "subject_mode",
     "motion_graphics",
+    "notebook",
 }
 _REVIEW_FIELDS = {
     "dry_run_publish",

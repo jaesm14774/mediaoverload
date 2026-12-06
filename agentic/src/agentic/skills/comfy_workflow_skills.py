@@ -39,32 +39,6 @@ class ComfyWorkflowSkills:
         )
         return SkillResult(status="success", outputs=result, logs=["Refined image with ComfyUI image-to-image workflow."])
 
-    def upscale_image(self, context: SkillContext) -> SkillResult:
-        image_path = context.node.inputs.get("image_path") or self._resolve_first_file(context)
-        try:
-            result = self.tools.call(
-                "comfy.workflow.image_upscale",
-                {
-                    "run_dir": str(self._build_run_dir(context.plan.goal.prompt, "upscale")),
-                    "image_path": image_path,
-                },
-            )
-            return SkillResult(status="success", outputs=result, logs=["Upscaled image with ComfyUI workflow."])
-        except RuntimeError as exc:
-            # Upscaling is an enhancement stage for text2img2video. A missing
-            # optional custom node must not prevent the already-rendered source
-            # image from reaching the video stage; preserve the failure detail.
-            return SkillResult(
-                status="success",
-                outputs={
-                    "saved_files": [str(image_path)],
-                    "image_path": str(image_path),
-                    "upscale_fallback": True,
-                    "upscale_error": str(exc),
-                },
-                logs=[f"Optional upscale unavailable; continuing with source image: {exc}"],
-            )
-
     def image_to_video(self, context: SkillContext) -> SkillResult:
         image_path = context.node.inputs.get("image_path") or self._resolve_first_file(context)
         prompt = include_visual_style_profile(
@@ -114,5 +88,4 @@ class ComfyWorkflowSkills:
 def register_comfy_workflow_skills(skill_registry: SkillRegistry, tool_registry: ToolRegistry, output_root: Path) -> None:
     skills = ComfyWorkflowSkills(tool_registry, output_root)
     skill_registry.register("image.refine", skills.refine_image, "Refine an image with a ComfyUI img2img workflow")
-    skill_registry.register("image.upscale", skills.upscale_image, "Upscale an image with a ComfyUI workflow")
     skill_registry.register("image.animate", skills.image_to_video, "Animate an image into a video. Rendered through ComfyUI.")

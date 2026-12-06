@@ -23,7 +23,7 @@ class AppMainTests(unittest.TestCase):
             "import json, sys; import agentic.app.main; "
             "heavy = ('agentic.runtime.llm_engine', 'agentic.runtime.llm_client', "
             "'agentic.runtime.model_backends', 'agentic.tools.media_services', "
-            "'agentic.skills.longvideo', 'agentic.tools.comfy_h3', "
+            "'agentic.skills.longvideo', 'agentic.tools.comfyui.h3', "
             "'agentic.app.character_config', 'agentic.tools.publishing_adapter', "
             "'agentic.tools.social_native', 'requests', "
             "'agentic.runtime.serial_video', 'pymysql', 'cryptography'); "

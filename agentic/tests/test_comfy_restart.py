@@ -13,8 +13,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from urllib import request
 
-from agentic.tools.comfy_backend import restart_comfyui
+from agentic.tools.comfyui.process import restart_comfyui
 
+BUSY = "busy"
 DOWN = "drop"
 OLD = "ok"
 
@@ -22,9 +23,11 @@ OLD = "ok"
 class _FakeComfy(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, *, reboot_status: int | None, polls_after_reboot: list[str]) -> None:
+    def __init__(self, *, reboot_status: int | None, polls_after_reboot: list[str], queue_polls: list[str] = ()) -> None:
         super().__init__(("127.0.0.1", 0), _Handler)
         self.reboot_status = reboot_status
+        # What each /queue read sees before the reboot, in order; used up means an empty queue.
+        self.queue_script = list(queue_polls)
         # What each /system_stats poll after the reboot POST sees, in order:
         # OLD = the old process still answers, DOWN = connection dropped.
         # Once the script is used up the new process answers.
@@ -43,7 +46,10 @@ class _Handler(BaseHTTPRequestHandler):
         self.connection.shutdown(socket.SHUT_RDWR)
 
     def _answer(self, generation: int) -> None:
-        body = json.dumps({"system": {"comfyui_version": "0.45.3"}, "generation": generation}).encode("utf-8")
+        self._json({"system": {"comfyui_version": "0.45.3"}, "generation": generation})
+
+    def _json(self, payload: dict) -> None:
+        body = json.dumps(payload).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -51,6 +57,13 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
+        if self.path == "/queue":
+            seen = self.server.queue_script.pop(0) if self.server.queue_script else None
+            if seen == DOWN:
+                self._drop()
+            else:
+                self._json({"queue_running": [[0, "other-run"]] if seen == BUSY else [], "queue_pending": []})
+            return
         if self.path != "/system_stats":
             self.send_error(404)
             return
@@ -83,12 +96,14 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 def _quick(port: int, timeout_seconds: float = 5) -> None:
-    restart_comfyui("127.0.0.1", port, timeout_seconds=timeout_seconds, poll_seconds=0.01)
+    restart_comfyui("127.0.0.1", port, timeout_seconds=timeout_seconds, poll_seconds=0.01, quiet_seconds=0)
 
 
 class ComfyRestartTests(unittest.TestCase):
-    def _serve(self, reboot_status: int | None = None, polls_after_reboot: list[str] | None = None) -> _FakeComfy:
-        server = _FakeComfy(reboot_status=reboot_status, polls_after_reboot=polls_after_reboot or [])
+    def _serve(self, reboot_status: int | None = None, polls_after_reboot: list[str] | None = None,
+               queue_polls: list[str] | None = None) -> _FakeComfy:
+        server = _FakeComfy(reboot_status=reboot_status, polls_after_reboot=polls_after_reboot or [],
+                            queue_polls=queue_polls or [])
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(thread.join)
@@ -132,6 +147,23 @@ class ComfyRestartTests(unittest.TestCase):
             _quick(server.server_port)
 
         self.assertEqual(server.reboots, 0)
+
+    def test_user_requests_an_h3_render_given_comfyui_dies_while_it_waits_for_another_render_when_it_stays_silent_then_it_fails_soon(self) -> None:
+        """User requests an H3 render Given ComfyUI dies while the render waits for another run's job When it stays silent Then the failure says so soon instead of waiting out the whole queue limit."""
+        server = self._serve(queue_polls=[BUSY] * 2 + [DOWN] * 10**6)
+
+        with self.assertRaisesRegex(RuntimeError, "stopped answering"):
+            restart_comfyui("127.0.0.1", server.server_port, timeout_seconds=0.3, poll_seconds=0.01,
+                            quiet_seconds=0, idle_timeout_seconds=5)
+
+        self.assertEqual(server.reboots, 0)
+
+    def test_user_requests_an_h3_render_given_the_restart_conflicts_for_another_reason_when_it_is_prepared_then_the_refusal_is_reported(self) -> None:
+        """User requests an H3 render Given the restart is answered with a conflict that is not the add-on saying it is busy When the render is prepared Then the refusal is reported instead of being retried forever."""
+        server = self._serve(reboot_status=409)
+
+        with self.assertRaisesRegex(RuntimeError, "409"):
+            _quick(server.server_port)
 
     def test_user_requests_an_h3_render_given_comfyui_is_not_running_when_it_is_prepared_then_the_error_says_it_is_unreachable(self) -> None:
         """User requests an H3 render Given nothing listens on the ComfyUI port When the render is prepared Then the error says ComfyUI is unreachable instead of waiting for a restart."""

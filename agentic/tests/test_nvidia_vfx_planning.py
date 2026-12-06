@@ -50,7 +50,6 @@ class NvidiaVfxPlanningTests(unittest.TestCase):
                 "canvas_height": 360,
                 "duration_override_seconds": 6,
                 "max_i2v_frames": 132,
-                "skip_upscale_for_i2v": True,
                 "enable_review_loop": True,
             },
         )
@@ -93,7 +92,6 @@ class NvidiaVfxPlanningTests(unittest.TestCase):
                 "canvas_height": 360,
                 "duration_override_seconds": 6,
                 "max_i2v_frames": 132,
-                "skip_upscale_for_i2v": True,
                 "enable_nvidia_vfx_postprocess": False,
             },
         )

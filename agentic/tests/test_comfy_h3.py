@@ -10,7 +10,7 @@ from PIL import Image
 
 from agentic.assets.registry import AssetRegistry, comfy_model_name
 from agentic.runtime.h3_modes import mode_contract
-from agentic.tools.comfy_h3 import ComfyH3Toolset, build_h3_workflow, deliver_video
+from agentic.tools.comfyui.h3 import ComfyH3Toolset, build_h3_workflow, deliver_video
 
 REPO = Path(__file__).resolve().parents[2]
 

@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from agentic.tools.comfy_backend import ComfyUploadResult
-from agentic.tools.comfy_nvidia_vfx import ComfyNvidiaVfxToolset
+from agentic.tools.comfyui.client import ComfyUploadResult
+from agentic.tools.comfyui.nvidia_vfx import ComfyNvidiaVfxToolset
 
 
 pytestmark = pytest.mark.skipif(

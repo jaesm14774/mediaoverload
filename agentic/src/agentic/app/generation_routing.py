@@ -218,7 +218,6 @@ def _route_generation_from_character_config(
             "image_workflow_name",
             "video_workflow_name",
             "refine_workflow_name",
-            "upscale_workflow_name",
         ):
             candidates = list(
                 workflow_stage_candidates.get(selected_generation_type, {}).get(
@@ -557,10 +556,6 @@ def _collect_workflow_stage_candidates(
                     _nested_get(strategy, "video", "workflow_name"),
                     _nested_get(strategy, "video", "i2v_workflow_path"),
                     generation_workflows.get("text2image2video"),
-                ],
-                "upscale_workflow_name": [
-                    _nested_get(strategy, "first_stage", "upscale_workflow_name"),
-                    _nested_get(strategy, "first_stage", "upscale_workflow_path"),
                 ],
             }
         elif generation_type == "game_sprite":

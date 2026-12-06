@@ -101,7 +101,7 @@ def build_comfy_primitive(context: PlanningContext, goal: GoalRequest) -> Execut
     constraints = goal.constraints
     input_image_path = constraints.get("input_image_path")
     if (
-        goal.media_type in {"image_refine", "image_upscale", "image_to_video"}
+        goal.media_type in {"image_refine", "image_to_video"}
         and not input_image_path
     ):
         raise ValueError(f"media_type '{goal.media_type}' requires --input-image")
@@ -109,19 +109,19 @@ def build_comfy_primitive(context: PlanningContext, goal: GoalRequest) -> Execut
     if goal.media_type == "image_refine":
         nodes = [
             ExecutionNode(
-                node_id="prompt-prepare",
-                skill_name="agent.prompt.compose",
-                inputs={"prompt": goal.prompt, "style": goal.style},
-                tags=["creative"],
-            ),
-            ExecutionNode(
                 node_id="asset-check",
                 skill_name="media.ensure_workflow",
                 inputs={
                     "workflow_name": workflow_manifest.name,
                 },
-                depends_on=["prompt-prepare"],
                 tags=["assets"],
+            ),
+            ExecutionNode(
+                node_id="prompt-prepare",
+                skill_name="agent.prompt.compose",
+                inputs={"prompt": goal.prompt, "style": goal.style},
+                depends_on=["asset-check"],
+                tags=["creative"],
             ),
             ExecutionNode(
                 node_id="img2img-render",
@@ -133,7 +133,7 @@ def build_comfy_primitive(context: PlanningContext, goal: GoalRequest) -> Execut
                 tags=["render"],
             ),
         ]
-    elif goal.media_type == "image_upscale":
+    else:
         nodes = [
             ExecutionNode(
                 node_id="asset-check",
@@ -143,30 +143,12 @@ def build_comfy_primitive(context: PlanningContext, goal: GoalRequest) -> Execut
                 },
                 tags=["assets"],
             ),
-            ExecutionNode(
-                node_id="upscale-render",
-                skill_name="media.image.upscale",
-                inputs={"image_path": input_image_path},
-                depends_on=["asset-check"],
-                tags=["render"],
-            ),
-        ]
-    else:
-        nodes = [
             ExecutionNode(
                 node_id="prompt-prepare",
                 skill_name="agent.prompt.compose",
                 inputs={"prompt": goal.prompt, "style": goal.style},
+                depends_on=["asset-check"],
                 tags=["creative"],
-            ),
-            ExecutionNode(
-                node_id="asset-check",
-                skill_name="media.ensure_workflow",
-                inputs={
-                    "workflow_name": workflow_manifest.name,
-                },
-                depends_on=["prompt-prepare"],
-                tags=["assets"],
             ),
             ExecutionNode(
                 node_id="i2v-render",

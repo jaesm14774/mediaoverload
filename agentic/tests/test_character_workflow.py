@@ -358,9 +358,8 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
         self.assertEqual(payload["constraints"]["image_count"], 1)
         self.assertFalse(payload["constraints"]["pre_video_review_enabled"])
         self.assertFalse(payload["constraints"]["enable_stage_review"])
-        self.assertTrue(payload["constraints"]["skip_upscale_for_i2v"])
 
-    def test_reviewed_text2image2video_keeps_six_candidates_but_skips_unconsumed_upscale(self) -> None:
+    def test_reviewed_text2image2video_keeps_six_candidates(self) -> None:
         payload = build_goal_payload_from_character_config(make_character_workflow_request(
             self.repo_root,
             self.kirby_config,
@@ -371,7 +370,6 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
 
         self.assertEqual(payload["routing"]["count_plan"]["image_count"], 6)
         self.assertTrue(payload["constraints"]["pre_video_review_enabled"])
-        self.assertTrue(payload["constraints"]["skip_upscale_for_i2v"])
 
     def test_user_given_a_short_image_to_video_route_when_stage_workflows_are_selected_then_krea2_and_h3_remain_fixed(self) -> None:
         """User Given an explicit short I2V request with different random seeds When its stage workflows are selected Then Krea2 remains the image source and H3 remains the video renderer."""
@@ -521,7 +519,7 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
             },
             ["text2img"],
             workflow_stage_candidates={
-                "text2img": {"image_workflow_name": ["nova-anime-xl"]}
+                "text2img": {"image_workflow_name": ["krea2_turbo"]}
             },
         )
 
@@ -735,10 +733,9 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
             return_value={
                 "generation_type": "sticker_pack",
                 "workflow_plan": {
-                    "image_workflow_name": "nova-anime-xl",
+                    "image_workflow_name": "krea2_turbo",
                     "video_workflow_name": "minimax_h3_i2va",
                     "refine_workflow_name": "",
-                    "upscale_workflow_name": "",
                 },
                 "count_plan": {
                     "image_count": 1,
@@ -760,15 +757,15 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
 
         self.assertEqual(payload["source_generation_type"], "sticker_pack")
         self.assertEqual(payload["media_type"], "sticker_pack")
-        self.assertEqual(payload["selected_workflow_name"], "nova-anime-xl")
-        self.assertEqual(payload["constraints"]["workflow_name"], "nova-anime-xl")
+        self.assertEqual(payload["selected_workflow_name"], "krea2_turbo")
+        self.assertEqual(payload["constraints"]["workflow_name"], "krea2_turbo")
         self.assertEqual(payload["constraints"]["video_workflow_name"], "minimax_h3_i2va")
         self.assertEqual(payload["constraints"]["video_count"], 2)
         self.assertEqual(payload["constraints"]["selection_limit"], 5)
         self.assertEqual(payload["constraints"]["images_per_prompt"], 2)
         self.assertEqual(payload["constraints"]["routing_prompt_mode"], "llm")
         self.assertEqual(payload["routing_summary"]["strategy"], "sticker_pack")
-        self.assertEqual(payload["routing_summary"]["primary_workflow"], "nova-anime-xl")
+        self.assertEqual(payload["routing_summary"]["primary_workflow"], "krea2_turbo")
         self.assertEqual(payload["routing_summary"]["workflow_plan"]["video_workflow_name"], "minimax_h3_i2va")
         self.assertEqual(payload["routing_summary"]["count_plan"]["review_selection_limit"], 5)
 
@@ -983,10 +980,9 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
             return_value={
                 "generation_type": "text2video",
                 "workflow_plan": {
-                    "image_workflow_name": "nova-anime-xl",
+                    "image_workflow_name": "krea2_turbo",
                     "video_workflow_name": "minimax_h3_t2va",
                     "refine_workflow_name": "",
-                    "upscale_workflow_name": "",
                 },
                 "count_plan": {
                     "image_count": 2,
@@ -1048,7 +1044,6 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
                     "image_workflow_name": "",
                     "video_workflow_name": "minimax_h3_t2va",
                     "refine_workflow_name": "",
-                    "upscale_workflow_name": "",
                 },
                 "count_plan": {
                     "image_count": 1,
@@ -1286,10 +1281,9 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
             return_value={
                 "generation_type": "text2video",
                 "workflow_plan": {
-                    "image_workflow_name": "nova-anime-xl",
+                    "image_workflow_name": "krea2_turbo",
                     "video_workflow_name": "minimax_h3_t2va",
                     "refine_workflow_name": "",
-                    "upscale_workflow_name": "",
                 },
                 "count_plan": {
                     "image_count": 1,
@@ -1394,10 +1388,9 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
                 return_value={
                     "generation_type": "text2video",
                     "workflow_plan": {
-                        "image_workflow_name": "nova-anime-xl",
+                        "image_workflow_name": "krea2_turbo",
                         "video_workflow_name": "minimax_h3_t2va",
                         "refine_workflow_name": "",
-                        "upscale_workflow_name": "",
                     },
                     "count_plan": {
                         "image_count": 1,
@@ -1433,10 +1426,9 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
             return_value={
                 "generation_type": "text2image2video",
                 "workflow_plan": {
-                    "image_workflow_name": "nova-anime-xl",
+                    "image_workflow_name": "krea2_turbo",
                         "video_workflow_name": "minimax_h3_i2va",
                     "refine_workflow_name": "",
-                    "upscale_workflow_name": "Tile Upscaler SDXL",
                 },
                 "count_plan": {
                     "image_count": 1,

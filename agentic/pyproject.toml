@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mediaoverload-agentic"
-version = "0.29.0"
+version = "0.30.0"
 description = "Media generation, review and publishing runtime for MediaOverload."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -44,7 +44,7 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-"agentic.tools" = ["style_picker_web/*.html", "style_picker_web/*.css", "style_picker_web/*.js"]
+"agentic.tools" = ["notebook_web/*.html", "style_picker_web/*.html", "style_picker_web/*.css", "style_picker_web/*.js"]
 
 [tool.ruff.lint]
 select = ["E9", "F"]

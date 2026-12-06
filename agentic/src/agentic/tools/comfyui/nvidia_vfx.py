@@ -13,8 +13,9 @@ from pathlib import Path
 from typing import Any
 
 from agentic.runtime.registry import ToolRegistry
-from agentic.tools.comfy_adapter import ComfyAdapter
-from agentic.tools.comfy_backend import ComfyPromptTiming, get_object_info_for_nodes
+from agentic.tools.comfyui.adapter import ComfyAdapter
+from agentic.tools.comfyui.client import ComfyPromptTiming, require_node_types
+from agentic.tools.comfyui.process import comfy_endpoint
 from agentic.tools.ffmpeg_adapter import FFmpegAdapter
 
 
@@ -108,8 +109,7 @@ class ComfyNvidiaVfxToolset:
         comfy_port: int | None = None,
         adapter: ComfyAdapter | None = None,
     ) -> None:
-        self.comfy_host = comfy_host or os.environ.get("COMFYUI_HOST") or "127.0.0.1"
-        self.comfy_port = comfy_port or int(os.environ.get("COMFYUI_PORT") or 8188)
+        self.comfy_host, self.comfy_port = comfy_endpoint(comfy_host, comfy_port)
         self.adapter = adapter or ComfyAdapter()
 
     def register_tools(self, registry: ToolRegistry) -> None:
@@ -137,16 +137,16 @@ class ComfyNvidiaVfxToolset:
         return source, target
 
     def _require_nodes(self, generator: Any) -> None:
-        node_info = get_object_info_for_nodes(generator, self.REQUIRED_NODES)
-        missing = sorted(self.REQUIRED_NODES - node_info.keys())
-        if missing:
-            raise RuntimeError(
-                "ComfyUI is missing NVIDIA VFX post-process node(s): "
-                + ", ".join(missing)
-                + ". Install Comfy-Org/ComfyUI_Nvidia_VFX_Nodes in this ComfyUI "
+        require_node_types(
+            generator,
+            self.REQUIRED_NODES,
+            description="NVIDIA VFX post-process node(s)",
+            hint=(
+                ". Install Comfy-Org/ComfyUI_Nvidia_VFX_Nodes in this ComfyUI "
                 "custom_nodes folder, install nvidia-vfx in ComfyUI's Python, "
                 "and restart ComfyUI on an RTX 40-series or newer GPU."
-            )
+            ),
+        )
 
     def execute(self, payload: dict[str, Any]) -> dict[str, Any]:
         started = time.perf_counter()

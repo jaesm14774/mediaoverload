@@ -13,8 +13,8 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
-from agentic.tools.comfy_backend import AgenticComfyCommunicator
-from agentic.tools.comfy_diagnostics import validate_workflow_graph
+from agentic.tools.comfyui.client import AgenticComfyCommunicator
+from agentic.tools.comfyui.diagnostics import validate_workflow_graph
 
 INSTALLED_MODELS = [
     "sdxl\\novaAnimeXL_ilV180.safetensors",
@@ -66,6 +66,13 @@ MISSING_NODE_REJECTION = {
 
 def _rejecting_server(status: int, body: bytes) -> tuple[ThreadingHTTPServer, Thread]:
     class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # the add-on identifies the process before anything is submitted
+            identity = b'{"process": "p1", "models": null}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(identity)))
+            self.end_headers()
+            self.wfile.write(identity)
+
         def do_POST(self) -> None:
             self.rfile.read(int(self.headers.get("Content-Length", "0")))
             self.send_response(status)

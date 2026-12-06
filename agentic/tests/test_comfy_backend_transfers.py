@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from urllib.parse import parse_qs, urlsplit
 
-from agentic.tools.comfy_backend import AgenticComfyCommunicator
+from agentic.tools.comfyui.client import AgenticComfyCommunicator
 
 
 class _TransferServer(ThreadingHTTPServer):

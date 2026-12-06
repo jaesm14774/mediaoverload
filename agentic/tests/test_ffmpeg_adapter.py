@@ -580,3 +580,14 @@ def test_user_given_a_limit_too_small_for_any_watchable_preview_when_making_it_t
         FFmpegAdapter().make_size_limited_preview(
             str(source), str(tmp_path / "preview.mp4"), max_bytes=500
         )
+
+
+def test_user_conforms_a_clip_given_a_file_name_outside_the_system_code_page_when_ffmpeg_fails_then_its_reason_is_reported(source_factory, tmp_path):
+    source = source_factory()
+
+    with pytest.raises(RuntimeError) as failure:
+        FFmpegAdapter().conform_clip(str(source), str(tmp_path / "🎬.unknown"), frame_rate=24, max_width=720)
+
+    command_line, _, reason = str(failure.value).partition("\n")
+    assert command_line.startswith("Command failed:")
+    assert reason.strip()

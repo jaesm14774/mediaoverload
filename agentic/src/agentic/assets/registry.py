@@ -101,8 +101,6 @@ class WorkflowManifest:
 _WORKFLOW_RECOMMENDED_DEFAULTS: dict[str, dict[str, Any]] = {
     "krea2_turbo": {"width": 1024, "height": 576, "steps": 8, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple"},
     "flux3_image_klein_img2img": {"steps": 16, "cfg": 1.0, "denoise": 1.0, "sampler_name": "euler", "scheduler": "simple"},
-    "anima_anime": {"width": 1024, "height": 1024, "steps": 25, "cfg": 3.5},
-
 }
 
 
@@ -135,8 +133,6 @@ def _infer_media_types(stem: str) -> list[str]:
         "sticker_pack",
         "text2img2img",
     ]
-    if "upscal" in lower or "tile" in lower:
-        return ["image_upscale"]
     if "i2i" in lower or "img2img" in lower:
         return ["image_refine"]
     if "i2v" in lower:

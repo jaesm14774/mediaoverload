@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from agentic.runtime.contracts import (
     MIN_VIDEO_DURATION_SECONDS,
+    NOTEBOOK_FPS,
     ExecutionNode,
     GoalRequest,
 )
@@ -15,7 +16,6 @@ from agentic.runtime.creativity import IdeaDirector
 class PlanningContext:
     DEFAULT_IMAGE_WORKFLOWS = ("krea2_turbo",)
     DEFAULT_REFINE_WORKFLOWS = ("flux3_image_klein_img2img",)
-    DEFAULT_UPSCALE_WORKFLOWS = ("Tile Upscaler SDXL",)
     DEFAULT_T2V_WORKFLOWS = ("minimax_h3_t2va",)
     DEFAULT_I2V_WORKFLOWS = ("minimax_h3_i2va",)
 
@@ -428,6 +428,24 @@ class PlanningContext:
             source_node=video_node,
             node_id="native-h3-nvidia-vfx",
         )
+        notebook = bool(goal.constraints.get("enable_notebook"))
+        if notebook:
+            nodes.append(
+                ExecutionNode(
+                    node_id="native-h3-notebook",
+                    skill_name="media.video.notebook",
+                    inputs={
+                        "video_node": video_node,
+                        "render_node": render_node,
+                        "pacing_node": "native-h3-editorial-pacing",
+                    },
+                    depends_on=[video_node],
+                    tags=["package", "video", "notebook", "native-h3"],
+                    tool_name="media.notebook_film",
+                    stage="package",
+                )
+            )
+            video_node = "native-h3-notebook"
         final_qa_inputs = {
             "require_audio": True,
             "require_stereo_audio": True,
@@ -439,6 +457,9 @@ class PlanningContext:
                 goal.constraints.get("native_h3_frame_rate") or 24
             )
         final_qa_inputs = self.scaled_video_qa_inputs(goal, final_qa_inputs)
+        if notebook:
+            # The notebook film has its own length and frame rate; QA describes what is delivered.
+            final_qa_inputs["expected_fps"] = float(NOTEBOOK_FPS)
         final_qa_inputs.update(
             {"render_node": render_node, "video_node": video_node}
         )

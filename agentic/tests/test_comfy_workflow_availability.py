@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from agentic.assets.registry import AssetRegistry
-from agentic.tools.comfy_workflow_tool import ComfyWorkflowToolset
+from agentic.tools.comfyui.workflow_tool import ComfyWorkflowToolset
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
