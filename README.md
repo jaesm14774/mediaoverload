@@ -80,6 +80,8 @@ python run_media_interface.py --character kirby --generation-type series_carouse
 - [Story Card 編輯指南](docs/story_card_editorial_guide.md)
 - [Game Sprite 輸出契約](docs/game_sprite.md)
 - [連載影片策略與操作](docs/serial-video.md)
+- [Chrome CDP 社群發布架構](docs/browser-cdp-architecture.md)
+- [X 與 Facebook 個人檔案發文指南](docs/browser-cdp-publishing-guide.md)
 - [新聞融合故事策略](docs/news-fusion-story.md)
 - [誤闖真實世界策略](docs/real-world-intruder.md)
 - [影片參考分析](docs/reference_video_remix.md)

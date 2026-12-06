@@ -178,7 +178,7 @@ python -m agentic.app.main `
 
 ## 目前可操作的流程
 
-新集生成完成且最終影片技術 QA 通過後，既有 Discord 最終審核會附上完整成片、公開文案，以及上一集核准狀態和本集提出的結尾狀態。創作者直接判斷整集故事、節奏、角色與道具銜接；不使用 LLM 故事品質評分或額外語意 QA。Accept 會將本集結尾狀態連同核准者、審核 session 和成片 SHA 寫入系列狀態，並核准公開文案進入發布流程。集數、主題與工作流資訊不會加進公開文案。各平台的結果、錯誤與 provider receipt 都記到 episode_publications。瀏覽器發布（見 [Browser CDP 社群發布](browser-cdp-publishing.md)）若已按下發佈卻拿不到平台確認，該列狀態為 `unconfirmed`；和 `reported_success` 一樣，同一集的該平台不會再被派送，其他平台照常可重試。目前沒有指令能解除這個狀態：先到帳號上確認，沒發出去就手動補發。拒絕、逾時或 Discord 無法審核時，系列狀態不前進且不發布；技術 QA 通過只代表影片技術檢查完成。
+新集生成完成且最終影片技術 QA 通過後，既有 Discord 最終審核會附上完整成片、公開文案，以及上一集核准狀態和本集提出的結尾狀態。創作者直接判斷整集故事、節奏、角色與道具銜接；不使用 LLM 故事品質評分或額外語意 QA。Accept 會將本集結尾狀態連同核准者、審核 session 和成片 SHA 寫入系列狀態，並核准公開文案進入發布流程。集數、主題與工作流資訊不會加進公開文案。各平台的結果、錯誤與 provider receipt 都記到 episode_publications。瀏覽器發布（見 [Chrome CDP 社群發布架構](browser-cdp-architecture.md)）若已按下發佈卻拿不到平台確認，該列狀態為 `unconfirmed`；和 `reported_success` 一樣，同一集的該平台不會再被派送，其他平台照常可重試。目前沒有指令能解除這個狀態：先到帳號上確認，沒發出去就手動補發。操作方式見[發文指南](browser-cdp-publishing-guide.md)。拒絕、逾時或 Discord 無法審核時，系列狀態不前進且不發布；技術 QA 通過只代表影片技術檢查完成。
 
 連載策略整合在既有 `run_media_interface.py` 入口中，不需要另外執行 PowerShell 腳本，也沒有新增瀏覽器頁面。角色 YAML 的 `generation.serial_video` 控制預設片長、連跑集數、風格、輸出目錄、故事複雜度、Discord 審核逾時與固定身份參考圖；啟用的平台和發布設定沿用同一份角色 YAML 的 `social_media.platforms`。
 
@@ -202,7 +202,7 @@ flowchart LR
 
 第 1 段使用前集已接受的集尾影格、固定角色參考圖和出場常駐角色的身份參考圖（共最多 4 張）做 Ref2VA，同集後續段使用已接受片段的尾幀做 I2VA。每段都要經過技術 QA 和 Discord 接受，才能作為下一段的參考或進入最終組裝。
 
-最終審核將成片與故事連續狀態放在內部審核內容，公開文案仍只含核准的 caption 和 hashtags（發布到 X 時使用同時核准的 [X 版文字](browser-cdp-publishing.md#x-版文字)）。一般 Accept 會核准狀態並發布，系列保持 active；「完成系列並發布本集」會發布本集並把系列標為 completed；「廢棄系列」會標為 discarded，並拒絕發布本集。「完成系列並發布本集」只在最終審核提供；「廢棄系列」在每個審核都提供。新集生成後不按終止選項，系列預設仍為 active。影片技術檢查和整集創作判斷分開：前者只處理成片技術狀態，後者完全由創作者決定。
+最終審核將成片與故事連續狀態放在內部審核內容，公開文案仍只含核准的 caption 和 hashtags（發布到 X 時使用同時核准的 X 版短文案，細節見[發文指南](browser-cdp-publishing-guide.md)）。一般 Accept 會核准狀態並發布，系列保持 active；「完成系列並發布本集」會發布本集並把系列標為 completed；「廢棄系列」會標為 discarded，並拒絕發布本集。「完成系列並發布本集」只在最終審核提供；「廢棄系列」在每個審核都提供。新集生成後不按終止選項，系列預設仍為 active。影片技術檢查和整集創作判斷分開：前者只處理成片技術狀態，後者完全由創作者決定。
 
 ## MySQL 資料表
 

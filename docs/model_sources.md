@@ -59,13 +59,3 @@ Ref2VA（`minimax_h3_ref2va.json`）仍使用 Q4 GGUF 流程，下列檔名與�
 | `loras/minimax/minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors` | 8 步 turbo LoRA（Apache-2.0，來源 `huggingface.co/lightx2v/Minimax-h3-Turbo`；MiniMax H3 本體仍受其社群授權約束） |
 
 取得並確認可公開引用的上游頁面後，再補入本頁；不要自行推測或拼造模型 URL。
-
-下列工作流已停用，放在 `configs/workflow/legacy/`，runtime 不讀。表格只記錄那些 JSON 引用哪些模型檔，本頁沒有來源網址：
-
-| 工作流 | 引用的模型檔 |
-|---|---|
-| `anima_anime.json`、`kirby_keyframe_anima.json` | `anima/anima-aesthetic-v1.1.safetensors`、`anima/qwen_3_06b_base.safetensors`、`qwen_image_vae.safetensors`（`anima_anime.json` 另用 `4x-AnimeSharp.pth`） |
-| `z_image_plus_nova_model.json` | `z_image/z_image_turbo_bf16.safetensors`、`qwen/qwen_3_4b.safetensors`、`flux/ae.safetensors`、`sdxl/waiIllustriousSDXL_v150.safetensors` |
-| `nova_model_plus_z_image_anime.json` | `z_image/zImageTurboAnime_aioBF16.safetensors`、`sdxl/waiIllustriousSDXL_v150.safetensors`、`depth_anything_v2_vitl.pth` |
-| `nova-anime-xl.json` | `sdxl/novaAnimeXL_ilV140.safetensors`、`sdxl/novaAnimeXL_ilV180.safetensors`、`sdxl/waiIllustriousSDXL_v150.safetensors`、`sdxl/reiXL_NB11.safetensors` |
-| `Tile Upscaler SDXL.json` | `sdxl/noobaiXLNAIXL_vPred10Version.safetensors`、`sdxl/xinsir_controlnet-tile-sdxl-1.0.safetensors`、`sdxl/sdxl_lightning_8step_lora.safetensors` |

@@ -23,7 +23,7 @@
 - [game_sprite.md](game_sprite.md)：Game Sprite 輸出契約
 - [run-log.md](run-log.md)：Run Log 營運帳本
 - [llm-providers.md](llm-providers.md)：文字 LLM 供應商、備援鏈與 token 帳
-- [browser-cdp-publishing.md](browser-cdp-publishing.md)：透過 Chrome CDP 發佈至 Facebook 個人帳號與 X / Twitter 的邊界與橋接架構
+- [browser-cdp-architecture.md](browser-cdp-architecture.md)：Chrome CDP 發布路徑、平台確認與安全邊界
 - [post-approval-media.md](post-approval-media.md)：Discord 通過後換成高解析度影片再發佈的契約
 
 ## guide
@@ -33,6 +33,7 @@
 - [story_card_editorial_guide.md](story_card_editorial_guide.md)：Story Card 編輯指南
 - [reference_video_remix.md](reference_video_remix.md)：影片參考分析
 - [comfyui_nvidia_vfx_postprocess.md](comfyui_nvidia_vfx_postprocess.md)：NVIDIA VFX 後處理設定
+- [browser-cdp-publishing-guide.md](browser-cdp-publishing-guide.md)：啟動 Chrome、登入帳號及發布到 X 與 Facebook 個人檔案
 
 ## reference
 
