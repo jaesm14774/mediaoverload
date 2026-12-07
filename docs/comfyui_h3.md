@@ -48,15 +48,15 @@ T2VA、I2VA、FL2VA 與 L2VA 使用 FastVideo 的 FastH3 8 步蒸餾：INT8 Conv
 
 受控重現（`Krea2 → H3 → Krea2 …` 交替、每步 fsync 日誌）：不重啟的基準在第 1 次迭代藍屏；H3 前後各重啟的版本連續 40 次迭代、80 次模型切換沒有藍屏。過去不重啟時約每 12 至 15 次 H3 渲染一次藍屏，80 次乾淨切換純靠運氣的機率低於 1%，所以這是強的支持證據，但基準只有 1 次樣本、也只在本機這一張卡上驗證；關掉 dynamic VRAM 或 Comfy compiler 也能避開，但 H3 渲染會慢 5 至 10 倍，因此不採用。
 
-因此換模型一定先換程序，由 ComfyUI add-on（`agentic/src/agentic/tools/comfyui/custom_nodes/mediaoverload_guard`）把關，流程端與 ComfyUI 網頁介面送出的工作都經過它：
+因此換模型一定先換程序，由 ComfyUI add-on（`agentic/src/agentic/tools/comfyui/custom_nodes/mediaoverload_guard`）把關。流程端送出的 prompt 帶 `mediaoverload_pipeline` 標記（`POST /prompt` 內文的頂層鍵，ComfyUI 忽略未知鍵），只有帶標記的才會被擋；ComfyUI 網頁介面送出的一律放行，在網頁手動換模型由使用者自己決定（有藍屏風險），但網頁載入了什麼仍會被記下，流程端下一次送件時會先重啟：
 
 - 一組模型是指 workflow 裡出現的權重檔名（`.safetensors`、`.gguf` 等，換 LoRA 也算）加上節點型別集合，因為有些節點不指名檔案就自己載模型（NVIDIA VFX）。
-- 程序已經接過一組模型後，不同組的 `POST /prompt` 回 409 拒收。檢查與入列在同一把鎖裡，兩個來源不會擠進同一個新程序。
+- 程序已經接過一組模型後，帶標記而不同組的 `POST /prompt` 回 409 拒收。檢查與入列在同一把鎖裡，兩個流程端不會擠進同一個新程序。
 - 流程端收到拒收後等佇列清空、重啟 ComfyUI、重接 websocket 再送一次。重啟失敗就什麼都不送：裝著舊模型的程序會一直拒收。
 - 佇列裡還有工作時，重啟要求（含網頁介面的 Restart）一律拒絕，不會切掉別人的渲染。流程端重啟前要求佇列連續空 5 秒，給剛渲染完的一方取回結果的緩衝。
 - ComfyUI 沒裝 add-on 時流程端不送任何工作。
 - 顯存不足的重試是重啟 ComfyUI 後用同一組參數再送一次，不呼叫 `/free`。
-- 在網頁介面手動換模型、或在圖裡加減節點型別後送出，會看到「restart ComfyUI before changing models」，按 Manager 的 Restart 後再送。
+- 在網頁介面手動換模型不會被擋；想避開藍屏風險時，自己先按 Manager 的 Restart。
 
 代價：每次換模型多一次重啟（實測 31.3 秒，另加 5 秒空佇列等待與重新載入模型）。
 
@@ -79,7 +79,7 @@ Copy-Item -Recurse -Force .\agentic\src\agentic\tools\comfyui\custom_nodes\media
 ## 未涵蓋
 
 - 用不含副檔名的名稱（例如模型 repo id）挑模型的 loader 換模型時看不出差別；目前 `configs/workflow` 沒有這種 loader。
-- 同一個 prompt 內部的換載不受閘門保護：H3 與 Klein 本身就會在一個 prompt 裡先後載入文字編碼器與擴散模型。把好幾個生圖模型串在同一個 prompt 的 Nova／Z-Image 混合工作流已停用，但從 ComfyUI 網頁手動送出仍不受保護。
+- 同一個 prompt 內部的換載不受閘門保護：H3 與 Klein 本身就會在一個 prompt 裡先後載入文字編碼器與擴散模型。把好幾個生圖模型串在同一個 prompt 的 Nova／Z-Image 混合工作流已停用，從 ComfyUI 網頁手動送出的任何工作（含換模型）都不受保護。
 - 同一組模型在同一程序連續生圖不重啟；11-21 的 Krea2 節點內藍屏不一定被任何規則涵蓋。
 - 上游 comfy-aimdo 的缺陷尚未修好（ComfyUI#16246 未結），不能保證零藍屏。
 - 閘門的 GPU 實測樣本小：2026-12-05 只靠閘門換模型跑 6 輪（Krea2 → H3，第 3、6 輪中間插 Klein），14 次切換每次都在新程序裡、沒有藍屏。6 次 H3 在沒有任何保護時也多半不會藍屏，所以這只證明閘門在顯示卡上照設計運作；Klein → Krea2 與 H3 → Klein 方向沒跑到。

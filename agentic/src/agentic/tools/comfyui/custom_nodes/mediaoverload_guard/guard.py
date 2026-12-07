@@ -1,9 +1,11 @@
 """One model set per ComfyUI process.
 
 Loading a big model while another one is still resident in the same process bluescreens this machine
-(docs/comfyui_h3.md). Every prompt reaches ComfyUI through POST /prompt, from the pipeline or the web page, so this
-is where a change of models is refused until ComfyUI has been restarted. The check and the enqueue happen under one
-lock, so two clients cannot both slip into a fresh process, and a restart is refused while anything is rendering.
+(docs/comfyui_h3.md). Every prompt reaches ComfyUI through POST /prompt. The pipeline marks its prompts, and a marked
+prompt that changes models is refused until ComfyUI has been restarted; the pipeline then restarts and resubmits. A
+prompt from the web page is never refused (switching models there is the user's call), but it still records what it
+loads, so the pipeline restarts before its next render. The check and the enqueue happen under one lock, so two
+pipeline clients cannot both slip into a fresh process, and a restart is refused while anything is rendering.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from aiohttp import web
 
 MODEL_SWITCH = "mediaoverload_model_switch"
 STILL_RENDERING = "mediaoverload_still_rendering"
+PIPELINE_MARK = "mediaoverload_pipeline"  # top-level key of a POST /prompt body; ComfyUI ignores unknown keys
 _WEIGHT_SUFFIXES = (".safetensors", ".gguf", ".ckpt", ".pth", ".pt", ".bin", ".sft", ".onnx")
 
 
@@ -64,11 +67,12 @@ class ModelGuard:
 
     async def _submit(self, request: web.Request, handler: Any) -> web.StreamResponse:
         async with self._lock:
-            graph = (await request.json()).get("prompt")
+            body = await request.json()
+            graph = body.get("prompt")
             if not isinstance(graph, dict):
                 return await handler(request)  # ComfyUI explains what is wrong with it
             wanted = models_of(graph)
-            if self.models not in (None, wanted):
+            if body.get(PIPELINE_MARK) and self.models not in (None, wanted):
                 return _refusal(
                     MODEL_SWITCH,
                     "MediaOverload: restart ComfyUI before changing models. "
