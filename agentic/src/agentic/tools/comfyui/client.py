@@ -154,7 +154,7 @@ class AgenticComfyCommunicator:
 
     def _post_prompt(self, prompt: dict[str, Any], prompt_id: str) -> dict[str, Any]:
         payload = json.dumps(
-            {"prompt": prompt, "client_id": self.client_id, "prompt_id": prompt_id}
+            {"prompt": prompt, "client_id": self.client_id, "prompt_id": prompt_id, "mediaoverload_pipeline": True}
         ).encode("utf-8")
         req = request.Request(f"http://{self.server_address}/prompt", data=payload)
         try:

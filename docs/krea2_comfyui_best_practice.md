@@ -56,7 +56,7 @@ caches as well as unloading models. Image OOM recovery restarts ComfyUI and
 retries the same recipe once.
 
 H3 uses the same ComfyUI service as image generation. One ComfyUI process holds
-one set of model files: changing to another set restarts ComfyUI first (see
+one set of model files: a pipeline render that changes the set restarts ComfyUI first (see
 [comfyui_h3.md](comfyui_h3.md)). The default balanced
 H3 video profile remains 608x352.
 

@@ -92,6 +92,34 @@ class ModelSwitchTests(_Studio):
 
         self.assertEqual(comfy.accepted, [(1, H3), (2, upscaled)])
 
+    def _submit_from_the_web_page(self, comfy: FakeComfy, workflow: dict, prompt_id: str) -> int:
+        body = json.dumps({"prompt": workflow, "client_id": "web-page", "prompt_id": prompt_id}).encode()
+        submit = request.Request(f"http://127.0.0.1:{comfy.port}/prompt", data=body, headers={"Content-Type": "application/json"})
+        with request.urlopen(submit, timeout=5) as response:
+            return response.status
+
+    def test_user_switches_models_in_the_web_page_given_comfyui_holds_another_model_when_the_prompt_is_submitted_then_it_is_accepted(self) -> None:
+        """User switches models in the ComfyUI page Given ComfyUI holds the previous model When the page submits a prompt with another model Then it is accepted, not refused."""
+        comfy = self.comfy()
+        self.render(self.generator(comfy), KREA)
+
+        status = self._submit_from_the_web_page(comfy, H3, "from-the-page")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(comfy.accepted, [(1, KREA), (1, H3)])
+
+    def test_user_renders_after_switching_models_in_the_web_page_given_the_page_loaded_other_models_when_the_run_submits_then_comfyui_is_restarted_first(self) -> None:
+        """User renders after trying another model in the page Given the page left a different model in ComfyUI When a run submits its picture Then ComfyUI restarts first and the picture arrives."""
+        comfy = self.comfy()
+        generator = self.generator(comfy)
+        self.render(generator, KREA)
+        self._submit_from_the_web_page(comfy, H3, "from-the-page")
+
+        saved = self.render(generator, KREA)
+
+        self.assertEqual(comfy.restarts, 1)
+        self.assertEqual(Path(saved[0]).read_bytes(), PICTURE)
+
     def test_user_switches_models_given_comfyui_can_no_longer_restart_when_the_picture_is_submitted_then_nothing_runs_and_the_failure_says_why(self) -> None:
         """User switches models Given ComfyUI can no longer restart itself When a picture with another model is submitted Then nothing is loaded beside the old model and the failure says the restart was refused."""
         comfy = self.comfy()
