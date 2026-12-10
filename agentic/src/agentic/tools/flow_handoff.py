@@ -132,7 +132,7 @@ class FlowHandoffToolset:
             "kind": "image", "seq": seq, "prompt": payload.get("prompt"),
             "negative_prompt": payload.get("negative_prompt") or "", "count": count,
             "width": width, "height": height, "aspect": aspect_for(width, height),
-            "model": "Nano Banana 2.1 (0 credits, never Nano Banana Pro)",
+            "model": "Nano Banana 3 (never Nano Banana 2 or Nano Banana Pro)",
             "out_dir": str((directory / f"{seq:04d}.out").resolve()),
         }
         _write_request(directory, seq, request, (

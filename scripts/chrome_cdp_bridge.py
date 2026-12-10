@@ -311,6 +311,7 @@ def create_bridge_server(
                         media_paths=media_paths,
                         config=self.server.base_config,
                         submit=payload.get("submit", True) is True,
+                        group_id=str(payload.get("group_id") or ""),
                     )
                 self._send_json(200, {"ok": True, "receipt": receipt})
             except BrowserCdpAuthError as exc:

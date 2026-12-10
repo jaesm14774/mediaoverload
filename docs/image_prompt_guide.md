@@ -10,7 +10,7 @@ User Given a video strategy generates a still image or opening keyframe When Med
 
 User Given a creator requests a text2img image set When MediaOverload expands and renders the request Then it creates four to six self-contained prompts that keep the same requested subject, action, and style while changing the visual presentation enough to read as distinct compositions, and renders one image for each prompt.
 
-User Given a bare news-driven text2img run with no scene of the creator's own When MediaOverload plans the candidates Then the six prompts are six different small moments of the character with one object the news names, each with its own pose and feeling, and the run stops with an error if the prompt writer is unavailable.
+User Given a bare news-driven text2img run with no scene of the creator's own When MediaOverload plans the candidates Then the six prompts are six different picture ideas for the one thing the news reports, each a different relation between the character and that object or place, with at least two close and large so the face carries the cuteness and at least two wide with rich small detail, each composed to fill the canvas shape it will be rendered on, and the run stops with an error if the prompt writer is unavailable.
 
 User Given an image-to-video strategy creates multiple opening-frame candidates When MediaOverload prepares and renders those candidates Then each frame uses its own composition prompt for the same cast and story state, the single downstream motion prompt remains independent, and the existing review selects among the rendered frames.
 
@@ -32,8 +32,8 @@ User Given a brief whose joke is an earnest character among unbothered others Wh
 
 對照「收集」資料夾與實際生成，差距主要來自五件事，皆已用 `krea2_turbo` 同 seed 對照驗證：
 
-1. **風格池**：原本從 137 種風格等機率抽，其中含攝影、HDR、自拍、油畫人像；收集的成品全是手繪／水彩／粉彩／厚塗插畫與少量「照片＋手繪小角色」。預設風格池只保留這類（八個原有風格加 11 個插畫風格）。
-2. **尺度**：舊 prompt 先寫長角色外貌，成品變成角色佔滿畫面的貼紙式特寫。收集作品是「世界是主角，角色小而簡單」，角色約佔畫面高度 1/5–1/3、偏離中心、有接觸或陰影；新聞驅動的六個瞬間路線則要求寫手為每張補一句場景（同一個場景、單一光源、角色腳下有投影、角色約畫面高度四分之一），因為這條路線不經過上述合約，場景與尺度曾整個消失。
+1. **風格池**：原本從 137 種風格等機率抽，其中含攝影、HDR、自拍、油畫人像；收集的成品全是手繪／水彩／粉彩／厚塗插畫與少量「照片＋手繪小角色」。預設風格池只保留這類（目前清單見 `configs/styles/krea2.yaml`；盲測落選的塔羅金框與剪紙拼貼已移出）。
+2. **尺度**：舊 prompt 先寫長角色外貌，成品變成角色佔滿畫面的貼紙式特寫。單一場景路線（`IMAGE_PROMPT_CONTRACT`）仍要求世界是主角、角色約佔畫面高度 1/5–1/3。新聞驅動路線已不再釘死尺度：2026-12-09 同一批對照發現，收集裡真正「可愛暴擊」的作品多半是角色在大型物件裡的大臉近景（豆莢、冰盒、掛衣架、蛋糕），舊的「一律四分之一、只准一個物件」讓六張變成空白紙上的六個小姿勢；現在每組要求至少兩張近景大臉、至少兩張細節廣角。
 3. **構圖變體**：舊變體是 eye-level、low-angle、over-the-shoulder 等相機鏡頭語言，適合照片，不適合插畫。現在改成版面概念：小角色在大世界、單一對角路徑、角色棲息在大型熟悉物件、柔邊留白小圖、窗框／門框取景、俯視桌面。
 4. **負面條件無效**：`krea2_turbo` 以 `ConditioningZeroOut` 當 negative、cfg 為 1，所有 `avoid` 與 negative prompt 都不會影響畫面。限制必須用正向句寫：只出現被點名的角色、各一次；招牌、傳單、螢幕畫成抽象色塊或圖示。
 
@@ -73,7 +73,7 @@ AIMediaPrompt 範本對 Krea2 的適用度（範例原文、單 seed、1024×102
 
 同題對照結果：現行寫法在「麵包店最後一晚」「Dedede 認真開會」「Kirby 雨天喝茶」都畫得通順但平；借鑒機制的寫法在三題、兩個 seed 都更讀得出情緒、笑點或驚喜。其中只有「嚴肅對無感」會打破角色佔 1/5–1/3 的尺度規則（笑點在臉上，所以 Dedede 約佔半個畫面），因此契約只對這一種機制放寬到半個畫面，且旁人必須是已點名的角色；其餘機制仍維持小角色大世界。
 
-適用範圍：`IMAGE_PROMPT_CONTRACT` 只管單一場景 prompt：使用者自帶場景的 image、新聞驅動時先寫的 goal scene、以及影片的 opening keyframe 靜態圖。新聞驅動 text2img 的六張最終 prompt 由 `IMAGE_MOMENT_SET_CONTRACT`（一個物件、六個姿勢與情緒、小角色）改寫，那條路線只繼承 goal scene 的場景與物件，機制不會直接進入六張；要把機制放進六個瞬間是另一個實驗（有 feeling／pose 驗證器與一物件限制），尚未做。影片 opening keyframe 現在也會收到機制與半幅例外，該邊界未實測（H3 是否能接上蒸氣變風景的首幀、半幅角色）。`IMAGE_PROMPT_QUALITY_CLAUSE` 仍無條件寫「小角色」，比契約的例外更嚴；同題對照時已附該 clause，大 Dedede 仍勝出，故不改。
+適用範圍：`IMAGE_PROMPT_CONTRACT` 只管單一場景 prompt：使用者自帶場景的 image、以及影片的 opening keyframe 靜態圖。新聞驅動 text2img 不經過它：goal scene 由 `NEWS_IMAGE_THING_CONTRACT` 寫出，六張最終 prompt 由 `IMAGE_MOMENT_SET_CONTRACT`（一個關鍵事實、六個不同的東西與關係）改寫，機制不會直接進入六張。影片 opening keyframe 現在也會收到機制與半幅例外，該邊界未實測（H3 是否能接上蒸氣變風景的首幀、半幅角色）。`IMAGE_PROMPT_QUALITY_CLAUSE` 仍無條件寫「小角色」，比契約的例外更嚴；同題對照時已附該 clause，大 Dedede 仍勝出，故不改。
 
 寫手端：`IMAGE_PROMPT_CONTRACT` 的 Concept 與 Scale 已寫入以上機制與例外。
 
@@ -86,6 +86,37 @@ AIMediaPrompt 範本對 Krea2 的適用度（範例原文、單 seed、1024×102
 - 評價依據是使用者目視，不是自動評分。
 
 簡短英文字樣是可用的槓桿，但生產環境仍維持「不寫字」：影片路徑未測，中文觀眾也不會看英文字樣；要開放前需先測影片路徑。
+
+### 2.0.2 收集的「精緻感」與「可愛暴擊」怎麼做（2026-12-09，手寫 prompt 直接打本機 Krea2 的實測）
+
+對 253 個收集檔案逐張看，再用手寫 prompt 打 Krea2（四種畫布大小、八則新聞），八張全部接近收集水準。歸納成每張圖都有的六件事：
+
+1. **一個點子＝角色和一個大型物件的關係**：住進去（豆莢、冰盒、禮盒）、被它抱著（手掌、衣架）、疊成一排（壽司盒、杯裡的冰淇淋）、或縮成一點站在它畫成的世界裡。不是「角色在做新聞裡的事」。
+2. **媒材寫到可見的表面**：蠟筆在奶油紙上、水彩加彩色鉛筆、不透明水彩的筆觸、厚塗星空、粗黑線加半色調網點；每張只用一種，並寫出三個色名。
+3. **角色描述一次，但要具體**：Krea2 不認識 Spinni 這類冷門角色（畫成一般老鼠）；外觀要明寫（圓形粉紅、黑色橢圓眼加高光、腮紅、紅色小腳）。真實流程的外觀來自資料庫的 `role_description`。
+4. **尺寸隨點子變**：可愛暴擊是角色臉佔半個畫面以上的近景；世界感是細節很多的廣角。兩種都要有，不是一律縮小。
+5. **細節屬於那個東西**：豆莢的細毛與水珠、冰盒的霜與標籤色塊、衣架的針腳；分前景、中景、背景，單一光源有可見效果。
+6. **畫布要被填滿**：空白紙加一個小角色（舊流程 16:9 的樣子）就是「不精緻」；寫手必須知道畫布形狀。
+
+實測：正式畫布 512×640 與 1024×1280 的質感差異不大（細毛、筆觸都在），所以精緻感的差距主因是 prompt，不是解析度。
+
+已知限制（2026-12-09 十則新聞對照）：抽象新聞（股價、費率）靠日常物件才讀得懂；「搜救犬退役」這類有兩個關鍵事實的新聞，寫手可能只抓「全數過關」而丟掉狗；16:9 畫布容易讓近景被裁得擁擠。
+
+#### 雙角色
+
+使用者盲測（同 8 則新聞、同配對，各 48 張）：舊寫法接受 14 張，新寫法 22 張。新寫法要求兩個角色共用同一件東西、身體相觸或相疊、頭距不超過一個頭寬、一個行動一個用不同表情回應；舊的「依本性行動、回應改變下一步」是劇情因果，單張圖畫不出來。
+
+配對池的真實動物多數只有分類說明、沒有長相（`anime.anime_roles` 的 Creature 組），畫圖模型會把牠畫成主角的複製品，所以寫手要自己把體型、顏色和一個認得出的特徵寫進畫面。
+
+#### 角色放在最前面
+
+新聞組圖的寫手會花兩百多字描述那件東西和世界；角色外觀接在最後面時，Krea2 常漏畫角色或把第二個角色畫成主角的複製品。同 prompt、同 seed 只把外觀移到最前面，雙角色 24 張裡兩個都畫對的由約 10 張增到 22 張（作者目測，非使用者投票）。所以組圖一律用 `include_role_description` 把角色放在 prompt 開頭。
+
+#### 角色身體（本機 Krea2 同 prompt 換描述實測）
+
+- 畫錯身體的主因在資料庫的外觀描述，不在動作句子。Magolor 的「blue suit」會長出腿腳（6 張 4 張）；改寫成下襬收成圓底、浮在影子上方的長袍後 0/6，描述裡保留「no feet」字樣也是 0/6。影片策略靠「no feet／no mouth」字樣決定禁用詞，改描述時必須保留。
+- Waddle Dee 的小嘴沒有可靠解法：改情緒詞、改正面描述、改短描述都仍會出現；把描述改得太短（cream face）還會在童書畫風變成長鳥嘴的小雞。
+- Waddle Dee 的偏色來自 tan／honey 字樣；只換成 orange、orange-yellow 腳、tall dark oval eyes 而保留句型，形狀不變、多數回到橘色。
 
 ### 2.1 一個 visual thesis
 
@@ -329,7 +360,7 @@ explicitly required.
   - `expand_goal()` 與 `compose_prompt()` 的 image 請求都使用相同 contract；影片請求只把此 contract 套用到 opening keyframe，時間動作仍留在 video prompt。必要角色會被提示在同一畫面形成可見互動，風格不能新增角色或道具。
   - LLM 產生的 image prompt 與 `expand_goal()` 的 template fallback 都會附上精簡品質要求。
 - 一般 text2img 會先展開 4–6 份完整 prompt，每份保留相同題材、角色和動作，改變構圖、視角、景深或焦點路徑，再由 `media.image.render_batch` 每份渲染一張。每個變體會檢查必須出現的主體名稱；LLM 不可用時使用六種明確構圖方向的模板。
-- 新聞驅動、沒有使用者自訂場景的 text2img 改走「六個小瞬間」：新聞只借一個它點名的物件，六張是角色對同一物件的六種不同姿勢與情緒（由物件本身的大小、形狀、軟硬、開口、用途推出），不再是同一場景的六種構圖。這條路線沒有模板 fallback，LLM 不可用時直接報錯。
+- 新聞驅動、沒有使用者自訂場景的 text2img 改走「六個不同的點子」（`IMAGE_MOMENT_SET_CONTRACT`）：第一個 LLM 呼叫只寫出文章的關鍵事實（關鍵字、數字或物件）和它變成的一個可觸摸的東西（`NEWS_IMAGE_THING_CONTRACT`，不寫構圖與尺度）；第二個呼叫為同一個關鍵事實寫六張圖，每張把它變成不同的東西（被它抱著、裝在裡面、穿戴、騎乘、疊成一排、或在它畫成的世界裡縮成一點），不得重複東西或關係，至少兩張角色大於畫面高度一半（臉與腮紅負責可愛）、至少兩張是細節豐富的廣角，每張依實際畫布形狀（呼叫端把 `Canvas: WxH (aspect)` 傳給寫手）填滿整個畫面；抽象事實（價格、指數、規則）改用人們最常聯想到的日常物件。每張 prompt 依序寫：媒材與三個色名、東西與關係與尺寸、姿勢與表情、前中後景各自屬於那個東西的細節、單一光源。這條路線沒有模板 fallback，LLM 不可用時直接報錯。
 - Text2Image2Video、啟用首幀審核的 Text2Video，以及 Native H3 Story／FL2VA 在產生多張首幀候選時，會用同一個 `agent.image.prompt_variants` 為候選各寫一份構圖 prompt，再交給 `media.image.render_batch`。變體維持相同角色、場景與凍結起始狀態；既有影片 prompt 繼續單獨描述後續動作。審核重試會沿用這個首幀流程並套用審核意見。
 - Native H3 L2VA 的文字生圖圖像是末幀生成的身份來源，Ref2VA 的自動生圖圖像是參考素材；兩者不當成影片首幀候選處理。
 - `agentic/src/agentic/skills/comfy_image.py`、與 `agentic/src/agentic/skills/agent_primitives.py`

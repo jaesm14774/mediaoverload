@@ -198,6 +198,7 @@ def _snowflake_id(offset_seconds: float = 0.0) -> int:
 class _SiteState:
     def __init__(self) -> None:
         self.fb_posts: list[dict[str, object]] = []
+        self.group_paths: list[str] = []
         self.x_posts: list[dict[str, object]] = []
         self.x_ids: list[int] = []
         self.fb_draft = ""
@@ -249,6 +250,22 @@ def _serve_social_pages() -> Iterator[tuple[str, _SiteState]]:
         def do_GET(self) -> None:
             if self.path.startswith("/fb/checkpoint"):
                 self._send_html(_CHECKPOINT_HTML)
+            elif self.path.startswith("/groups/11111111/"):
+                self.send_response(302)  # numeric group that bounces to another group
+                self.send_header("Location", "/groups/22222222/")
+                self.end_headers()
+            elif self.path.startswith("/groups/"):
+                state.group_paths.append(self.path)
+                self._send_html(
+                    _FACEBOOK_HTML.replace("在想些什麼？</span>", "留個言吧……</span>", 1)
+                    # The real group composer shows one counter button ("相片／影片，已新增N張／段")
+                    # and a single remove-all button, never per-photo remove buttons.
+                    .replace(
+                        'aria-label="${n.endsWith(".mp4") ? "移除影片" : "移除相片"}">x</div>',
+                        'aria-label="${n === state.files[0] ? "相片／影片，已新增" + state.files.length + "張／段" : "移除貼文附件"}">x</div>',
+                    )
+                    .replace("__DRAFT__", state.fb_draft)
+                )
             elif self.path.startswith("/fb"):
                 self._send_html(_FACEBOOK_HTML.replace("__DRAFT__", state.fb_draft))
             elif self.path.startswith("/x/logged-out"):
@@ -429,6 +446,71 @@ class BrowserCdpPublishingTests(unittest.TestCase):
         self.assertIn("卡比今天也在散步", str(state.fb_posts[0]["text"]))
         self.assertIn("#Kirby", str(state.fb_posts[0]["text"]))
         self.assertEqual(state.fb_posts[0]["files"], ["kirby_scene.png"])
+
+    def test_user_given_a_group_id_when_publishing_to_facebook_group_then_the_group_composer_posts_and_records_the_group(
+        self,
+    ) -> None:
+        """Given a numeric group id When publishing to facebook_group Then the group page composer posts with a group receipt and check mode posts nothing."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            config = BrowserCdpConfig(
+                cdp_url=cdp_url,
+                facebook_url=f"{base_url}/fb",
+                action_delay_seconds=0.0,
+                screenshot_dir=self.output_root / "screenshots",
+            )
+            ready = publish_via_browser(
+                "facebook_group",
+                caption="群組預檢",
+                media_paths=[str(self.image_path)],
+                config=config,
+                submit=False,
+                group_id="3208727879422567",
+            )
+            self.assertEqual(state.fb_posts, [])
+            receipt = publish_via_browser(
+                "facebook_group",
+                caption="卡比今天也在散步",
+                hashtags="#Kirby",
+                media_paths=[str(self.image_path)],
+                config=config,
+                group_id="3208727879422567",
+            )
+
+        self.assertEqual(ready["status"], "ready")
+        self.assertEqual(ready["details"]["group_id"], "3208727879422567")
+        self.assertEqual(state.group_paths, ["/groups/3208727879422567/"] * 2)  # the page really requested
+        self.assertEqual(receipt["status"], "published")
+        self.assertFalse(receipt["verified"])  # submission proven, publication (approval queue) is not
+        self.assertEqual(receipt["visibility"], "group")
+        self.assertEqual(receipt["details"]["group_id"], "3208727879422567")
+        self.assertEqual(len(state.fb_posts), 1)
+        self.assertIn("卡比今天也在散步", str(state.fb_posts[0]["text"]))
+
+    def test_user_given_a_group_id_that_is_not_a_plain_number_when_publishing_then_nothing_is_attempted(self) -> None:
+        """Given a missing, URL-shaped, or misplaced group id Then the call is refused before any browser is touched."""
+        config = BrowserCdpConfig(cdp_url="http://127.0.0.1:1", action_delay_seconds=0.0)
+        for bad in ("", "abc", "https://www.facebook.com/groups/123456", "123/../456"):
+            with self.assertRaises(ValueError):
+                publish_via_browser("facebook_group", caption="x", config=config, group_id=bad)
+        with self.assertRaises(ValueError):
+            publish_via_browser("facebook_group", caption="x", config=config, group_id="３２０８７２７８７９４２２５６７")
+        with self.assertRaises(ValueError):
+            publish_via_browser("twitter", caption="x", config=config, group_id="3208727879422567")
+
+    def test_user_given_a_group_page_that_redirects_to_another_group_when_publishing_then_nothing_is_typed(self) -> None:
+        """Given a group URL that lands on a different numeric group Then the publisher refuses before touching the composer."""
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+            config = BrowserCdpConfig(
+                cdp_url=cdp_url,
+                facebook_url=f"{base_url}/fb",
+                action_delay_seconds=0.0,
+                screenshot_dir=self.output_root / "screenshots",
+            )
+            with self.assertRaises(BrowserCdpError):
+                publish_via_browser(
+                    "facebook_group", caption="x", config=config, submit=False, group_id="11111111"
+                )
+        self.assertEqual(state.fb_posts, [])
 
     def test_user_given_logged_in_chrome_cdp_when_publishing_to_twitter_then_tweet_and_media_are_posted_with_receipt(
         self,

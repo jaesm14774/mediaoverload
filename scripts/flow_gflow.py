@@ -5,7 +5,7 @@
   python scripts/flow_gflow.py run  <handoff_dir> <seq> [--project ID] [--dry-run]
 
 Hard rules carried over from the mediaoverload-flow skill (never relaxed here):
-  * image model nano2 (Nano Banana 2.1), never nano-pro; no prompt tools
+  * image model nano3 (Nano Banana 3), never nano2 or nano-pro; no prompt tools
   * video model omni-1.2 at 360p, no upscale, no Veo, count 1
   * --max-credits is the request's own credit figure; a quote above it is refused before submit
   * Omni 1.2 + end frame is capped at 10 s by Flow (above that it drops the end frame), so the
@@ -60,7 +60,7 @@ def video_aspect(raw: str) -> str:
 def serve_image(req: dict, out: Path, seq: int, project: str, dry: bool) -> int:
     for index in range(1, max(1, int(req.get("count") or 1)) + 1):
         target = out / f"{seq:04d}_{index:02d}.png"
-        argv = ["gflow", "image", "t2i", str(req["prompt"]).replace("\n", " "), "--model", "nano2",
+        argv = ["gflow", "image", "t2i", str(req["prompt"]).replace("\n", " "), "--model", "nano3",
                 "--aspect", image_aspect(req.get("aspect", "16:9")), "--count", "1", "--out-file", str(target)]
         if project:
             argv += ["--project", project]

@@ -17,7 +17,7 @@ social_media:
       enabled: true
 ```
 
-角色設定中的 `enabled: true` 讓平台可供發布。命令列上的平台參數只會縮小本次目標，不會啟用設定裡關閉的平台。X 使用 Chrome 登入狀態，不需要填 Twitter API 金鑰。
+角色設定中的 `enabled: true` 讓平台可供發布；Kirby 目前把 `facebook_profile` 設為 `false`，下面範例中的個人檔案目標要先改回 `true` 才會發出。命令列上的平台參數只會縮小本次目標，不會啟用設定裡關閉的平台。X 使用 Chrome 登入狀態，不需要填 Twitter API 金鑰。
 
 ## 2. 啟動專用 Chrome 與 bridge
 
@@ -99,5 +99,15 @@ Set-Location $RepoRoot
 - X 文案會依 280 加權字上限處理，最多發布 4 個媒體檔。
 - 若結果是 `unconfirmed`，先到 X 或 Facebook 個人頁確認貼文是否已出現，再手動補發；不要直接重跑整個發布流程，以免重複發文。
 - 登入失效或遇到平台驗證時，使用 `--show-chrome` 親自處理。失敗截圖會放在 `logs/browser_cdp/`。
+
+## 6. 發到 Facebook 社團
+
+社團不在角色流程內，需要自己呼叫發布器（帳號必須已加入該社團）。先用 `submit=False` 預檢，確認後再改成 `True`：
+
+```powershell
+.\agentic\.venv\Scripts\python.exe -c "from agentic.tools.browser_cdp import publish_via_browser; print(publish_via_browser('facebook_group', caption='hello', media_paths=['output/kirby/ready/post.png'], group_id='123456789012345', submit=False))"
+```
+
+收據的 `verified` 一律是 `false`；到社團確認貼文可見（或在審核佇列）後再算完成。
 
 系統邊界與收據判定見 [Chrome CDP 社群發布架構](browser-cdp-architecture.md)。

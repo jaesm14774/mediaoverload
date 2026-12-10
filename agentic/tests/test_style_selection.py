@@ -91,12 +91,12 @@ def test_user_given_imported_and_character_styles_when_reading_the_config_then_b
 
 
 def test_user_given_styles_adapted_from_handraw_when_reading_the_catalog_then_the_upstream_author_is_credited():
-    """User Given styles adapted from the handraw-style repository When reading the catalog Then the upstream author and repository are credited and the styles are enabled for random selection."""
+    """User Given styles adapted from the handraw-style repository When reading the catalog Then the upstream author and repository are credited and the kept styles are enabled for random selection."""
     state = StyleLibrary().snapshot()
     credit = state["source"]["adapted_from"]
     assert credit["author"] == "yang0"
     assert credit["repository"] == "https://github.com/yang0/handraw-style"
-    assert set(HANDRAW_ADAPTED_STYLE_IDS) <= set(state["enabled_ids"])
+    assert {"crayon_storybook", "marker_pastel"} <= set(state["enabled_ids"])
 
 
 @pytest.mark.parametrize("style_id", CHARACTER_STYLE_IDS)
@@ -301,18 +301,23 @@ def test_user_given_a_character_that_defines_its_own_styles_when_starting_a_run_
 REFERENCE_FOLDER_STYLES = {
     "10 glowing epic poster": "cinematic_painterly",
     "11 ink wash and woodblock": "ink_wash_frame",
-    "11 tarot gold frame": "tarot_gold_frame",
     "12 cozy game diorama": "cozy_game_diorama",
 }
 
 
 @pytest.mark.parametrize("style_id", REFERENCE_FOLDER_STYLES.values(), ids=REFERENCE_FOLDER_STYLES.keys())
 def test_user_given_each_reference_folder_when_a_style_is_drawn_then_that_look_is_in_the_pool_with_its_composition_and_palette(style_id):
-    """User Given the reference folders for epic posters, ink and tarot prints, and game dioramas When any style can be drawn at random Then each of those looks is enabled and states its own composition and palette."""
+    """User Given the reference folders for epic posters, ink prints, and game dioramas When any style can be drawn at random Then each of those looks is enabled and states its own composition and palette."""
     state = StyleLibrary().snapshot()
     by_id = {style["id"]: style for style in state["styles"]}
     assert style_id in state["enabled_ids"]
     assert by_id[style_id]["composition"] and by_id[style_id]["palette"]
+
+
+def test_user_given_styles_the_creator_voted_out_when_a_style_is_drawn_then_they_are_not_in_the_pool():
+    """User Given the tarot and cut-paper looks lost the creator's blind vote When any style can be drawn at random Then neither is enabled."""
+    enabled = set(StyleLibrary().snapshot()["enabled_ids"])
+    assert not {"tarot_gold_frame", "cut_paper_collage"} & enabled
 
 
 PHOTO_OR_RENDER_CATEGORIES = {"Photography", "3D & Render", "Commercial & Editorial"}
