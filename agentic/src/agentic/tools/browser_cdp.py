@@ -32,6 +32,12 @@ _FB_TRIGGER = (
     'div[role="button"]:has-text("在想些什麼")',
     'div[role="button"]:has-text("What\'s on your mind")',
 )
+# Group pages use a different composer trigger ("Write something..."), not the profile's.
+_FB_GROUP_TRIGGER = (
+    'div[role="button"]:has-text("留個言吧")',
+    'div[role="button"]:has-text("Write something")',
+)
+_FB_GROUP_ID = re.compile(r"[0-9]{5,20}")  # ASCII digits only (\d accepts full-width digits)
 _FB_LOGGED_OUT = ('input[name="email"]', 'input[name="pass"]')
 _FB_AUTH_URLS = ("/login", "/checkpoint", "two_step_verification", "/recover")
 _FB_EDITOR = '[role="textbox"][contenteditable="true"]'
@@ -163,15 +169,24 @@ def publish_via_browser(
     media_paths: list[str] | tuple[str, ...] = (),
     config: BrowserCdpConfig | None = None,
     submit: bool = True,
+    group_id: str = "",
 ) -> dict[str, Any]:
     """Publish one post through either the host HTTP bridge or local Chrome CDP.
 
     With ``submit=False`` the composer is filled and checked but never submitted.
+    ``group_id`` is required for (and only valid with) ``facebook_group``; it must be
+    the numeric group id, never a URL.
     """
     cfg = config or BrowserCdpConfig.from_options()
     normalized = str(platform).strip().lower()
-    if normalized not in {"facebook_profile", "twitter"}:
+    if normalized not in {"facebook_profile", "twitter", "facebook_group"}:
         raise ValueError(f"Unsupported browser CDP platform: {platform}")
+    group_id = str(group_id or "").strip()
+    if normalized == "facebook_group":
+        if not _FB_GROUP_ID.fullmatch(group_id):
+            raise ValueError("facebook_group needs a numeric group_id")
+    elif group_id:
+        raise ValueError("group_id is only valid for facebook_group")
 
     if cfg.bridge_url:
         return _publish_via_bridge(
@@ -181,6 +196,7 @@ def publish_via_browser(
             media_paths=list(media_paths),
             config=cfg,
             submit=submit,
+            group_id=group_id,
         )
 
     missing = [str(path) for path in media_paths if not Path(path).is_file()]
@@ -197,6 +213,7 @@ def publish_via_browser(
             media_paths=resolved_media,
             config=cfg,
             submit=submit,
+            group_id=group_id,
         ).result()
 
 
@@ -208,6 +225,7 @@ def _publish_via_bridge(
     media_paths: list[str],
     config: BrowserCdpConfig,
     submit: bool,
+    group_id: str = "",
 ) -> dict[str, Any]:
     check_browser_health(config)
     headers = {"Content-Type": "application/json"}
@@ -226,6 +244,7 @@ def _publish_via_bridge(
                 "hashtags": hashtags or "",
                 "media_paths": media_paths,
                 "submit": submit,
+                **({"group_id": group_id} if group_id else {}),
             },
             timeout=timeout_seconds,
         )
@@ -261,6 +280,7 @@ def _run_cdp_publish(
     media_paths: list[str],
     config: BrowserCdpConfig,
     submit: bool,
+    group_id: str = "",
 ) -> dict[str, Any]:
     full_text = join_post_text(caption, hashtags)
     if not full_text and not media_paths:
@@ -279,6 +299,10 @@ def _run_cdp_publish(
                 "Connected Chrome instance has no active browser context"
             )
         page = _automation_page(browser.contexts[0], config)
+        if platform == "facebook_group":
+            return _publish_facebook_group(
+                page, full_text, media_paths, config, submit, group_id=group_id
+            )
         publisher = (
             _publish_facebook_profile if platform == "facebook_profile" else _publish_twitter
         )
@@ -518,6 +542,129 @@ def _publish_facebook_profile(
         media_count=len(media_paths),
         audience=audience,
     )
+
+
+_FB_GROUP_ATTACH_COUNT = re.compile(r"(\d+)")
+
+
+def _wait_for_group_attachments(
+    page: Page, dialog: Locator, expected: int, config: BrowserCdpConfig
+) -> None:
+    """Wait until the group composer reports ``expected`` attachments.
+
+    The group composer (observed 2026-12-08) has no per-photo remove buttons, only one
+    "移除貼文附件" button and an "相片／影片，已新增N張／段" counter button, so the profile
+    check on ``_FB_ATTACHMENT`` never fires there. Either signal is accepted.
+    """
+    deadline = time.monotonic() + (config.post_submit_timeout_ms / 1000.0)
+    counter = dialog.locator(
+        '[role="button"][aria-label^="相片／影片"], [role="button"][aria-label^="Photo/video"]'
+    )
+    while time.monotonic() < deadline:
+        try:
+            if dialog.locator(_FB_ATTACHMENT).count() >= expected:
+                return
+            if counter.count():
+                match = _FB_GROUP_ATTACH_COUNT.search(counter.first.get_attribute("aria-label") or "")
+                if match and int(match.group(1)) >= expected:
+                    return
+        except PlaywrightError:
+            pass
+        time.sleep(0.25)
+    raise _fail(page, "facebook_group", config, f"group composer never showed {expected} attachments")
+
+
+def _publish_facebook_group(
+    page: Page,
+    text: str,
+    media_paths: list[str],
+    config: BrowserCdpConfig,
+    submit: bool,
+    *,
+    group_id: str,
+) -> dict[str, Any]:
+    """Post into one Facebook group the logged-in account already belongs to.
+
+    Same flow as the profile composer, but opened from the group page. The group's
+    own rules (approval queue, required tags) are not modelled: a post that needs
+    admin approval may return no permalink and is then reported as unconfirmed,
+    which the caller must never auto-retry.
+    """
+    platform = "facebook_group"
+    origin = urlparse(config.facebook_url)
+    page.goto(
+        f"{origin.scheme}://{origin.netloc}/groups/{group_id}/", wait_until="domcontentloaded"
+    )
+    trigger = _wait_for_composer(
+        page,
+        platform,
+        config,
+        ready=_FB_GROUP_TRIGGER,
+        logged_out=_FB_LOGGED_OUT,
+        auth_urls=_FB_AUTH_URLS,
+    )
+    # Never type into a page that is not this group: a redirect (numeric id -> vanity
+    # slug is fine) must not land in a different numeric group or outside /groups/.
+    path = urlparse(page.url).path
+    segment = path.split("/groups/", 1)[1].split("/")[0] if "/groups/" in path else ""
+    if not segment or (segment.isdigit() and segment != group_id):
+        raise _fail(page, platform, config, f"group page mismatch, landed on {page.url}")
+    _human_pause(config)
+    trigger.click()
+    dialog = page.locator('div[role="dialog"]').filter(has=page.locator(_FB_EDITOR)).first
+    dialog.wait_for(state="visible")
+    _human_pause(config)
+
+    if dialog.locator(_FB_ATTACHMENT).count():
+        raise _fail(page, platform, config, "composer already holds a leftover attachment")
+    editor = dialog.locator(_FB_EDITOR).first
+    editor.click()
+    if editor.inner_text().strip():
+        page.keyboard.press("ControlOrMeta+a")
+        page.keyboard.press("Delete")
+    _type_multiline(page, text)
+    _human_pause(config)
+
+    if media_paths:
+        dialog.locator('input[type="file"]').first.set_input_files(media_paths)
+        _wait_for_group_attachments(page, dialog, len(media_paths), config)
+        _human_pause(config)
+
+    submit_btn = dialog.locator(_FB_SUBMIT).first
+    submit_btn.wait_for(state="visible")
+    _wait_for_enabled(submit_btn, timeout_ms=config.post_submit_timeout_ms)
+    if _letters(editor.inner_text()) != _letters(text):
+        raise _fail(page, platform, config, "composer text differs from the caption")
+
+    if not submit:
+        return _ready_report(platform, media_count=len(media_paths), group_id=group_id)
+
+    _human_pause(config)
+    try:
+        with page.expect_response(
+            _is_facebook_create_response, timeout=config.post_submit_timeout_ms
+        ) as pending:
+            submit_btn.click()
+        body = pending.value.text()
+    except PlaywrightError as exc:
+        raise _unconfirmed(page, platform, config, str(exc)) from exc
+    try:
+        post_url, post_id = _facebook_story_reference(body)
+    except Exception as exc:  # noqa: BLE001 - the post was already submitted
+        raise _unconfirmed(page, platform, config, f"Unreadable create response: {exc}") from exc
+    if not (post_url or post_id):
+        raise _unconfirmed(page, platform, config, f"Create response: {body[:300]}")
+    receipt = _receipt(
+        platform,
+        post_url=post_url,
+        external_id=post_url or post_id,
+        visibility="group",
+        media_count=len(media_paths),
+        group_id=group_id,
+        note="Group posts may sit in an admin approval queue; confirm it is visible in the group.",
+    )
+    receipt["verified"] = False  # the create response proves submission, not publication
+    return receipt
 
 
 def _facebook_audience(dialog: Locator) -> str:

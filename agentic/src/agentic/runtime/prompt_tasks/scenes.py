@@ -374,61 +374,71 @@ def _news_premise_contract(*, pair: bool) -> str:
     )
 
 
+NEWS_IMAGE_THING_CONTRACT = (
+    "This scene is the seed of a set of pictures, so write three plain sentences and nothing about framing: the article's one key "
+    "fact, meaning its own key word, number, or object, with one physical thing it can turn into, made touchable and sized so "
+    "the character can be inside it, on it, held by it, or part of it, rather than a literal report of what people did; "
+    "what the character does with that thing, with one feeling that reads from its face and whole body; and the selected medium "
+    "with two or three observable surface cues. Leave canvas, scale, and composition to the picture writer. "
+)
+
 NEWS_PREMISE_CONTRACT = _news_premise_contract(pair=False)
 NEWS_PAIR_PREMISE_CONTRACT = _news_premise_contract(pair=True)
 
 def _image_moment_set_contract(*, pair: bool) -> str:
-    """One carousel of frozen beats; a pair's beats are the two answering each other."""
+    """Six different pictures that all carry one key fact of the source, made like a fan-art collection."""
 
     cast = "the two characters" if pair else "the character"
     return (
-        "Return exactly the requested number of image prompts. Together they are one carousel that tells, in time order, how "
-        f"{cast} {'go' if pair else 'goes'} through the one happening the goal scene takes from the source, "
-        f"{'together, ' if pair else ''}with the same object or place in "
-        "every picture, so every picture is still about what the source reports. Spread the prompts along that time line "
-        "from before the happening, through its start and its peak, to what it leaves behind and how "
-        f"{'the two end up with each other' if pair else 'the character ends up'}. "
+        "Return exactly the requested number of image prompts. Together they are six different pictures that all carry the one "
+        "key fact the goal scene takes from the source (its key word, number, or object), each made like a piece from a collection "
+        "of hand-drawn fan illustrations: one clever idea, rich small detail, and "
+        f"{'two characters' if pair else 'a character'} that is instantly cute. Each picture turns that key fact into a different "
+        "physical thing that can be touched, packed, worn, ridden, held, or lived in, takes the thing from the key fact's own "
+        "meaning, shape, size, softness, openings, weight, and temperature, and shows "
         + (
-            "Each prompt is one frozen beat of the two answering each other, and each beat changes what both bodies are doing "
-            "to and with each other and what each one feels: "
+            "the two characters sharing that thing in one gesture that reads in one second: the thing sits between them, their "
+            "bodies touch or overlap, both are on it, in it, or holding it, and their heads are no more than one head-width apart. "
+            "One of them acts on the thing or on the other, and the other answers with a visibly different feeling on its face, "
+            "so the two faces differ and each looks at the thing or at the other, never both at the viewer. "
+            "Draw both as cute illustrated characters in the selected medium, a real animal or a character from another franchise "
+            "included, keeping what makes each one itself: its body shape, colours, and most defining feature. When a listed "
+            "description is only a note about a species and says nothing about how it looks, write its shape, colours, and one "
+            "unmistakable feature into the pose sentence, so it can never be mistaken for a copy of the other character. "
             if pair
-            else "Each prompt is one frozen beat, and each beat changes what the character's whole body is doing and what it feels: "
+            else f"{cast} in one clear relation to it that reads in one second, such as {cast} being held by it, packed inside it, "
+            "standing in for part of it, riding it, wearing it, stacked or repeated within it, or a tiny figure in a whole world "
+            "painted out of it. "
         )
-        + "the pose, the silhouette, and the face in one prompt must not fit any other prompt. "
+        + "When the key fact is abstract, such as a price, an index, or a rule, use the plainest everyday object people associate with it, never a landscape or architecture standing for the idea. No two pictures share a thing or a relation. The goal scene fixes the key fact only; its framing and "
+        "scale do not bind the pictures. Make the sizes differ too: at least two pictures are close and large, with "
+        f"{cast} filling more than half of the frame height so the face and cheeks carry the cuteness, and at least two are "
+        f"wide, with {cast} no smaller than one third of the frame height inside a world rich in detail, because a tiny figure "
+        "reads as pasted on. "
+        "Fill two fields for each item: feeling, one or two words that no other item shares, and pose, "
         + (
-            "Standing side by side, or both only holding or looking at the object, is never a beat. "
+            "fourteen to twenty-six words on what each of the two bodies is doing and where they touch each other and the object, "
+            "written so that the joined silhouettes of any two poses filled in solid black could be told apart. "
             if pair
-            else "Standing and holding the object is never a beat. "
+            else "ten to eighteen words on what the whole body is doing, written so that the silhouettes of any two poses filled in "
+            "solid black could be told apart. "
         )
-        + "Fill two fields for each item: feeling, one or two words that no other item shares, and pose, "
+        + "Each feeling reads from the silhouette and face alone at thumbnail size. Write each prompt in this order: one "
+        "sentence naming the selected medium with two or three observable surface cues and three named colours of its palette; "
+        f"one sentence stating the thing, the relation, and how large {cast} {'are' if pair else 'is'} in the frame; the pose field word "
+        f"for word, then the {'faces' if pair else 'face'}; then the thing and the world around it, with four to six concrete "
+        "small details that belong to that thing, spread over a foreground, a midground, and a background; then one light "
+        "source and what it visibly does. The picture fills the canvas shape it is given edge to edge, composed for that shape, "
+        "and leaves no empty margin unless the picture is one sticker-like figure. "
         + (
-            "fourteen to twenty-six words on what each of the two bodies is doing and where they touch or pass the object "
-            "between them, written so that the joined silhouettes of any two poses filled in solid black could be told apart. "
-            "Use the object's own physical properties, such as its size against the characters, its shape, softness, "
-            "openings, weight, and temperature, to find what each body does with it at each beat and how one move hands the "
-            "object or the moment to the other. "
+            "The picture holds exactly the two named characters, one figure for each of the two cast slots, and that thing; "
             if pair
-            else "ten to eighteen words on what the whole body is doing, written so that the silhouettes of any two poses filled in solid "
-            "black could be told apart. Use the object's own physical properties, such as its size against the character, its "
-            "shape, softness, openings, weight, and temperature, to find what the body does with it at each beat. "
+            else "The picture holds exactly the named character, repeated only when the relation is repetition, and that thing; "
         )
-        + "Each feeling reads from the silhouette and face alone at thumbnail size. Write each prompt in this order: the pose field word "
-        f"for word, then the {'faces' if pair else 'face'}, then the object, then one sentence for the world, then one sentence naming the selected "
-        "medium with two or three observable surface cues. The world sentence puts "
-        f"{cast} in the same setting in every prompt, copied from the goal scene and never dropped, with one light source and a cast shadow under "
-        f"{'each character' if pair else 'the character'}, and states that "
-        + (
-            "the two characters together are small, about one third of the frame height, placed off-center"
-            if pair
-            else "the character is small, about one quarter of the frame height, placed off-center"
-        )
-        + ", so the world is the main subject with open space around it and the silhouette and face still read. The picture holds "
-        + ("exactly the two named characters, one figure for each of the two cast slots, " if pair else "exactly the named characters, once each, ")
-        + "and that one object; it has no writing, numbers, labels, or signs, and no "
-        "other prop, creature, or person. Nothing in it reports or implies anything about a real person. Name every "
-        "required subject by its exact name in every prompt without describing its looks, because the renderer adds the "
-        "appearance once, and keep the same medium and style in all of them. Give each item a short unique label and a "
-        "presentation that names its beat, feeling, and pose in a few words."
+        + "it has no other creature or person, and any label, sign, or screen is a simple icon with no writing or numbers. "
+        "Nothing in it reports or implies anything about a real person. Name every required subject by its exact name in every "
+        "prompt without repeating a look its description already gives, because the renderer adds that appearance once, and keep "
+        "the same medium and style in all of them. Give each item a short unique label and a presentation that names its thing, relation, size, and feeling."
     )
 
 
@@ -781,7 +791,7 @@ def generate_autonomous_scene_prompt(
                 (
                     f"Video action direction: {VIDEO_MOTION_DIRECTION}"
                     if requires_video_motion_direction(media_type)
-                    else IMAGE_PROMPT_CONTRACT
+                    else (NEWS_IMAGE_THING_CONTRACT if news_grounding_required else IMAGE_PROMPT_CONTRACT)
                     if media_type == "image"
                     else ""
                 ),
@@ -930,7 +940,7 @@ def expand_goal(
     # so its candidates are different moments rather than layouts of one scene.
     moment_set = image_prompt_request and news_grounding_required
     news_grounding_contract = (
-        "Every prompt stays inside the one happening the goal scene takes from the source; add no other fact from it."
+        "Every prompt carries the key fact the goal scene takes from the source; add no other fact from it."
         if moment_set
         else
         f"{news_grounding_anchor_clause(news_context)} "
@@ -1098,6 +1108,12 @@ def expand_goal(
                 keyframe_treatment,
                 f"Style: {selected_style}",
                 f"Duration seconds: {goal.duration_seconds}",
+                (
+                    f"Canvas: {goal.constraints.get('canvas_width')}x{goal.constraints.get('canvas_height')} "
+                    f"({goal.constraints.get('canvas_aspect_ratio')}); compose every picture to fill this shape."
+                    if moment_set and goal.constraints.get("canvas_aspect_ratio")
+                    else ""
+                ),
                 f"News context JSON: {json.dumps(goal.constraints.get('news_context', {}), ensure_ascii=False)}",
                 reference_directive,
                 reference_motion_directive,
@@ -1152,10 +1168,9 @@ def expand_goal(
             fallback["prompt_sets"] = payload["prompt_sets"]
             if moment_set:
                 # These prompts already state their own scale and cast rules.
-                identity = include_role_description("", goal).rstrip(".")
+                # The cast goes first: Krea 2 drops or clones characters described after a long scene.
                 for prompt_set in fallback["prompt_sets"]:
-                    if identity and identity.casefold() not in prompt_set["prompt"].casefold():
-                        prompt_set["prompt"] = f"{prompt_set['prompt'].rstrip()} {identity}."
+                    prompt_set["prompt"] = include_role_description(prompt_set["prompt"], goal)
                     prompt_set["self_contained"] = True
             fallback["prompt"] = fallback["prompt_sets"][0]["prompt"]
             fallback["opening_keyframe_prompt"] = fallback["prompt"]

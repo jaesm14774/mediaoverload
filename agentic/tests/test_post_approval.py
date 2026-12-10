@@ -23,7 +23,7 @@ from agentic.skills.agent_social import AgentSocialSkills
 from agentic.tools.context_services import DiscordHumanReviewService
 from agentic.tools.social_services import SocialServiceTools
 
-PLATFORMS = ["instagram_graph", "facebook", "threads", "youtube", "twitter", "facebook_profile"]
+PLATFORMS = ["instagram_graph", "facebook", "threads", "youtube", "twitter"]
 
 # Stands in for the real upscale step; argv[1] picks the behaviour.
 FAKE_COMMAND = textwrap.dedent(

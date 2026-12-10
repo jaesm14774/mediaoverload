@@ -197,8 +197,8 @@ generation:
   # `python scripts/strategy_acceptance.py`.
   generation_type_weights:
     serial_video: 1
-    text2img: 2
-    text2image2video: 0.1
+    text2img: 1
+    # text2image2video: 0.5
     native_h3_story: 0.5
     # native_h3_t2v_story: 0.1
     # native_h3_fl2va_story: 0.1
@@ -206,7 +206,7 @@ generation:
     # native_h3_l2va_story: 0.1
     # native_h3_ref2va: 0.1
     # text2image2native_h3_ref2va: 0.1
-    sticker_pack: 0.5
+    sticker_pack: 0.1
     story_card: 1
     series_carousel: 0.5
     game_sprite: 0.5
@@ -245,5 +245,5 @@ social_media:
       enabled: true
 
     facebook_profile:
-      # Personal timeline, same Chrome.
-      enabled: true
+      # Personal timeline, same Chrome. Off: only the page (facebook) gets posts.
+      enabled: false

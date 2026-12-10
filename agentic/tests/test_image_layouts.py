@@ -16,8 +16,8 @@ def test_user_given_an_illustration_set_when_variants_are_planned_then_each_has_
         assert presentation in scenes.IMAGE_VARIANT_RESPONSE_CONTRACT
 
 
-def test_user_given_a_news_brief_when_the_scene_prompt_is_requested_then_the_writer_gets_the_illustration_contract():
-    """User Given a news-grounded image request When the first scene prompt is written Then the writer is told to keep characters small and to leave out signs, price tags, and captions or draw them without writing."""
+def test_user_given_a_news_brief_when_the_scene_prompt_is_requested_then_the_writer_is_asked_for_the_key_fact_as_a_touchable_thing_and_no_framing():
+    """User Given a news-grounded image request When the first scene prompt is written Then the writer is asked for the article's key fact turned into one touchable thing and is told to leave framing and scale to the picture writer."""
     sent = []
 
     class Manager:
@@ -29,8 +29,8 @@ def test_user_given_a_news_brief_when_the_scene_prompt_is_requested_then_the_wri
 
         def generate_json(self, manager, system, user_prompt, **kwargs):
             sent.append(user_prompt)
-            return {"prompt": "A small Kirby under an umbrella.", "creative_seed": "1", "source": "n/a",
-                    "source_anchors": [{"source_excerpt": "rain", "visual_mapping": "A small Kirby under an umbrella."}]}
+            return {"prompt": "Kirby sits inside a giant raincoat pocket.", "creative_seed": "1", "source": "n/a",
+                    "source_anchors": [{"source_excerpt": "rain", "visual_mapping": "Kirby sits inside a giant raincoat pocket."}]}
 
         def mark_payload(self, payload):
             return payload
@@ -43,8 +43,30 @@ def test_user_given_a_news_brief_when_the_scene_prompt_is_requested_then_the_wri
         news_context={"title": "Heavy rain hits the north", "keyword": "rain", "content": "Rain all weekend."},
         news_grounding_required=True,
     )
-    assert sent and IMAGE_PROMPT_CONTRACT in sent[0]
-    assert "no writing" in sent[0]
+    assert sent and scenes.NEWS_IMAGE_THING_CONTRACT in sent[0]
+    assert IMAGE_PROMPT_CONTRACT not in sent[0]
+    assert "Leave canvas, scale, and composition to the picture writer" in sent[0]
+
+
+def test_user_given_a_news_driven_image_run_when_the_set_is_requested_then_each_picture_is_a_different_thing_with_close_and_wide_sizes_filling_the_canvas():
+    """User Given a bare news-driven image run When the six candidates are requested Then the writer is told that each picture turns one key fact into a different touchable thing, that at least two are close and large and two wide, and that every picture fills the canvas shape it is given."""
+    writer = _SetWriter(_six_moments())
+
+    scenes.expand_goal(
+        writer,
+        _image_goal(
+            news_grounding_required=True, news_context=NEWS,
+            canvas_width=512, canvas_height=640, canvas_aspect_ratio="4:5",
+        ),
+        "pastel", [],
+    )
+
+    asked = writer.sent[0]
+    assert "No two pictures share a thing or a relation" in asked
+    assert "at least two pictures are close and large" in asked and "at least two are wide" in asked
+    assert "Canvas: 512x640 (4:5); compose every picture to fill this shape." in asked
+    assert "quarter" not in scenes.IMAGE_MOMENT_SET_CONTRACT
+    assert "no smaller than one third of the frame height" in asked
 
 
 def test_user_given_an_image_brief_when_the_writer_is_briefed_then_the_picture_is_built_on_one_mechanism_the_brief_offers():
@@ -206,8 +228,8 @@ def test_user_given_a_beat_whose_prompt_leaves_out_its_own_pose_when_candidates_
         _plan_moments(payload)
 
 
-def test_user_given_a_news_driven_image_run_when_the_writer_is_briefed_then_it_must_give_every_beat_its_own_feeling_and_pose_and_keep_the_character_small():
-    """User Given a news-driven image run When the writer is briefed Then each beat must carry its own feeling and pose, and the character stays small in a larger world with open space."""
+def test_user_given_a_news_driven_image_run_when_the_writer_is_briefed_then_it_must_give_every_beat_its_own_feeling_and_pose_and_let_the_design_set_the_size():
+    """User Given a news-driven image run When the writer is briefed Then each picture must carry its own feeling and pose, and the character is large in some pictures and small in a detailed world in others."""
     writer = _SetWriter(_six_moments())
 
     scenes.expand_goal(
@@ -216,7 +238,7 @@ def test_user_given_a_news_driven_image_run_when_the_writer_is_briefed_then_it_m
 
     asked = writer.sent[0]
     assert "feeling" in asked and "pose" in asked
-    assert "open space" in asked
+    assert "close and large" in asked and "world rich in detail" in asked
     assert "quiet plain background" not in asked
 
 
@@ -360,8 +382,8 @@ def test_user_given_beats_that_only_name_the_character_when_candidates_are_plann
         assert item["prompt"].casefold().count("small pink spherical creature") == 1
 
 
-def test_user_given_a_news_driven_image_run_when_the_writer_is_briefed_then_every_beat_must_carry_the_same_setting_and_the_character_size():
-    """User Given a news-driven image run When the writer is briefed Then every beat prompt must restate the one setting with its light and shadow and the character's small share of the frame, so no beat becomes a floating close-up."""
+def test_user_given_a_news_driven_image_run_when_the_writer_is_briefed_then_every_prompt_must_state_its_thing_relation_depth_and_light():
+    """User Given a news-driven image run When the writer is briefed Then every prompt must name its thing, relation and size, give foreground, midground and background detail that belongs to the thing, and one light source with a visible effect."""
     writer = _SetWriter(_six_moments())
 
     scenes.expand_goal(
@@ -369,6 +391,51 @@ def test_user_given_a_news_driven_image_run_when_the_writer_is_briefed_then_ever
     )
 
     asked = writer.sent[0]
-    assert "same setting in every prompt" in asked
-    assert "cast shadow" in asked
-    assert "one quarter of the frame height" in asked
+    assert "the thing, the relation, and how large" in asked
+    assert "foreground, a midground, and a background" in asked
+    assert "one light source and what it visibly does" in asked
+
+
+PAIR_WITH_SPECIES_NOTE = {
+    "interaction_contract": {"required": True},
+    "subjects": [
+        {"role": "primary", "name": "Kirby", "profile": MOMENT_PROFILE},
+        {"role": "secondary", "name": "Aoudad", "profile": {"role_description": "Aoudad: The Barbary sheep is a species of caprine native to North Africa."}},
+    ],
+}
+
+
+def test_user_given_a_second_character_described_only_by_a_species_note_when_the_set_is_briefed_then_the_writer_must_give_it_a_look_of_its_own():
+    """User Given a pair whose second character's profile says nothing about its looks When the news set is briefed Then the writer is asked to share one thing in touching contact, to keep what makes each character itself, and to write the unseen character's shape, colours and defining feature into the picture."""
+    payload = _six_moments()
+    for item in payload["prompt_sets"]:
+        item["prompt"] = item["prompt"].replace("drawing of Kirby", "drawing of Kirby and Aoudad")
+    writer = _SetWriter(payload)
+
+    scenes.expand_goal(
+        writer,
+        _image_goal(news_grounding_required=True, news_context=NEWS, subject_context=PAIR_WITH_SPECIES_NOTE),
+        "pastel",
+        [],
+    )
+
+    asked = writer.sent[0]
+    assert "bodies touch or overlap" in asked
+    assert "keeping what makes each one itself" in asked
+    assert "says nothing about how it looks" in asked
+    assert "shape, colours, and one unmistakable feature" in asked
+
+
+def test_user_given_a_long_news_picture_when_candidates_are_planned_then_who_is_in_it_is_read_before_the_scene():
+    """User Given a writer that spends many words on the shared thing and its world When the six candidates are planned Then every picture opens with who is in it and what they look like, so the characters are not lost at the end of a long description."""
+    result = scenes.expand_goal(
+        _SetWriter(_six_moments()),
+        _image_goal(news_grounding_required=True, news_context=NEWS, character_profile=MOMENT_PROFILE),
+        "pastel",
+        [],
+    )
+
+    for item in result["prompt_sets"]:
+        scene_starts = item["prompt"].index(item["pose"])
+        assert item["prompt"].casefold().index("small pink spherical creature") < scene_starts
+

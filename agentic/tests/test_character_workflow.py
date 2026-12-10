@@ -1305,10 +1305,12 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
                 self.kirby_config,
             ))
 
-        for platform in ("instagram_graph", "youtube", "twitter", "facebook_profile"):
+        for platform in ("instagram_graph", "facebook", "youtube", "twitter"):
             self.assertIn(platform, payload["constraints"]["platforms"])
         self.assertEqual(payload["character_config_summary"]["character_name"], "Kirby")
-        self.assertIn("facebook_profile", payload["character_config_summary"]["enabled_platforms"])
+        # The Facebook page gets posts; the personal profile is switched off.
+        self.assertNotIn("facebook_profile", payload["constraints"]["platforms"])
+        self.assertNotIn("facebook_profile", payload["character_config_summary"]["enabled_platforms"])
 
     def test_image_only_route_removes_youtube_from_publish_platforms(self) -> None:
         with patch(

@@ -1,6 +1,8 @@
 # Chrome CDP 社群發布架構
 
-本頁記錄透過本機 Chrome 發布至 X（設定名稱 `twitter`）和 Facebook 個人檔案（設定名稱 `facebook_profile`）的目前實作。Facebook 粉絲專頁使用 `facebook` 和 Graph API，是另一條發布路徑。
+本頁記錄透過本機 Chrome 發布至 X（設定名稱 `twitter`）和 Facebook 個人檔案（設定名稱 `facebook_profile`）的目前實作。Facebook 粉絲專頁使用 `facebook` 和 Graph API，是另一條發布路徑。Kirby 角色設定目前關閉 `facebook_profile`，只發粉絲專頁。
+
+同一支瀏覽器發布器另支援 `facebook_group`（以數字群組 id 發到帳號已加入的社團）。它只有 `publish_via_browser` 與 bridge 這兩個入口，角色設定、Discord 審核與排程流程都不會呼叫它。
 
 ## 執行路徑
 
@@ -14,8 +16,9 @@ Bridge 只接受 JSON 發文請求，並限制媒體路徑在 repo 的 `output/`
 ## 平台確認與收據
 
 - Facebook 個人檔案：程式攔截建立貼文的 `ComposerStoryCreateMutation` 回應，解析貼文連結或 ID 作為平台確認。收據記錄個人帳號當下的分享對象；發布流程不會修改該設定。
+- Facebook 社團：只接受 5–20 位 ASCII 數字的 `group_id`，落到別的數字社團或離開 `/groups/` 就在輸入前停止。建立回應只證明已送出（社團可能有管理員審核），收據固定為 `verified: false`、`visibility: group`；拿不到回應則回報 `unconfirmed`，不可自動重送。
 - X：程式在送出前讀取使用者個人頁既有貼文，送出後只接受新出現、時間符合本次發布且文字相符的貼文作為確認。
-- 只有取得平台確認才會建立 `verified: true` 的成功收據。已按下發佈但無法確認時會回報 `unconfirmed`。連載流程會阻止再次派送該集、該平台；先到平台個人頁確認是否已發出，再決定是否手動補發。
+- 個人檔案與 X 只有取得平台確認才會建立 `verified: true` 的成功收據。已按下發佈但無法確認時會回報 `unconfirmed`。連載流程會阻止再次派送該集、該平台；先到平台個人頁確認是否已發出，再決定是否手動補發。
 
 ## 文案與媒體限制
 
