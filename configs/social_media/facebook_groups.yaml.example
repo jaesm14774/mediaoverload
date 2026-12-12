@@ -1,0 +1,15 @@
+# 複製成 facebook_groups.yaml（已排除於 Git）後填入實際社團。
+# id：社團網址 /groups/ 後面的數字。lines：這個社團收哪幾條內容線（prompt、counterintuitive、news）。
+# 沒有流量的社團不要刪，改成 enabled: false 並寫下原因，之後才知道為什麼停發。
+facebook_groups:
+  - id: "100000000000001"
+    name: 範例社團 A
+    lines: [prompt]
+  - id: "100000000000002"
+    name: 範例社團 B
+    lines: [prompt, news]
+  - id: "100000000000003"
+    name: 範例社團 C（已停發）
+    lines: [counterintuitive]
+    enabled: false
+    disabled_reason: 30 天 2 篇各 19、29 次瀏覽，0 互動

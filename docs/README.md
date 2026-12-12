@@ -25,6 +25,7 @@
 - [llm-providers.md](llm-providers.md)：文字 LLM 供應商、備援鏈與 token 帳
 - [browser-cdp-architecture.md](browser-cdp-architecture.md)：Chrome CDP 發布路徑、平台確認與安全邊界
 - [post-approval-media.md](post-approval-media.md)：Discord 通過後換成高解析度影片再發佈的契約
+- [fb-distribution.md](fb-distribution.md)：Facebook 個人檔案先發、社團錯開改寫，以及原創與優惠驗證關卡
 
 ## guide
 

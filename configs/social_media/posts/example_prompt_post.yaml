@@ -1,0 +1,14 @@
+# 一篇貼文的發布設定；用 scripts/fb_distribute.py plan --post 這個檔案 先看排程。
+line: prompt
+hook: 被抓包的不是爸爸，是他藏了三年的小鴨
+body: |-
+  只要換兩個詞，就能讓任何人變成「人贓俱獲」的記者會現場。
+  四組範例在圖裡：爸爸配小鴨、奶奶配果醬罐、青少年配馬克杯、黃金獵犬配網球。
+  我的看法：這種模板最適合拿來做家人生日卡，比單純的搞笑圖更有梗。
+personal_note: 這種模板最適合拿來做家人生日卡，比單純的搞笑圖更有梗
+hashtags: "#AI繪圖 #提示詞 #Krea2"
+media: []
+prompt_en: Funny bright photo of a home-made police evidence press conference in a sunny living room, a <who> caught red-handed clutching an armful of <hoard>, children in toy police caps pointing at the culprit, cheerful colours, no text.
+openings:
+  "100000000000001": 家裡誰最會囤東西？用這個模板讓他上記者會
+  "100000000000002": 換兩個詞就能做的搞笑記者會，四組範例都附上

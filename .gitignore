@@ -49,3 +49,6 @@ dmypy.json
 .spyderproject
 .spyproject
 .ropeproject
+
+# Facebook 社團清單（含社團 id）
+configs/social_media/facebook_groups.yaml
