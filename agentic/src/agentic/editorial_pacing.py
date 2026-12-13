@@ -19,9 +19,10 @@ def motion_pacing_speeds(scores: list[float]) -> list[float]:
     peak = max(scores)
     if peak < FROZEN_MOTION:
         return [1.0] * len(scores)
-    reference = max(peak, ACTION_REFERENCE)
+    # Any beat already at or above ACTION_REFERENCE is active action and plays at 1.0x
+    # so one high-energy cut or burst never fast-forwards normal lively scenes.
     return [
-        HOLD_SPEED - (HOLD_SPEED - 1.0) * min(1.0, score / reference)
+        HOLD_SPEED - (HOLD_SPEED - 1.0) * min(1.0, score / ACTION_REFERENCE)
         for score in scores
     ]
 

@@ -207,6 +207,42 @@ def continuity_state_text(outline: str) -> str:
     return state or text
 
 
+def resolve_serial_opening_reference(
+    *,
+    episode_number: int,
+    serial_cast: str,
+    reference_manifest: Sequence[dict[str, Any]],
+    prior_ending_frame: str = "",
+) -> tuple[str, str]:
+    """Return (reference_image_path, reference_mode) for a solo serial episode opening keyframe.
+
+    Episode 1 anchors on the series' approved master identity reference image (`identity`).
+    Episode 2+ anchors on Episode N-1's actual rendered ending frame (`prior_episode_tail`) when
+    present on disk so setting, architecture, lighting, palette, protagonist, and prop state
+    continue seamlessly instead of inventing a disconnected room, falling back cleanly to the
+    master identity image if the tail file is unavailable. Multi-character episodes (`serial_cast`
+    non-empty) use Ref2VA directly and return ("", "").
+    """
+    if str(serial_cast or "").strip():
+        return "", ""
+    master_identity_path = next(
+        (
+            str(item.get("path") or "").strip()
+            for item in reference_manifest
+            if isinstance(item, dict)
+            and str(item.get("role") or "") in {"identity", "subject"}
+            and str(item.get("path") or "").strip()
+        ),
+        "",
+    )
+    prior_path = str(prior_ending_frame or "").strip()
+    if int(episode_number) > 1 and prior_path and Path(prior_path).is_file():
+        return prior_path, "prior_episode_tail"
+    if master_identity_path:
+        return master_identity_path, "identity"
+    return "", ""
+
+
 def _delta_to_json(delta: EpisodeDelta) -> dict[str, Any]:
     return {
         "adds": [[text, main] for text, main in delta.adds],
@@ -1646,6 +1682,28 @@ class SerialVideoStore:
             "automation_source_episode_id": "",
         }
 
+    def get_latest_episode_ending_frame(
+        self, series_id: str, before_episode_number: int
+    ) -> str:
+        """Return the active approved ending frame path for the latest episode before ``before_episode_number``."""
+        if int(before_episode_number) <= 1:
+            return ""
+        with self._connection(write=False) as connection:
+            row = connection.execute(
+                """SELECT r.path
+                   FROM reference_assets r
+                   JOIN episodes e ON e.episode_id = r.episode_id
+                   WHERE r.series_id = ?
+                     AND r.role = 'episode_end'
+                     AND r.status = 'active'
+                     AND e.is_current = 1
+                     AND e.episode_number < ?
+                   ORDER BY e.episode_number DESC, r.created_at DESC
+                   LIMIT 1""",
+                (str(series_id).strip(), int(before_episode_number)),
+            ).fetchone()
+        return str((row or {}).get("path") or "").strip()
+
     def set_series_lifecycle_status(
         self, series_id: str, status: str, *, note: str = ""
     ) -> None:
@@ -3076,6 +3134,21 @@ class SerialVideoStore:
             "h3_mode": segment["h3_mode"],
             "workflow_name": segment["workflow_name"],
         }
+        if ordinal == 1 and str(segment.get("h3_mode") or "").strip().lower() == "i2va":
+            raw_conditioning = json.loads(segment.get("conditioning_json") or "{}")
+            cond_items = raw_conditioning.get("conditioning") if isinstance(raw_conditioning, dict) else []
+            first_cond = cond_items[0] if isinstance(cond_items, list) and cond_items and isinstance(cond_items[0], dict) else {}
+            if first_cond.get("path") and first_cond.get("sha256"):
+                opening_path = self._validate_asset(first_cond["path"], first_cond["sha256"])
+                initial_node_outputs["opening-image-asset-check"] = {"ready": True}
+                initial_node_outputs["opening-frame-prompt-variants"] = {"prompt_sets": []}
+                initial_node_outputs["opening-keyframe"] = {"saved_files": [str(opening_path)]}
+                initial_node_outputs["opening-frame-review"] = {
+                    "human_decision": "accepted",
+                    "selected_assets": [str(opening_path)],
+                    "media_paths": [str(opening_path)],
+                    "frame_path": str(opening_path),
+                }
         if path != generated_path:
             initial_node_outputs[f"segment-trim-{ordinal:02d}"] = {
                 "video_path": str(path),
@@ -3123,7 +3196,7 @@ class SerialVideoStore:
             segments = connection.execute(
                 """SELECT s.*, r.generated_output_path, r.generated_output_sha256,
                           r.output_path, r.output_sha256, r.status AS render_status,
-                          r.h3_mode, r.workflow_name, rv.technical_status,
+                          r.h3_mode, r.workflow_name, r.conditioning_json, rv.technical_status,
                           rv.technical_json, rv.human_decision, rv.human_json,
                           rv.video_sha256, rv.stale AS review_stale
                    FROM segments s
@@ -3410,13 +3483,28 @@ class SerialVideoStore:
             if mode == "ref2va" and int(segment_number) == 1:
                 conditioning = self._verify_reference_bundle(connection, episode, conditioning_paths)
                 source_render_id = ""
+            elif mode == "i2va" and int(segment_number) == 1:
+                supplied = [_existing_file(path) for path in conditioning_paths]
+                if len(supplied) != 1:
+                    raise ValueError("Serial I2VA opening segment requires exactly one approved opening keyframe.")
+                opening_file = supplied[0]
+                conditioning = [
+                    {
+                        "path": str(opening_file),
+                        "sha256": _sha256(opening_file),
+                        "role": "episode_opening_keyframe",
+                    }
+                ]
+                source_render_id = ""
             elif mode == "i2va" and int(segment_number) > 1:
                 tail, source_render_id = self._verify_prior_tail(
                     connection, episode, int(segment_number), conditioning_paths
                 )
                 conditioning = [tail]
             else:
-                raise ValueError("Serial H3 requires Ref2VA for the first segment and I2VA for every continuation.")
+                raise ValueError(
+                    "Serial H3 requires Ref2VA or opening-keyframe I2VA for the first segment and I2VA for every continuation."
+                )
 
             self._invalidate_after_segment(connection, episode, segment)
             attempt_count = connection.execute(

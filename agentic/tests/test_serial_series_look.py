@@ -81,6 +81,67 @@ def test_user_given_many_series_when_their_looks_are_drawn_then_each_uses_an_ena
     assert {look["canvas"]["id"] for look in looks} <= set(CANVAS_PROFILES)
 
 
+def test_user_given_multi_device_canvases_when_a_serial_look_is_drawn_then_landscape_square_and_portrait_are_all_eligible(tmp_path):
+    """User Given a character config offering landscape, square, and portrait canvases for desktop and mobile viewers When serial looks are drawn Then all configured canvas shapes remain eligible."""
+    styles = tmp_path / "styles"
+    styles.mkdir()
+    library = _library(styles)
+    looks = [
+        serial_series_look(_generation(), f"canvas-check-{index}", output_root=tmp_path, style_library=library)
+        for index in range(60)
+    ]
+
+    assert {look["canvas"]["id"] for look in looks} == set(CANVAS_PROFILES)
+
+
+def test_user_given_layout_poisoning_or_vignette_styles_in_the_pool_when_a_serial_look_is_drawn_then_only_full_bleed_expressive_styles_are_picked(tmp_path):
+    """User Given an enabled style pool that includes collage, frame-within-frame, blank-margin vignette, and dot-eye doodle styles When serial looks are drawn Then those styles are excluded so character faces and scenes stay vivid and full-bleed."""
+    styles = tmp_path / "styles"
+    styles.mkdir()
+    (styles / "catalog.json").write_text(
+        json.dumps(
+            {
+                "styles": [
+                    {"id": "photographic_character_fusion", "name": "Photo Fusion", "descriptor": "photo with blank cream paper"},
+                    {"id": "ink_wash_frame", "name": "Ink Frame", "descriptor": "frame within a frame"},
+                    {"id": "soft_pastel_characters", "name": "Soft Pastel", "descriptor": "small cute vignette with dot eyes"},
+                    {"id": "colored_pencil_sketch", "name": "Colored Pencil", "descriptor": "small vignette on blank paper"},
+                    {"id": "marker_pastel", "name": "Marker Pastel", "descriptor": "airy white margins"},
+                    {"id": "very-simplistic-doodle", "name": "Simple Doodle", "descriptor": "minimalist doodle"},
+                    {"id": "watercolor-painting", "name": "Watercolor", "descriptor": "translucent watercolor washes"},
+                    {"id": "bold_cartoon_comic", "name": "Bold Cartoon", "descriptor": "vivid flat-color cartoon"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (styles / "krea2.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "enabled": [
+                    "photographic_character_fusion",
+                    "ink_wash_frame",
+                    "soft_pastel_characters",
+                    "colored_pencil_sketch",
+                    "marker_pastel",
+                    "very-simplistic-doodle",
+                    "watercolor-painting",
+                    "bold_cartoon_comic",
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    library = StyleLibrary("krea2", styles)
+    looks = [
+        serial_series_look(_generation(), f"style-filter-{index}", output_root=tmp_path, style_library=library)
+        for index in range(40)
+    ]
+
+    drawn = {look["style"]["id"] for look in looks}
+    assert drawn == {"watercolor-painting", "bold_cartoon_comic"}
+
+
 def test_user_given_a_character_naming_a_model_without_a_style_file_when_the_config_is_checked_then_it_fails_naming_the_model():
     """User Given a serial character whose model has no style file When the config is checked at startup Then it stops naming the model, before any series is created."""
     generation = _generation()

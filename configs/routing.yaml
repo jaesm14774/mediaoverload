@@ -43,6 +43,7 @@ routing:
   workflow_selection_weights:
     image_workflow_name:
       krea2_turbo: 3
+      krea2_turbo_hires: 3
     refine_workflow_name:
       flux3_image_klein_img2img: 3
     video_workflow_name:
@@ -84,7 +85,7 @@ routing:
         - minimax_h3_i2va
     native_h3_story:
       image_workflow_name:
-        - krea2_turbo
+        - krea2_turbo_hires
       video_workflow_name:
         - minimax_h3_i2va
     native_h3_t2v_story:
@@ -92,14 +93,14 @@ routing:
         - minimax_h3_t2va
     native_h3_fl2va_story:
       image_workflow_name:
-        - krea2_turbo
+        - krea2_turbo_hires
       video_workflow_name:
         - minimax_h3_fl2va
       refine_workflow_name:
         - flux3_image_klein_img2img
     native_h3_loop_story:
       image_workflow_name:
-        - krea2_turbo
+        - krea2_turbo_hires
       video_workflow_name:
         - minimax_h3_fl2va
     news_fusion_story:
@@ -692,6 +693,12 @@ routing:
         - semantic prompt understanding
         - clean 2D illustration
         - 16:9 keyframe
+      krea2_turbo_hires:
+        - native H3 story opening still
+        - two-pass 2x redraw preserving clip-sized composition
+        - text to image
+        - small-character facial and prop clarity
+        - clean 2D illustration
       flux3_image_klein_img2img:
         - story landing frame
         - preserve character identity from a reference image
@@ -737,6 +744,14 @@ routing:
         tradeoffs:
           - "Krea 2 Turbo 是 T2I，不是原生 T2V；影片仍由 MiniMax H3 I2V 或純 T2V workflow 完成。"
           - "Q4_0 GGUF 是 8GB GPU 的可行起點，會比官方 FP8／BF16 有較明顯的量化取捨；需以本機實際 render 驗證品質。"
+      krea2_turbo_hires:
+        summary: "Krea 2 Turbo 兩段式靜態圖 workflow：先依影片 canvas 尺寸構圖，以 lanczos 放大 2 倍再用 denoise 0.25 輕度重繪，交出約 1MP 的原生故事片審核首幀。"
+        strengths:
+          - "保留小畫布原本的構圖與小道具，不因直接高解析度構圖而漏掉關鍵物件。"
+          - "補回遠景小角色的臉部與道具細節；H3 節點仍會將輸入縮回目標 canvas，影片尺寸不變。"
+        tradeoffs:
+          - "每張生成時間由約 18 秒增至約 40–55 秒（RTX 4060 8GB），且雲層等平滑區域在 denoise 0.25 下仍可能略見粉彩斑塊。"
+          - "與 krea2_turbo 共用相同模型資產，只作為靜態審核首幀，不直接產生影片。"
       flux3_image_klein_img2img:
         summary: "FLUX 3 Image Klein reference-conditioned img2img，用於把 Krea2 起始圖轉成內容不同但角色與畫風連續的落點關鍵圖；主要接在 image edit、FL2VA、L2VA 與長影片轉場。"
         strengths:

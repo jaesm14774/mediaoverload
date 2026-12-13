@@ -15,6 +15,39 @@ from agentic.runtime.serial_paths import serial_series_artifact_root
 
 LOOK_FILE = "look.json"
 
+# Styles whose descriptor hard-codes a collage cutoff, frame-within-a-frame layout,
+# tiny vignette on blank margins, or low-contrast dot-eye doodles hurt both character
+# expressiveness and multi-segment H3 video watchability.
+SERIAL_EXCLUDED_STYLES = frozenset(
+    {
+        "photographic_character_fusion",
+        "ink_wash_frame",
+        "soft_pastel_characters",
+        "colored_pencil_sketch",
+        "marker_pastel",
+        "very-simplistic-doodle",
+    }
+)
+
+
+class _SerialStyleLibraryProxy:
+    """Filter layout-locking styles out of serial draws while keeping the shared style library untouched."""
+
+    def __init__(self, library: StyleLibrary) -> None:
+        self._library = library
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._library, name)
+
+    def profiles(self) -> dict[str, dict[str, Any]]:
+        all_profiles = self._library.profiles()
+        filtered = {
+            style_id: profile
+            for style_id, profile in all_profiles.items()
+            if style_id not in SERIAL_EXCLUDED_STYLES
+        }
+        return filtered or all_profiles
+
 
 def draw_serial_look(
     generation: dict[str, Any],
@@ -28,10 +61,12 @@ def draw_serial_look(
     if not canvas:
         raise ValueError("generation.creative_profile.canvas is required for serial video")
     style = dict(creative.get("style") or {})
+    model_name = str(style.get("model") or "").strip() or "krea2"
+    library = style_library if style_library is not None else StyleLibrary(model=model_name)
     return resolve_creative_profile(
         {"canvas": canvas, "style": {"mode": "random", "model": style.get("model")}},
         rng=random.Random(f"serial-look:{series_id}"),
-        style_library=style_library,
+        style_library=_SerialStyleLibraryProxy(library),
     )
 
 

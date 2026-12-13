@@ -64,18 +64,64 @@ def build_long_video(context: PlanningContext, goal: GoalRequest) -> ExecutionPl
     candidates = recipe_candidates(
         capabilities, preferred_workflows=preferred_workflows
     )
+    use_opening_keyframe = bool(goal.constraints.get("serial_opening_keyframe", False))
+    opening_reference_image = (
+        str(goal.constraints.get("serial_opening_reference_image") or "").strip()
+        if use_opening_keyframe
+        else ""
+    )
+    opening_reference_mode = (
+        str(goal.constraints.get("serial_opening_reference_mode") or "identity").strip()
+        if use_opening_keyframe and opening_reference_image
+        else ""
+    )
     configured_references = bool(
         goal.constraints.get("reference_manifest")
         or goal.constraints.get("reference_image_paths")
         or goal.constraints.get("reference_video_paths")
     )
-    if not configured_references:
+    if not use_opening_keyframe and not configured_references:
         raise ValueError("Serial long-video mode requires a registered Ref2VA identity reference bundle")
-    if not candidates.get("reference_bundle") or not candidates.get("anchor_first"):
+    if not candidates.get("anchor_first"):
+        raise ValueError("Serial long-video mode requires a configured H3 I2VA workflow")
+    if not use_opening_keyframe and not candidates.get("reference_bundle"):
         raise ValueError("Serial long-video mode requires configured H3 Ref2VA and I2VA workflows")
     if stage_probe_auto_select:
         raise ValueError("Serial long-video mode cannot auto-select a segment review")
-    recipe_sequence = ["reference_bundle", *(["anchor_first"] * (segment_count - 1))]
+    opening_image_manifest = None
+    opening_uses_reference_edit = False
+    if use_opening_keyframe:
+        if opening_reference_image:
+            try:
+                opening_image_manifest = context.manifest_from_goal_constraints(
+                    goal,
+                    "flux3_image_klein_img2img",
+                    constraint_keys=(
+                        "serial_opening_refine_workflow_name",
+                        "refine_workflow_name",
+                        "identity_refine_workflow_name",
+                    ),
+                    allowed_media_types={"image_refine"},
+                )
+                opening_uses_reference_edit = True
+            except Exception:
+                opening_image_manifest = None
+        if opening_image_manifest is None:
+            opening_image_manifest = context.manifest_from_goal_constraints(
+                goal,
+                *context.DEFAULT_IMAGE_WORKFLOWS,
+                constraint_keys=(
+                    "serial_keyframe_workflow_name",
+                    "keyframe_workflow_name",
+                    "image_workflow_name",
+                ),
+                allowed_media_types={"image"},
+            )
+    recipe_sequence = (
+        ["anchor_first"] * segment_count
+        if use_opening_keyframe
+        else ["reference_bundle", *(["anchor_first"] * (segment_count - 1))]
+    )
     selected_capabilities = {
         recipe_name: candidates[recipe_name][0]
         for recipe_name in dict.fromkeys(recipe_sequence)
@@ -219,10 +265,95 @@ def build_long_video(context: PlanningContext, goal: GoalRequest) -> ExecutionPl
         anchor_nodes: dict[str, str] = {}
 
         if recipe.requires_first:
-            if not previous_rendered_tail_node:
-                raise ValueError("Serial continuation requires the accepted prior segment tail")
-            anchor_nodes["first"] = previous_rendered_tail_node
-            input_dependencies.append(previous_rendered_tail_node)
+            if index == 0 and use_opening_keyframe:
+                assert opening_image_manifest is not None
+                opening_candidate_count = max(
+                    1,
+                    int(goal.constraints.get("serial_opening_candidate_count") or 6),
+                )
+                opening_asset_node = "opening-image-asset-check"
+                nodes.append(
+                    ExecutionNode(
+                        node_id=opening_asset_node,
+                        skill_name="media.ensure_workflow",
+                        inputs={"workflow_name": opening_image_manifest.name},
+                        depends_on=[prompt_node],
+                        tags=["assets", "image", "opening-frame"],
+                        tool_name="asset.ensure_workflow_ready",
+                        stage="assets",
+                    )
+                )
+                opening_variants_node = "opening-frame-prompt-variants"
+                nodes.append(
+                    ExecutionNode(
+                        node_id=opening_variants_node,
+                        skill_name="agent.image.prompt_variants",
+                        inputs={
+                            "prompt_key": "opening_keyframe_prompt",
+                            "prompt_role": "Serial episode opening frame",
+                            "variant_count": min(opening_candidate_count, 6),
+                        },
+                        depends_on=[prompt_node],
+                        tags=["creative", "image", "first-frame", "opening-frame"],
+                        stage="prompting",
+                    )
+                )
+                opening_render_node = "opening-keyframe"
+                opening_render_inputs: dict[str, object] = {
+                    "workflow_name": opening_image_manifest.name,
+                    "width": render_width,
+                    "height": render_height,
+                    "image_count": opening_candidate_count,
+                    "suffix": "serial_opening",
+                }
+                if opening_uses_reference_edit and opening_reference_image:
+                    opening_render_inputs["reference_image_path"] = opening_reference_image
+                    if opening_reference_mode:
+                        opening_render_inputs["reference_mode"] = opening_reference_mode
+                nodes.append(
+                    ExecutionNode(
+                        node_id=opening_render_node,
+                        skill_name="media.image.render_batch",
+                        inputs=opening_render_inputs,
+                        depends_on=[opening_variants_node, opening_asset_node],
+                        tags=["render", "image", "continuity", "opening-frame"],
+                        tool_name=(
+                            "comfy.workflow.image_to_image"
+                            if opening_uses_reference_edit
+                            else "comfy.workflow.text_to_image"
+                        ),
+                        stage="render",
+                    )
+                )
+                opening_review_node = "opening-frame-review"
+                nodes.append(
+                    ExecutionNode(
+                        node_id=opening_review_node,
+                        skill_name="review.assets.select",
+                        inputs={
+                            "limit": 1,
+                            "review_all_candidates": True,
+                            "review_scope": "first_frame",
+                            "review_phase": "opening_frame",
+                            "require_human_review": True,
+                            "review_notes": (
+                                "Episode opening keyframe selection: pick the cleanest framing "
+                                "where the protagonist matches the series identity and art style "
+                                "and the main prop and scene are clear."
+                            ),
+                        },
+                        depends_on=[opening_render_node],
+                        tags=["review", "first-frame", "opening-frame"],
+                        stage="review",
+                    )
+                )
+                anchor_nodes["first"] = opening_review_node
+                input_dependencies.append(opening_review_node)
+            else:
+                if not previous_rendered_tail_node:
+                    raise ValueError("Serial continuation requires the accepted prior segment tail")
+                anchor_nodes["first"] = previous_rendered_tail_node
+                input_dependencies.append(previous_rendered_tail_node)
 
         reference_node = ""
         if recipe.requires_references:
@@ -320,12 +451,12 @@ def build_long_video(context: PlanningContext, goal: GoalRequest) -> ExecutionPl
             "target_duration_seconds": segment_duration_seconds,
         }
         if recipe_name == "reference_bundle":
-            # Ref2VA keeps a selectable text-encoder profile; every H3 mode is a fixed 8-step distillation.
+            # Ref2VA keeps a selectable text-encoder profile; default to q4 (avoid degraded q2 quantization).
             render_inputs["model_profile"] = str(
                 goal.constraints.get("longvideo_model_profile")
                 or goal.constraints.get("native_h3_model_profile")
                 or goal.constraints.get("longvideo_h3_model_profile")
-                or "q2"
+                or "q4"
             )
         nodes.append(
             ExecutionNode(

@@ -43,7 +43,7 @@ def _write_config(
         },
         "serial_video": {
             "enabled": True,
-            "default_duration_seconds": 40,
+            "default_duration_seconds": 30,
             "episodes_per_run": episodes_per_run,
             "discord_review_timeout_seconds": 720,
             "identity_references": ["assets/kirby_identity.png"],
@@ -112,7 +112,7 @@ def test_user_given_serial_video_is_selected_when_interface_runs_then_yaml_defau
     assert "--serial-mode" in first
     assert "--execute" in first
     assert "--character" in first and first[first.index("--character") + 1] == "Kirby"
-    assert "--duration-seconds" in first and first[first.index("--duration-seconds") + 1] == "40"
+    assert "--duration-seconds" in first and first[first.index("--duration-seconds") + 1] == "30"
     # The look belongs to the series, so no run-level style or canvas travels in the arguments.
     assert "--style" not in first
     assert "--width" not in first and "--height" not in first
@@ -126,9 +126,9 @@ def test_user_given_serial_video_is_selected_when_interface_runs_then_yaml_defau
     assert result["episodes_started"] == 2
 
 
-@pytest.mark.parametrize("seconds", [60, 35, 5])
-def test_user_given_an_episode_that_is_not_one_to_four_whole_ten_second_clips_when_serial_video_is_requested_then_it_is_refused_before_any_episode_runs(tmp_path, seconds):
-    """User Given a series that must stay under five minutes When an episode longer than 40 seconds, or not made of whole 10 second clips, is requested Then the request is refused with the reason and no episode starts."""
+@pytest.mark.parametrize("seconds", [60, 35, 10])
+def test_user_given_an_episode_that_is_not_one_to_three_whole_fifteen_second_clips_when_serial_video_is_requested_then_it_is_refused_before_any_episode_runs(tmp_path, seconds):
+    """User Given a series made of whole 15-second clips up to 45 seconds When an invalid episode length is requested Then the request is refused with the reason and no episode starts."""
     config_path = _write_config(tmp_path / "kirby.yaml")
     serial = SerialRunnerBoundary()
     request = CharacterWorkflowRequest(
@@ -138,15 +138,15 @@ def test_user_given_an_episode_that_is_not_one_to_four_whole_ten_second_clips_wh
         review=CharacterReviewOptions(dry_run_publish=True),
     )
 
-    with pytest.raises(ValueError, match="whole 10 second clips"):
+    with pytest.raises(ValueError, match="whole 15 second clips"):
         dispatch_serial_video_request(request, serial_runner=serial)
 
     assert serial.calls == []
 
 
-@pytest.mark.parametrize("seconds", [10, 30, 40])
-def test_user_given_an_episode_of_whole_ten_second_clips_within_forty_seconds_when_serial_video_is_requested_then_it_starts(tmp_path, seconds):
-    """User Given a 10, 30 or 40 second episode When serial video is requested Then the episode starts at that length."""
+@pytest.mark.parametrize("seconds", [15, 30, 45])
+def test_user_given_an_episode_of_whole_fifteen_second_clips_within_forty_five_seconds_when_serial_video_is_requested_then_it_starts(tmp_path, seconds):
+    """User Given a 15, 30 or 45 second episode When serial video is requested Then the episode starts at that length."""
     config_path = _write_config(tmp_path / "kirby.yaml", episodes_per_run=1)
     serial = SerialRunnerBoundary()
     request = CharacterWorkflowRequest(

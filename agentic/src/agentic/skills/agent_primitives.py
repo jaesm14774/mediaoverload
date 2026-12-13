@@ -175,16 +175,59 @@ class AgentPlanningSkills:
                 context.state["idea-brief"].get("opening_keyframe_prompt") or ""
             ).strip()
             if opening_frame_prompt:
-                opening_action = str(segment.get("action") or "").strip()
-                if opening_action:
+                if context.plan.goal.constraints.get("serial_mode"):
+                    # Keep the still opening frame clean and poised on the first instant only;
+                    # appending the full multi-beat 15 s motion timeline causes image models to draw later events or back-facing poses.
+                    visual_continuity = str(
+                        context.plan.goal.constraints.get("serial_visual_continuity") or ""
+                    ).strip()
+                    opening_ref_mode = str(
+                        context.plan.goal.constraints.get("serial_opening_reference_mode") or ""
+                    ).strip()
+                    continuity_note = (
+                        f"Preserve recurring prop colors, patterns, and design details from the previous episode: {visual_continuity}"
+                        if visual_continuity
+                        else ""
+                    )
+                    tail_bridge_note = (
+                        "Visual bridge directly from the previous episode's ending frame: keep the same recognizable world, "
+                        "lighting, architectural landmarks, and unresolved prop state visible at the prior episode's end—start "
+                        "from the exact moment before the protagonist initiates this episode's action, never teleporting into an "
+                        "unrelated closed room or pre-completing the action."
+                        if opening_ref_mode == "prior_episode_tail"
+                        else ""
+                    )
                     opening_frame_prompt = "\n\n".join(
                         part
                         for part in (
                             opening_frame_prompt,
-                            f"Frozen anticipation before the first segment's action: {opening_action}. Show the poised moment before it begins.",
+                            continuity_note,
+                            tail_bridge_note,
+                            "Single frozen opening instant on one clear, grounded spatial stage that makes the episode's emotional goal "
+                            "and setting readable in 1 second with the sound off: full-bleed richly colored illustration filling the "
+                            "entire frame edge-to-edge (NEVER a vignette oval, NEVER blank paper borders or margins). Stage the "
+                            "protagonist prominently at roughly 35-45% of frame height in an expressive three-quarter front view with "
+                            "clear, vivid eyes looking purposefully toward the episode's key subject or prop right in frame (strong "
+                            "visual presence, natural proportions, consistent design, clear spatial separation and physical grounding), "
+                            "matching the protagonist's expression strictly to the dominant visible situation right now (never smiling "
+                            "happily if a crisis or leak is actively happening), with comfortable breathing room for movement on any "
+                            "screen shape. Keep every sign, arch, banner, and surface completely blank—NEVER draw any letters, words, "
+                            "logos, or garbled text. Include ONLY the named cast—NEVER add unnamed background bystanders, spectators, "
+                            "or extra people.",
                         )
                         if part
                     )
+                else:
+                    opening_action = str(segment.get("action") or "").strip()
+                    if opening_action:
+                        opening_frame_prompt = "\n\n".join(
+                            part
+                            for part in (
+                                opening_frame_prompt,
+                                f"Frozen anticipation before the first segment's action: {opening_action}. Show the poised moment before it begins.",
+                            )
+                            if part
+                        )
                 outputs["opening_keyframe_prompt"] = apply_video_opening_frame_direction(
                     opening_frame_prompt,
                     context.plan.goal.media_type,
@@ -721,6 +764,12 @@ class AgentMediaSkills:
         seed_value = context.node.inputs.get("seed", context.plan.goal.constraints.get("seed"))
         seed_base = int(seed_value) if seed_value is not None else None
         rendered_count = 0
+        reference_image_path = str(context.node.inputs.get("reference_image_path") or "").strip()
+        reference_mode = str(
+            context.node.inputs.get("reference_mode")
+            or context.plan.goal.constraints.get("serial_opening_reference_mode")
+            or "identity"
+        ).strip()
         for index, (prompt_set, prompt_image_count) in enumerate(
             zip(prompt_sets, image_counts, strict=True), start=1
         ):
@@ -743,20 +792,51 @@ class AgentMediaSkills:
                 prompt = include_image_prompt_quality_clause(
                     prompt, context.plan.goal, image_generation=True
                 )
-            render_payload = {
-                "workflow_name": workflow_name,
-                "prompt": prompt,
-                "negative_prompt": negative_prompt,
-                "width": width,
-                "height": height,
-                "image_count": prompt_image_count,
-                "run_dir": str(item_dir),
-            }
-            if seed_base is not None:
-                render_payload["seed"] = (seed_base + rendered_count) % (2**64)
-            result = self.tools.call(
-                "comfy.workflow.text_to_image", render_payload
-            )
+            if reference_image_path:
+                if reference_mode == "prior_episode_tail":
+                    edit_prompt = (
+                        "Continue directly from the attached ending frame of the previous episode as the immediate next "
+                        "moment in the SAME recognizable world. Preserve the EXACT protagonist identity, facial design, "
+                        "proportions, art style, linework, color palette, lighting, architectural landmarks, and recurring "
+                        "props from the reference frame (re-rendering cleanly with sharp crisp detail, never switching art "
+                        "medium, never teleporting into an unrelated room, and never drawing any text, letters, logos, or "
+                        f"words on any sign or surface), advancing naturally into this opening instant and pose: {prompt}"
+                    )
+                else:
+                    edit_prompt = (
+                        "Keep the EXACT protagonist identity, facial design, proportions, linework, shading, and art style "
+                        "from the reference image unchanged (never switch to 3D CGI if the reference is 2D, and never draw "
+                        "any text, letters, logos, or words on any sign or arch), while placing the protagonist in this "
+                        f"brand-new scene and pose: {prompt}"
+                    )
+                render_payload = {
+                    "workflow_name": workflow_name,
+                    "image_path": reference_image_path,
+                    "prompt": edit_prompt,
+                    "negative_prompt": negative_prompt,
+                    "image_count": prompt_image_count,
+                    "run_dir": str(item_dir),
+                }
+                if seed_base is not None:
+                    render_payload["seed"] = (seed_base + rendered_count) % (2**64)
+                result = self.tools.call(
+                    "comfy.workflow.image_to_image", render_payload
+                )
+            else:
+                render_payload = {
+                    "workflow_name": workflow_name,
+                    "prompt": prompt,
+                    "negative_prompt": negative_prompt,
+                    "width": width,
+                    "height": height,
+                    "image_count": prompt_image_count,
+                    "run_dir": str(item_dir),
+                }
+                if seed_base is not None:
+                    render_payload["seed"] = (seed_base + rendered_count) % (2**64)
+                result = self.tools.call(
+                    "comfy.workflow.text_to_image", render_payload
+                )
             generated = [str(path) for path in result.get("saved_files", [])]
             saved_files.extend(generated)
             rendered_count += prompt_image_count

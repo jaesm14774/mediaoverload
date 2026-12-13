@@ -34,19 +34,20 @@ class Krea2WorkflowContractTests(unittest.TestCase):
         )
 
     def test_every_text_to_image_video_stage_includes_krea2_and_requires_an_image_stage(self) -> None:
-        image_stages = {
-            "text2video",
-            "text2image2video",
-            "native_h3_story",
-            "native_h3_fl2va_story",
-            "native_h3_l2va_story",
-            "text2image2native_h3_ref2va",
-            "text2image2image",
-            "sticker_pack",
+        expected_krea2 = {
+            "text2video": "krea2_turbo",
+            "text2image2video": "krea2_turbo",
+            "native_h3_story": "krea2_turbo_hires",
+            "native_h3_fl2va_story": "krea2_turbo_hires",
+            "native_h3_loop_story": "krea2_turbo_hires",
+            "native_h3_l2va_story": "krea2_turbo",
+            "text2image2native_h3_ref2va": "krea2_turbo",
+            "text2image2image": "krea2_turbo",
+            "sticker_pack": "krea2_turbo",
         }
-        for strategy in image_stages:
+        for strategy, workflow_name in expected_krea2.items():
             candidates = self.routing["workflow_stage_candidates"][strategy]["image_workflow_name"]
-            self.assertIn("krea2_turbo", candidates, strategy)
+            self.assertIn(workflow_name, candidates, strategy)
             self.assertTrue(candidates, strategy)
 
     def test_krea2_turbo_is_official_low_vram_sampler_shape(self) -> None:

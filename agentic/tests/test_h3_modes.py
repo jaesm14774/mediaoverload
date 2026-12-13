@@ -82,7 +82,7 @@ class H3ModePlanTests(unittest.TestCase):
         self.assertEqual(story_prompt.inputs["render_mode"], "first_last_frame_to_video")
         ending = next(node for node in plan.nodes if node.node_id == "native-ending-keyframe")
         self.assertTrue(ending.inputs["use_prior_frame"])
-        self.assertEqual(ending.inputs["workflow_name"], "krea2_turbo")
+        self.assertEqual(ending.inputs["workflow_name"], "krea2_turbo_hires")
         self.assertEqual(ending.inputs["identity_refine_workflow_name"], "flux3_image_klein_img2img")
         self.assertEqual(ending.tool_name, "comfy.workflow.image_to_image")
         self.assertIn("native-refine-asset-check", ending.depends_on)
@@ -99,7 +99,7 @@ class H3ModePlanTests(unittest.TestCase):
 
         self.assertEqual(ending.inputs["image_count"], 6)
         self.assertTrue(ending.inputs["use_prior_frame"])
-        self.assertEqual(ending.inputs["workflow_name"], "krea2_turbo")
+        self.assertEqual(ending.inputs["workflow_name"], "krea2_turbo_hires")
         self.assertEqual(ending.inputs["identity_refine_workflow_name"], "flux3_image_klein_img2img")
         self.assertEqual(ending.tool_name, "comfy.workflow.image_to_image")
         self.assertIn("native-opening-review", ending.depends_on)

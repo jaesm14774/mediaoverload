@@ -37,6 +37,17 @@ def test_user_given_a_uniformly_energetic_clip_when_pacing_then_the_action_is_no
     assert all(speed == pytest.approx(1.0, abs=0.1) for speed in speeds)
 
 
+def test_user_given_lively_beats_and_one_high_energy_spike_when_pacing_then_normal_action_beats_keep_real_time():
+    """User Given a lively TV episode where one scene transition spikes high When pace is decided Then normal lively action beats stay at 1.0x instead of being fast-forwarded, while only genuinely quiet lulls tighten."""
+    speeds = motion_pacing_speeds([0.045, 0.05, 0.14, 0.042, 0.01])
+
+    assert speeds[0] == pytest.approx(1.0, abs=0.05)
+    assert speeds[1] == pytest.approx(1.0, abs=0.05)
+    assert speeds[2] == pytest.approx(1.0, abs=0.05)
+    assert speeds[3] == pytest.approx(1.0, abs=0.05)
+    assert speeds[4] > 1.3
+
+
 def test_user_given_a_frozen_clip_when_pacing_then_the_original_timing_is_kept():
     """User Given a clip with no visible change When pace is decided Then there is nothing to re-time."""
     assert motion_pacing_speeds([0.0, 0.0, 0.0]) == [1.0, 1.0, 1.0]

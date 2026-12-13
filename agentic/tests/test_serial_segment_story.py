@@ -50,35 +50,32 @@ def test_user_given_a_serial_episode_when_the_last_clip_is_written_then_it_ends_
     assert "ending resolves or reframes the opening" not in prompt
 
 
-def test_user_given_a_serial_episode_when_clips_are_written_then_each_ten_second_clip_gets_three_timed_beats_the_camera_can_see():
-    """User Given a serial episode of ten-second clips When the clip writer runs Then each action is told to be three timed beats of visible movement that cover the whole clip, with the main move starting early and a change shown as a concrete picture, with no readable text, notes or phone messages, while a non-serial story is not given that limit."""
+def test_user_given_a_serial_episode_when_clips_are_written_then_each_fifteen_second_clip_gets_four_balanced_narrative_beats_the_camera_can_see():
+    """User Given a serial episode of fifteen-second clips When the clip writer runs Then each action is told to be four balanced narrative timed beats with natural rhythm (purposeful launch, logical escalation, clear consequence, and a living expressive breathing beat), with no readable text, notes or phone messages, while a non-serial story is not given that limit."""
     serial = _segment_request(serial=True)
     other = _segment_request(serial=False)
 
-    assert "ten-second clip" in serial
-    assert "three timed beats" in serial
-    assert "0.00-3.00 s" in serial
+    assert "fifteen-second clip" in serial
+    assert "four balanced timed beats" in serial
+    assert "0.00-3.50 s" in serial and "11.50-15.00 s" in serial
     assert "in the first second" in serial
     assert "a basket plainly empty" in serial
     assert "no readable text, notes, posters, signs, phone or screen messages" in serial
-    assert "ten-second clip" not in other
-    assert "three timed beats" not in other
+    assert "fifteen-second clip" not in other
+    assert "four balanced timed beats" not in other
 
 
-def test_user_given_a_serial_episode_when_clips_are_written_then_the_writer_may_plan_a_steady_close_or_cut_camera_but_never_one_that_chases_the_character():
-    """User Given a serial episode When the clip writer runs Then the camera field may plan a locked medium shot, a face close-up or up to three planned cuts and never a push-in, while a non-serial story still gets the locked-camera contract."""
+def test_user_given_a_serial_episode_when_clips_are_written_then_the_camera_uses_a_full_bleed_expressive_medium_shot_for_all_screens():
+    """User Given a serial episode When the clip writer runs Then the camera field plans a steady full-bleed medium shot with the protagonist prominent (~35-45% height) so expressions read vividly on desktop, tablet, and phone screens without push-ins, zooms, or pans, while a non-serial story still gets its locked-camera contract."""
     serial = _segment_request(serial=True).casefold()
     other = _segment_request(serial=False).casefold()
 
-    assert "a locked medium shot" in serial
+    assert "full-bleed medium shot" in serial
     assert "tracking sideways" not in serial
-    assert "close-up on the protagonist's face" in serial
-    assert "begin with [shot 2] and [shot 3]" in serial
-    assert "only when the camera field plans hard cuts" in serial
+    assert "35-45% of the frame height" in serial
+    assert "desktop, tablet, and phone" in serial
     assert "the camera field itself never contains a [shot] label" in serial
-    assert "choose the camera from the beat" in serial
     assert "never a push-in, zoom, orbit or crane" in serial
-    assert "the camera stays locked" not in serial
     assert "a locked camera and what stays in frame" not in serial
     assert "a locked camera and what stays in frame" in other
     assert "the camera stays locked" in other
@@ -165,21 +162,41 @@ def test_user_given_a_serial_clip_that_moves_big_and_then_holds_on_its_reaction_
 
 
 STILL_AFTER_OPENING = (
-    "0.00-3.00 s: Kirby kicks off the ground, lunges at the controller, lands beside it, and grips the stick. "
-    "3.00-6.50 s: Kirby shoves the stick all the way down; the drone tips sideways, and Kirby crouches and holds a wide-eyed beat. "
-    "6.50-10.00 s: Kirby stays centered at the controls, hand poised on the stick, as the tilted drone keeps hovering."
+    "0.00-5.00 s: Kirby kicks off the ground, lunges at the controller, lands beside it, and grips the stick. "
+    "5.00-10.00 s: Kirby stays crouched beside the controls, blinking slowly while the drone hovers. "
+    "10.00-15.00 s: Kirby stays centered at the controls, hand poised on the stick, as the tilted drone keeps hovering."
+)
+TWO_MOVES_AND_ONE_REACTION = (
+    "0.00-5.00 s: Kirby leaps at the star pad and lands hard on it. "
+    "5.00-10.00 s: Kirby hauls the pad away from the cone across the grass. "
+    "10.00-15.00 s: Kirby pauses beside the pad, eyes wide and mouth open as the tilted drone keeps hovering."
+)
+STILL_OPENING = (
+    "0.00-5.00 s: Kirby stands quietly beside the table looking around. "
+    "5.00-10.00 s: Kirby leaps at the star pad and lands hard on it. "
+    "10.00-15.00 s: Kirby hauls the pad away from the cone across the grass."
 )
 MOVES_EVERY_BEAT = (
-    "0.00-3.00 s: Kirby leaps at the star pad and lands hard on it. "
-    "3.00-6.50 s: Kirby hauls the pad away from the cone, then stops dead and stares. "
-    "6.50-10.00 s: Kirby dives under the drone and rolls back up with the pad, eyes wide."
+    "0.00-5.00 s: Kirby leaps at the star pad and lands hard on it. "
+    "5.00-10.00 s: Kirby hauls the pad away from the cone, then stops dead and stares. "
+    "10.00-15.00 s: Kirby dives under the drone and rolls back up with the pad, eyes wide."
 )
 NAMES_THAT_ONLY_LOOK_LIKE_MOVES = "Kirby admires the dragon charger and stands beside the runway."
 
 
 def test_user_given_a_serial_clip_that_moves_only_in_its_first_timed_beat_when_clips_are_written_then_it_is_refused():
-    """User Given a serial plan whose character leaps in the first seconds and then crouches and stays at a control stick until the end, which rendered as a still clip When clips are written Then it is refused and the writer's next plan is used."""
+    """User Given a serial plan whose character leaps in the first seconds and then stays still for the rest of the clip When clips are written Then it is refused and the writer's next plan is used."""
     assert _written_actions(STILL_AFTER_OPENING, MOVES_EVERY_BEAT, serial=True) == [MOVES_EVERY_BEAT]
+
+
+def test_user_given_a_serial_clip_with_two_moving_beats_and_one_calm_reaction_beat_when_clips_are_written_then_it_is_kept():
+    """User Given a serial plan with big moves in the opening and middle beats and one acted reaction beat at the end When clips are written Then it is kept as written without forcing violent filler verbs into the reaction beat."""
+    assert _written_actions(TWO_MOVES_AND_ONE_REACTION, MOVES_EVERY_BEAT, serial=True) == [TWO_MOVES_AND_ONE_REACTION]
+
+
+def test_user_given_a_serial_clip_whose_first_timed_beat_stands_still_when_clips_are_written_then_it_is_refused():
+    """User Given a serial plan that stands still in its opening timed beat even if later beats move When clips are written Then it is refused so the episode never opens static."""
+    assert _written_actions(STILL_OPENING, MOVES_EVERY_BEAT, serial=True) == [MOVES_EVERY_BEAT]
 
 
 def test_user_given_a_serial_clip_that_moves_in_every_timed_beat_and_holds_briefly_after_one_move_when_clips_are_written_then_it_is_kept():
@@ -194,12 +211,12 @@ def test_user_given_a_serial_clip_whose_words_only_resemble_moves_when_clips_are
 
 @pytest.mark.parametrize(
     "spans",
-    [("0.00—5.00 s:", "5.00—10.00 s:"), ("0 to 5 s:", "5 to 10 s:"), ("0:00-0:05:", "0:05-0:10:"),
-     ("0-5 seconds:", "5-10 sec:"), ("[0.00-5.00 s]:", "[5.00-10.00 s]:"), ("Beat 1 (0-5 s):", "Beat 2 (5-10 s):")],
+    [("0.00—5.00 s:", "5.00—10.00 s:", "10.00—15.00 s:"), ("0 to 5 s:", "5 to 10 s:", "10 to 15 s:"), ("0:00-0:05:", "0:05-0:10:", "0:10-0:15:"),
+     ("0-5 seconds:", "5-10 sec:", "10-15 sec:"), ("[0.00-5.00 s]:", "[5.00-10.00 s]:", "[10.00-15.00 s]:"), ("Beat 1 (0-5 s):", "Beat 2 (5-10 s):", "Beat 3 (10-15 s):")],
 )
-def test_user_given_time_spans_written_another_way_when_a_later_beat_only_stands_then_the_clip_is_still_refused(spans):
-    """User Given a serial plan whose time spans are written in another common way and whose second beat only stands When clips are written Then it is refused just the same."""
-    still = f"{spans[0]} Kirby leaps onto the crate. {spans[1]} Kirby stands beside it."
+def test_user_given_time_spans_written_another_way_when_most_beats_only_stand_then_the_clip_is_still_refused(spans):
+    """User Given a serial plan whose time spans are written in another common way and where two of three beats only stand When clips are written Then it is refused just the same."""
+    still = f"{spans[0]} Kirby leaps onto the crate. {spans[1]} Kirby stands beside it. {spans[2]} Kirby stares quietly."
 
     assert _written_actions(still, MOVES_EVERY_BEAT, serial=True) == [MOVES_EVERY_BEAT]
 

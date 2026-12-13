@@ -102,14 +102,14 @@ def _simple_outline_prompt(**overrides) -> str:
     return prompt
 
 
-@pytest.mark.parametrize(("beats", "count_word"), [(3, "三個節拍"), (4, "四個節拍")])
-def test_user_given_a_short_episode_when_planning_then_there_is_one_beat_for_every_ten_second_clip_and_the_last_one_is_a_hook(beats, count_word):
-    """User Given an episode that renders as three or four ten-second clips When the outline is planned Then it asks for exactly one short visible beat per clip, ends on an unanswered hook instead of a final resolution, and does not ask for a second per-beat picture list that repeats the beats."""
+@pytest.mark.parametrize(("beats", "count_word"), [(2, "兩個節拍"), (3, "三個節拍")])
+def test_user_given_a_short_episode_when_planning_then_there_is_one_beat_for_every_fifteen_second_clip_and_the_last_one_is_a_hook(beats, count_word):
+    """User Given an episode that renders as two or three fifteen-second clips When the outline is planned Then it asks for exactly one short visible beat per clip, ends on an unanswered hook instead of a final resolution, and does not ask for a second per-beat picture list that repeats the beats."""
     prompt = _simple_outline_prompt(beat_count=beats)
 
     assert count_word in prompt
-    assert "每個節拍對應一支 10 秒影片" in prompt
-    assert "約 40 字" in prompt
+    assert "每個節拍對應一支 15 秒影片" in prompt
+    assert "約 50 字" in prompt
     assert "鉤子" in prompt
     assert "不得解開長期懸念" in prompt
     assert "請輸出四部分" in prompt
@@ -167,9 +167,9 @@ def test_user_given_recurring_characters_when_planning_an_episode_then_only_thos
     assert "可以回歸" not in prompt
 
 
-def test_user_given_clips_that_continue_from_each_others_last_frame_when_planning_then_the_protagonist_is_still_centred_on_screen_at_the_end_of_every_beat():
-    """User Given that every clip continues from the previous clip's last frame When the episode is planned in either mode Then every beat must end with the protagonist clearly centred on screen, because a protagonist who drifts out of the last frame can never come back."""
-    simple = _simple_outline_prompt(episode_number=1, beat_count=4)
+def test_user_given_clips_that_continue_from_each_others_last_frame_when_planning_then_the_protagonist_stays_fully_in_frame_with_room_to_move():
+    """User Given that every clip continues from the previous clip's last frame When the episode is planned in either mode Then every beat must end with the protagonist fully inside the frame with a visible face and open room around them so the next clip never clips or crowds them."""
+    simple = _simple_outline_prompt(episode_number=1, beat_count=2)
     _, cinematic = build_serial_episode_outline_prompts(
         approved_story="A seal post carrier returns a lost cloud to its ocean home.",
         approved_character="Tide is a blue-gray seal.",
@@ -180,8 +180,8 @@ def test_user_given_clips_that_continue_from_each_others_last_frame_when_plannin
     )
 
     for prompt in (simple, cinematic):
-        assert "主角必須仍在畫面中央、清楚可見" in prompt
-        assert "每個出場的常駐角色也必須完整留在畫面內、分站主角左右、看得見臉" in prompt
+        assert "主角必須完整留在畫面內、看得見臉" in prompt
+        assert "每個出場的常駐角色也必須完整留在畫面內、分站主角旁、看得見臉" in prompt
         assert "不得離開畫面" in prompt
 
 
@@ -501,3 +501,88 @@ def test_user_given_any_protagonist_when_the_video_direction_locks_the_look_then
 
     assert "painted" not in SERIAL_VIDEO_DIRECTION.casefold()
     assert "same colours" in SERIAL_VIDEO_DIRECTION
+
+
+def test_user_given_an_outline_with_markdown_section_headings_when_its_recap_summary_is_extracted_then_only_the_opening_one_liner_is_kept():
+    """User Given an approved episode outline whose headings use markdown hashes or bold markers When episode_summary extracts the recap line Then only the opening one-liner is returned and the beats, state card, and ledger are never dumped into later episode recaps."""
+    from agentic.runtime.serial_episode_plan import episode_summary
+
+    outline = (
+        "## 一、本集一句話\n"
+        "Kirby 追著紅火箭衝進旗門區，結果捲出大雪球把火箭彈向跳台。\n\n"
+        "## 二、兩個節拍\n"
+        "### 節拍一（15秒）\n"
+        "Kirby 猛追火箭。\n\n"
+        "## 四、線索帳本\n"
+        "- 推進 T1｜還沒騎上火箭\n"
+    )
+
+    summary = episode_summary(outline)
+
+    assert summary == "Kirby 追著紅火箭衝進旗門區，結果捲出大雪球把火箭彈向跳台。"
+    assert "節拍一" not in summary and "線索帳本" not in summary
+
+
+def test_user_given_prior_episode_rendered_ending_observation_when_next_episode_outline_is_built_then_visual_reality_reaches_the_writer():
+    """User Given a vision observation of what Episode N-1 actually rendered at its ending When Episode N's outline prompt is built Then the real rendered visual facts reach the writer so Episode N stays visually and causally connected."""
+    _, prompt = build_serial_episode_outline_prompts(
+        approved_story=ROUTE_STORY,
+        approved_character="Kirby，粉紅圓球，聰明好奇。",
+        episode_number=2,
+        episode_topic="翻過屋簷找線索",
+        approved_story_state="- 人物位置：Kirby 站在廟會廣場空鉤子下。",
+        observed_ending_state="Kirby 站在石階旁，手中握著半截發亮紅繩，遠處屋頂出現發光紙燈。",
+        complexity="simple",
+    )
+
+    assert "上一集實際成片結尾畫面" in prompt
+    assert "手中握著半截發亮紅繩" in prompt
+    assert "不可違背畫面事實" in prompt
+
+
+def test_user_given_a_real_ending_frame_when_observing_ending_state_then_prompt_client_calls_vision_model_with_that_frame(tmp_path):
+    """User Given a real Episode N-1 ending frame file When observe_episode_ending_state inspects it Then PromptClient invokes the vision model with that image path and returns the factual observation."""
+    from types import SimpleNamespace
+    from agentic.runtime.llm_client import PromptClient
+    from agentic.runtime.serial_episode_plan import observe_episode_ending_state
+
+    frame = tmp_path / "ep1_tail.png"
+    frame.write_bytes(b"\x89PNG\r\n\x1a\n")
+    calls: list[dict] = []
+
+    class FakeVision:
+        model = "fake-vision"
+
+        def chat_completion(self, messages, **kwargs):
+            calls.append({"messages": messages, "kwargs": kwargs})
+            return "Kirby 站在雪道入口，畫面中未見該道具。"
+
+    client = PromptClient(mode="llm", manager=SimpleNamespace(text_model=FakeVision(), vision_model=FakeVision()))
+    observed = observe_episode_ending_state(client, frame, approved_state_text="- 人物位置：坡頂")
+
+    assert observed == "Kirby 站在雪道入口，畫面中未見該道具。"
+    assert calls[0]["kwargs"]["images"] == [str(frame)]
+
+
+def test_user_given_an_episode_outline_prompt_when_built_then_each_clip_uses_one_stable_spatial_stage_and_continuous_object_positions():
+    """User Given a serial episode outline request When the prompt is built Then each 15-second clip plays on one stable spatial stage with continuous relative positions and no concrete prop blacklists."""
+    prompt = _simple_outline_prompt(episode_number=2)
+
+    assert "單一穩定空間舞台" in prompt
+    assert "相對位置" in prompt
+    for concrete_blacklist in ("透明容器", "散落文件", "小零件", "摺紙", "螢幕光點"):
+        assert concrete_blacklist not in prompt
+
+
+def test_user_given_any_episode_when_outline_prompt_is_built_then_expressions_match_visible_state_and_sequels_prevent_state_jumps():
+    """User Given any episode outline request When the prompt is built Then character expressions must match the dominant visible state (no smiling while an active hazard/leak is unresolved), the core target must stay visibly affected in frame, and Episode 2+ starts without state jumps from the previous episode's ending frame."""
+    ep1 = _simple_outline_prompt(episode_number=1)
+    ep2 = _simple_outline_prompt(episode_number=2)
+
+    for prompt in (ep1, ep2):
+        assert "表情對齊規則" in prompt
+        assert "失控" in prompt and "嚴禁安排開心" in prompt
+        assert "核心目標" in prompt and "消失在畫面外" in prompt
+
+    assert "狀態零跳躍" in ep2
+    assert "提前打開" in ep2

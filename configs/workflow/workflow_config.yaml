@@ -14,7 +14,7 @@ workflows:
   # the manifest does not auto-download them.
   "krea2_turbo.json":
     summary: "Krea 2 Turbo native W4A4 local T2I profile"
-    required_assets:
+    required_assets: &krea2_assets
       - name: "krea2/Krea2-Turbo-W4A4-noLowRank.safetensors"
         kind: "diffusion_model"
         target_dir: "diffusion_models"
@@ -33,6 +33,15 @@ workflows:
         source: "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/vae/qwen_image_vae.safetensors"
         expected_size: 253806246
         sha256: "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f"
+
+  # Video stills: compose at the requested size, enlarge 2x, then redraw lightly.
+  # Composing directly at 2x dropped small props; this keeps the small frame's layout.
+  "krea2_turbo_hires.json":
+    summary: "Krea 2 Turbo two-pass stills: composes at the requested size and delivers 2x with the same layout"
+    media_types:
+      - image
+    recommended_defaults: {width: 512, height: 640, steps: 8, cfg: 1.0, sampler_name: euler, scheduler: simple}
+    required_assets: *krea2_assets
 
   # FLUX Klein is the reference-edit stage for image changes and story landing frames.
   # It requires ComfyUI whose CLIPLoader supports the flux3 type; live runtime is v0.41.0.

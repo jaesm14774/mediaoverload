@@ -419,7 +419,7 @@ class LongVideoSkills:
             "video_count": int(context.node.inputs.get("video_count") or 1),
         }
         if h3_mode == "ref2va":
-            payload["model_profile"] = str(context.node.inputs.get("model_profile") or "q2")
+            payload["model_profile"] = str(context.node.inputs.get("model_profile") or "q4")
         if first_frame:
             payload["image_path"] = first_frame
         if last_frame:

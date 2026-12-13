@@ -14,10 +14,10 @@ from typing import Iterable, Mapping, Sequence
 DUE_AFTER_EPISODES = 3
 MAX_OPEN_THREADS = 6
 MAX_PAYOFFS_PER_EPISODE = 1
-# A micro-drama: episodes run 30-40 s, so seven of them stay under five minutes.
-MAX_EPISODE_SECONDS = 40
-# One H3 clip carries one beat, so an episode is a whole number of clips.
-SERIAL_CLIP_SECONDS = 10
+# A micro-drama: episodes run 15-45 s (default 30 s = two 15 s clips), keeping seams minimal.
+MAX_EPISODE_SECONDS = 45
+# One H3 clip carries one beat up to the 15 s native ceiling (360 frames at 24 fps).
+SERIAL_CLIP_SECONDS = 15
 SERIES_MAX_EPISODES = 7
 
 
@@ -27,12 +27,12 @@ def count_open_threads(ledger_text: str) -> int:
 
 
 def validate_episode_seconds(duration_seconds: int) -> None:
-    """An episode is 1-4 whole ten-second clips, so the whole series stays under five minutes."""
+    """An episode is 1-3 whole fifteen-second clips (15, 30 or 45 s)."""
     seconds = int(duration_seconds)
     if seconds < SERIAL_CLIP_SECONDS or seconds > MAX_EPISODE_SECONDS or seconds % SERIAL_CLIP_SECONDS:
         raise ValueError(
-            f"A serial episode runs {SERIAL_CLIP_SECONDS}, 20, 30 or {MAX_EPISODE_SECONDS} seconds "
-            f"(whole {SERIAL_CLIP_SECONDS} second clips, at most {MAX_EPISODE_SECONDS}) so the whole series stays under five minutes; got {seconds}"
+            f"A serial episode runs {SERIAL_CLIP_SECONDS}, 30 or {MAX_EPISODE_SECONDS} seconds "
+            f"(whole {SERIAL_CLIP_SECONDS} second clips, at most {MAX_EPISODE_SECONDS}); got {seconds}"
         )
 
 
