@@ -373,14 +373,108 @@ def test_user_given_a_serial_clip_built_from_a_character_picture_when_its_h3_sce
     assert "clip's opening moment" not in request and "Use the supplied image as the opening instant" not in request
 
 
-def test_user_given_a_serial_clip_that_continues_from_the_previous_frame_when_its_h3_scene_is_written_then_that_frames_setting_and_pose_are_kept(tmp_path: Path) -> None:
-    """User Given a serial clip that continues from the last frame of the clip before it When the H3 scene is written Then the writer keeps that frame's setting, positions and pose as the first instant and starts the planned action from there, and is not told to redraw the scene or relaunch the pose."""
+def test_user_given_a_serial_clip_that_continues_from_the_previous_frame_when_its_h3_scene_is_written_then_that_frames_setting_and_framing_govern_the_whole_scene(tmp_path: Path) -> None:
+    """User Given a serial clip anchored on a real story frame (opening keyframe or prior tail frame) When the H3 scene is written Then the vision writer writes the complete scene grounded in that exact frame's framing, setting, and visible props, and stale pre-planned camera or props are never blindly appended to contradict the frame."""
     for role in ("first-frame input", "continuation"):
-        request = _serial_h3_request(tmp_path, role)
+        picture = tmp_path / f"{role.replace(' ', '_')}.png"
+        Image.new("RGB", (64, 80), "white").save(picture)
+        grounded = (
+            "In the same full-bleed medium view of the sunlit meadow, pink Kirby stands beside the red balloon and Dede. "
+            "0.00-3.00 s: Kirby leaps toward the red balloon and snatches its string as Dede hops alongside. "
+            "3.00-6.00 s: Kirby tugs the string hard while the balloon lifts him slightly across the grass past Dede. "
+            "6.00-9.00 s: Kirby kicks his feet and tumbles forward as the balloon bobs overhead beside Dede. "
+            "9.00-12.00 s: Kirby springs back up and lunges for the trailing ribbon while Dede dashes in to help. "
+            "12.00-15.00 s: Kirby lands squarely on both feet beside Dede, stomping playfully with wide sparkling eyes as the balloon bounces above them."
+        )
+        vision = RecordedTextModel([{"prompt": grounded, "overall_soundscape": "Grass rustles.", "non_diegetic_music": "N/A"}])
+        engine = LLMPromptEngine(mode="llm", manager=SimpleNamespace(text_model=RecordedTextModel([]), vision_model=vision))
+        goal = _serial_goal(2)
+        goal.constraints["visual_style_profile"] = {
+            "prompt": "painterly digital poster illustration with one glowing light source behind the character and swirling flame shapes",
+            "palette": "deep shadows with one bright accent",
+        }
+        prepared = engine.prepare_h3_segment(
+            goal,
+            {
+                "segment_id": "segment-2",
+                "camera": "Tight close-up by the inkwell and glass window.",
+                "action": "0.00-5.00 s: Kirby slams into the inkwell near the glass window.",
+                "effect": "The inkwell rattles by the window.",
+            },
+            draft_prompt="Kirby chases the balloon.",
+            overall_soundscape="Soft grass.",
+            non_diegetic_music="N/A",
+            duration_seconds=15.0,
+            image_references=[{"path": str(picture), "label": "<Picture 1>", "role": role}],
+        )
 
-        assert "keep its setting, positions and pose as the first instant" in request
+        request = json.dumps(vision.calls[0]["messages"], ensure_ascii=False, default=str)
+        assert "keep its exact setting, art style, framing" in request
         assert "is not the setting" not in request
-        assert "already launched" not in request
+        assert "never cut or zoom to a different framing" in request.casefold()
+        assert "Scene draft:" not in request
+        assert "Tight close-up" not in request
+        assert "swirling flame shapes" not in request
+        assert "lens flares" in request.casefold()
+        assert "inkwell" not in prepared["prompt"]
+        assert "Tight close-up" not in prepared["prompt"]
+        assert "centred, large" not in prepared["prompt"]
+        assert prepared["prompt"] == grounded
+
+
+@pytest.mark.parametrize(
+    "bad_prompt",
+    [
+        "### Bad Heading Kirby leaps at the ball. 0.00-3.00 s: Kirby runs. 3.00-6.00 s: Kirby leaps beside Dede. 6.00-9.00 s: Kirby rolls. 9.00-12.00 s: Kirby kicks. 12.00-15.00 s: Kirby lands.",
+        (
+            "In the sunlit road view, pink Kirby stands beside the blue ball and Dede. "
+            "0.00-3.00 s: Kirby charges at the blue ball beside Dede. "
+            "3.00-6.00 s: Kirby leaps over the ball beside Dede. "
+            "6.00-9.00 s: Kirby rebounds and hangs in midair beside Dede. "
+            "9.00-12.00 s: Kirby lands beside Dede. "
+            "12.00-15.00 s: Kirby holds the final pose for two seconds beside Dede."
+        ),
+        (
+            "In the sunlit road view, pink Kirby stands beside the blue ball and Dede. "
+            "0.00-5.00 s: Kirby charges at the blue ball beside Dede. "
+            "5.00-15.00 s: Kirby tumbles beside Dede."
+        ),
+    ],
+)
+def test_user_given_grounded_h3_scene_with_markdown_freezes_or_sparse_beats_when_prepared_then_it_is_rejected_and_rewritten(
+    tmp_path: Path, bad_prompt: str
+) -> None:
+    """User Given a grounded serial clip whose vision model returns markdown headings, static freeze/midair-hover wording, or sparse timed beats When prepare_h3_segment runs Then it refuses the defect and accepts only tight continuous timed prose."""
+    picture = tmp_path / "tail.png"
+    Image.new("RGB", (64, 64), "white").save(picture)
+    bad = {"prompt": bad_prompt, "overall_soundscape": "Grass.", "non_diegetic_music": "N/A"}
+    clean = {
+        "prompt": (
+            "In the full-bleed crayon roadside view, pink Kirby stands beside the blue ball and Dede. "
+            "0.00-3.00 s: Kirby charges at the blue ball and pushes it across the road beside Dede. "
+            "3.00-6.00 s: The ball bounces back and Kirby leaps beside Dede to grab it. "
+            "6.00-9.00 s: Kirby tumbles backward in a squash-and-stretch roll while Dede scrambles after the ball. "
+            "9.00-12.00 s: Kirby springs back onto his feet and dashes right after the wobbling ball beside Dede. "
+            "12.00-15.00 s: Kirby stomps his red feet in playful shock with wide eyes beside Dede as the ball bounces past."
+        ),
+        "overall_soundscape": "Soft road scuff and ball thump.",
+        "non_diegetic_music": "N/A",
+    }
+    vision = RecordedTextModel([bad, clean])
+    engine = LLMPromptEngine(mode="llm", manager=SimpleNamespace(text_model=RecordedTextModel([]), vision_model=vision))
+
+    prepared = engine.prepare_h3_segment(
+        _serial_goal(2),
+        {"segment_id": "2", "action": "0.00-3.00 s: Kirby pushes the ball.", "effect": "The ball rolls."},
+        draft_prompt="Stale blind draft mentioning an off-screen truck.",
+        overall_soundscape="Grass.",
+        non_diegetic_music="N/A",
+        duration_seconds=15.0,
+        image_references=[{"path": str(picture), "label": "<Picture 1>", "role": "first-frame input"}],
+    )
+
+    assert prepared["prompt"] == clean["prompt"]
+    assert len(vision.calls) == 2
 
 
 def test_user_given_a_serial_clip_with_a_calm_planned_action_when_an_h3_scene_is_written_then_the_plan_is_performed_as_written_and_the_score_stays_quick() -> None:
@@ -647,8 +741,8 @@ def test_user_given_native_description_when_rendered_then_every_h3_mode_validate
             assert renderer.payload["reference_manifest"] == references
 
 
-def test_user_given_a_serial_clip_when_the_h3_scene_is_written_then_it_ends_with_the_protagonist_large_in_frame_and_every_character_stays_a_separate_figure_under_its_exact_name() -> None:
-    """User Given a serial clip that the next clip continues from its last frame When the H3 scene is written Then the writer must name every recurring character exactly as listed and never merge two characters into one figure, and the finished scene closes on the protagonist large and fully in frame with a visible face beside every other character, without forcing it to still be moving or widening the view to fit more places."""
+def test_user_given_a_serial_clip_when_the_h3_scene_is_written_then_it_ends_with_the_protagonist_clearly_framed_with_open_room_and_every_character_as_a_separate_figure() -> None:
+    """User Given an identity-only serial clip When the H3 scene is written Then the writer must name every recurring character exactly as listed and never merge two characters into one figure, and the finished scene closes with the protagonist fully in frame with a clear face and open room around them beside every other character, without forcing oversized crowding or still-moving endings."""
     for episode_number in (1, 2):
         engine, vision_model = _vision_engine()
         goal = _serial_goal(episode_number)
@@ -669,9 +763,9 @@ def test_user_given_a_serial_clip_when_the_h3_scene_is_written_then_it_ends_with
         assert "never merge two characters" in request
         assert "colours, clothing and accessories" in request
         last_sentence = prepared["prompt"].strip().split(". ")[-1]
-        assert "Kirby" in last_sentence and "centred, large and fully in frame" in last_sentence
+        assert "Kirby" in last_sentence and "fully in frame with a visible face" in last_sentence
+        assert "centred, large" not in last_sentence
         assert "still moving" not in last_sentence and "mid-move" not in last_sentence
-        assert "never widening the view" in request
         assert "every other character stays in frame beside Kirby" in last_sentence
         assert "on either side" not in last_sentence
         assert "visible face" in last_sentence
@@ -758,3 +852,272 @@ def test_user_given_a_serial_video_when_it_is_expanded_and_its_clips_are_written
     for demand in nonstop:
         assert demand not in serial_requests
     assert "do not freeze" in requests(serial=False)
+
+
+def test_user_given_cross_episode_continuation_frame_when_h3_scene_is_written_then_shot_two_zone_transition_is_allowed_without_contradicting_single_shot_rule(tmp_path) -> None:
+    """User Given a serial Episode 2+ clip conditioned on the previous episode's tail frame When the H3 scene is written Then the prompt allows a story-motivated [Shot 2] transition into the new zone without contradicting itself with single-shot prohibitions, while within-episode I2VA stays locked to one continuous shot."""
+    frame = tmp_path / "tail.png"
+    frame.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    def inspect_request(role: str) -> str:
+        vision = RecordedTextModel(
+            [
+                {
+                    "prompt": (
+                        "Kirby stands in the snow before a striped ramp. "
+                        "0.00-3.00 s: Kirby spins around and sprints up the striped ramp. "
+                        "[Shot 2] 3.00-6.00 s: At the ramp crest, Kirby leaps onto the bright red rocket. "
+                        "6.00-9.00 s: The foam rocket bends and flings Kirby into two somersaults. "
+                        "9.00-12.00 s: Kirby lands beside the ramp clutching his head and wobbling dizzy. "
+                        "12.00-15.00 s: Kirby stumbles forward chasing the spinning rocket."
+                    ),
+                    "overall_soundscape": "Crisp snow crunch and elastic foam boing.",
+                    "non_diegetic_music": "Playful bouncy orchestral pizzicato score.",
+                }
+            ]
+        )
+        engine = LLMPromptEngine(
+            mode="llm",
+            manager=SimpleNamespace(text_model=RecordedTextModel([]), vision_model=vision),
+        )
+        engine.prepare_h3_segment(
+            GoalRequest(
+                prompt="Kirby charges up the jump ramp onto the red rocket.",
+                media_type="long_video",
+                duration_seconds=30,
+                style="storybook",
+                constraints={"serial_mode": True, "serial_episode_number": 3, "character": "Kirby"},
+            ),
+            {
+                "segment_id": "1",
+                "action": "0.00-3.00 s: Kirby sprints up the ramp; 3.00-6.00 s: leaps onto rocket.",
+                "cause": "Rocket sailed past the ramp.",
+                "effect": "Kirby gets flung into somersaults.",
+            },
+            draft_prompt="Kirby sprints up the ramp.",
+            overall_soundscape="Snow crunch.",
+            non_diegetic_music="Playful orchestral score.",
+            duration_seconds=15.0,
+            image_references=[{"path": str(frame), "label": "<Picture 1>", "role": role}],
+        )
+        return str(vision.calls[0]["messages"][1]["content"])
+
+    cross_ep_request = inspect_request("continuation")
+    assert "[Shot 2] 3.00-6.00 s:" in cross_ep_request
+    assert "never cutting to another room" not in cross_ep_request
+    assert "Never add unnamed bystanders or off-screen props." not in cross_ep_request
+    assert "never N/A" in cross_ep_request
+
+    within_ep_request = inspect_request("first-frame input")
+    assert "never cutting to another room" in within_ep_request
+    assert "[Shot 2] 3.00-6.00 s:" not in within_ep_request
+
+
+def test_user_given_grounded_serial_clip_when_h3_scene_is_written_then_series_medium_is_locked_against_3d_drift_and_garbled_text(tmp_path) -> None:
+    """User Given a grounded serial clip with a 2D illustrated series look When the H3 scene is written Then the vision writer receives the series medium/palette lock against 3D CGI drift and an explicit ban on garbled text or letters on arches and signs."""
+    frame = tmp_path / "opening.png"
+    frame.write_bytes(b"\x89PNG\r\n\x1a\n")
+    vision = RecordedTextModel(
+        [
+            {
+                "prompt": (
+                    "In the 2D hand-inked storybook snow clearing, pink Kirby stands beside the red wooden sleigh. "
+                    "0.00-3.50 s: Kirby leans forward with bright eyes and pushes the red sleigh onto the snowy track. "
+                    "3.50-7.50 s: The sleigh gathers speed smoothly along the trail as Kirby hops aboard and steers. "
+                    "7.50-11.50 s: A sudden gust bends a pine branch across the trail, forcing Kirby to bank sharply past it. "
+                    "11.50-15.00 s: Kirby steadies the sleigh on the clear ridge, blinking with a determined smile as snow drifts past."
+                ),
+                "overall_soundscape": "Crisp snow runners gliding and gentle winter wind.",
+                "non_diegetic_music": "Warm adventurous woodwind and pizzicato score.",
+            }
+        ]
+    )
+    engine = LLMPromptEngine(
+        mode="llm",
+        manager=SimpleNamespace(text_model=RecordedTextModel([]), vision_model=vision),
+    )
+    goal = GoalRequest(
+        prompt="Kirby launches the sleigh down the mountain trail.",
+        media_type="long_video",
+        duration_seconds=30,
+        style="collector storybook illustration",
+        constraints={
+            "serial_mode": True,
+            "serial_episode_number": 2,
+            "character": "Kirby",
+            "visual_style_profile": {
+                "prompt": "2D hand-inked storybook illustration with crisp ink contours and flat painted shading",
+                "palette": "bright berry red, soft sky blue, warm cream snow",
+                "avoid": "3D CGI, glossy plastic, photorealism",
+                "composition": "tiny distant figure in wide swirl",
+                "motion": "slow floating drift",
+            },
+        },
+    )
+    engine.prepare_h3_segment(
+        goal,
+        {"segment_id": "1", "action": "0.00-3.50 s: Kirby launches the sleigh.", "cause": "c", "effect": "e"},
+        draft_prompt="Kirby launches the sleigh.",
+        overall_soundscape="Snow glide.",
+        non_diegetic_music="Warm orchestral score.",
+        duration_seconds=15.0,
+        image_references=[{"path": str(frame), "label": "<Picture 1>", "role": "first-frame input"}],
+    )
+    request = str(vision.calls[0]["messages"][1]["content"])
+    assert "collector storybook illustration" in request
+    assert "bright berry red, soft sky blue, warm cream snow" in request
+    assert "3D CGI, glossy plastic, photorealism" in request
+    assert "tiny distant figure" not in request
+    assert "slow floating drift" not in request
+    assert "NEVER draw any letters, words, logos, or garbled text" in request
+
+
+def test_user_given_a_grounded_serial_clip_when_h3_scene_is_written_then_spatial_continuity_keeps_object_positions_consistent_without_teleporting(tmp_path) -> None:
+    """User Given a grounded serial clip When the H3 scene is written Then the vision writer enforces one stable spatial stage and continuous relative positions between protagonist and key objects so nothing teleports behind and ahead across frames."""
+    frame = tmp_path / "opening.png"
+    frame.write_bytes(b"\x89PNG\r\n\x1a\n")
+    vision = RecordedTextModel(
+        [
+            {
+                "prompt": (
+                    "In a storybook workshop, pink Kirby stands left of the brass music box on the wooden table. "
+                    "0.00-3.50 s: Kirby leans in with bright eyes and turns the brass crank on the right side of the box. "
+                    "3.50-7.50 s: The lid springs open and a glowing mechanical bird hops out onto the table between them. "
+                    "7.50-11.50 s: Kirby reaches gently toward the bird as it chirps and flaps up to perch on the open lid. "
+                    "11.50-15.00 s: Kirby settles on both feet smiling warmly with blinking sparkling eyes as the bird tilts its head."
+                ),
+                "overall_soundscape": "Soft brass clicks, bright spring chime, and gentle wooden tap.",
+                "non_diegetic_music": "Warm playful celesta and pizzicato melody.",
+            }
+        ]
+    )
+    engine = LLMPromptEngine(
+        mode="llm",
+        manager=SimpleNamespace(text_model=RecordedTextModel([]), vision_model=vision),
+    )
+    engine.prepare_h3_segment(
+        GoalRequest(
+            prompt="Kirby winds the music box.",
+            media_type="long_video",
+            duration_seconds=30,
+            style="storybook",
+            constraints={"serial_mode": True, "serial_episode_number": 1, "character": "Kirby"},
+        ),
+        {"segment_id": "1", "action": "0.00-3.50 s: Kirby turns the crank.", "cause": "c", "effect": "e"},
+        draft_prompt="Kirby turns the crank.",
+        overall_soundscape="Click.",
+        non_diegetic_music="Warm melody.",
+        duration_seconds=15.0,
+        image_references=[{"path": str(frame), "label": "<Picture 1>", "role": "first-frame input"}],
+    )
+    request = str(vision.calls[0]["messages"][1]["content"])
+    assert "stable spatial stage" in request.casefold()
+    assert "relative position" in request.casefold()
+    assert "closed container" not in request.casefold()
+
+
+def test_user_given_a_grounded_serial_clip_when_h3_scene_is_written_then_expressions_must_match_visible_state_and_keep_core_payoff_in_frame(tmp_path) -> None:
+    """User Given a grounded serial clip When the H3 scene is written Then facial expressions are required to match the dominant visible state (never smiling while a hazard/leak is still unresolved) and the core target stays visibly impacted in frame."""
+    frame = tmp_path / "opening.png"
+    frame.write_bytes(b"\x89PNG\r\n\x1a\n")
+    vision = RecordedTextModel(
+        [
+            {
+                "prompt": (
+                    "In a sunlit courtyard, pink Kirby stands beside the leaking brass spout and dry clay pot. "
+                    "0.00-3.50 s: Kirby rushes forward with wide alarmed eyes and grips the brass valve wheel tightly. "
+                    "3.50-7.50 s: Kirby turns the valve shut with both arms until the gushing stream stops to a single drip. "
+                    "7.50-11.50 s: Kirby steps back and lifts the revived pot as its green leaves perk up cleanly. "
+                    "11.50-15.00 s: Only after the leak is fully stopped does Kirby settle on both feet and blink with a warm relieved smile."
+                ),
+                "overall_soundscape": "Rushing water slowing to a crisp metallic click and soft drips.",
+                "non_diegetic_music": "Lively woodwind and plucked strings shifting from urgency to gentle relief.",
+            }
+        ]
+    )
+    engine = LLMPromptEngine(
+        mode="llm",
+        manager=SimpleNamespace(text_model=RecordedTextModel([]), vision_model=vision),
+    )
+    engine.prepare_h3_segment(
+        GoalRequest(
+            prompt="Kirby shuts off the overflowing valve before smiling.",
+            media_type="long_video",
+            duration_seconds=30,
+            style="storybook",
+            constraints={"serial_mode": True, "serial_episode_number": 2, "character": "Kirby"},
+        ),
+        {"segment_id": "1", "action": "0.00-3.50 s: Kirby shuts the valve.", "cause": "c", "effect": "e"},
+        draft_prompt="Kirby shuts the valve.",
+        overall_soundscape="Click.",
+        non_diegetic_music="Woodwind.",
+        duration_seconds=15.0,
+        image_references=[{"path": str(frame), "label": "<Picture 1>", "role": "first-frame input"}],
+    )
+    request = str(vision.calls[0]["messages"][1]["content"]).casefold()
+    assert "dominant visible state" in request
+    assert "active" in request and ("hazard" in request or "leak" in request)
+    assert "directly affected" in request or "visibly present" in request
+
+
+def test_user_given_prior_episode_tail_reference_mode_when_rendering_opening_batch_then_flux_klein_continues_previous_world_instead_of_inventing_new_room(tmp_path) -> None:
+    """User Given Episode 2+ opening keyframe batch with reference_mode='prior_episode_tail' When FLUX 3 Image Klein is invoked Then the edit prompt instructs continuing directly from the previous episode's ending world, lighting, and props instead of inventing a brand-new room."""
+    from agentic.runtime.contracts import ExecutionNode, ExecutionPlan, RunState, SkillContext
+    from agentic.skills.agent_primitives import AgentMediaSkills
+
+    captured_payloads: list[dict] = []
+
+    class FakeTools:
+        def call(self, tool_name: str, payload: dict):
+            captured_payloads.append({"tool_name": tool_name, "payload": payload})
+            out = tmp_path / "out.png"
+            out.write_bytes(b"\x89PNG\r\n\x1a\n")
+            return {"saved_files": [str(out)]}
+
+    prior_tail = tmp_path / "ep1_tail.png"
+    prior_tail.write_bytes(b"\x89PNG\r\n\x1a\n")
+    goal = GoalRequest(
+        prompt="Kirby steps toward the glowing gate right ahead of him.",
+        media_type="long_video",
+        duration_seconds=30,
+        style="storybook",
+        constraints={
+            "serial_mode": True,
+            "serial_episode_number": 2,
+            "serial_opening_reference_mode": "prior_episode_tail",
+            "character": "Kirby",
+        },
+    )
+    node = ExecutionNode(
+        node_id="opening-keyframe",
+        skill_name="media.image.render_batch",
+        inputs={
+            "workflow_name": "flux3_image_klein_img2img",
+            "width": 512,
+            "height": 640,
+            "image_count": 1,
+            "suffix": "serial_opening",
+            "reference_image_path": str(prior_tail),
+            "reference_mode": "prior_episode_tail",
+        },
+        depends_on=["opening-frame-prompt-variants"],
+    )
+    plan = ExecutionPlan(goal=goal, workflow_name="minimax_h3_i2va", nodes=[node])
+    state = RunState(
+        goal={"prompt": goal.prompt},
+        metadata={},
+        node_outputs={
+            "opening-frame-prompt-variants": {
+                "prompt_sets": [{"label": "opening", "prompt": "Kirby leans toward the open gate."}]
+            },
+            "idea-brief": {"negative_prompt": "blurry"},
+        },
+    )
+    skill = AgentMediaSkills(tools=FakeTools(), output_root=tmp_path, prompt_engine=None)  # type: ignore[arg-type]
+    skill.render_image_batch(SkillContext(plan=plan, node=node, state=state))
+
+    assert len(captured_payloads) == 1
+    assert captured_payloads[0]["tool_name"] == "comfy.workflow.image_to_image"
+    sent_prompt = str(captured_payloads[0]["payload"]["prompt"])
+    assert "ending frame of the previous episode" in sent_prompt.casefold()
+    assert "brand-new scene" not in sent_prompt.casefold()

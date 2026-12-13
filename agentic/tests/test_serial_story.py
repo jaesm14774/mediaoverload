@@ -62,7 +62,7 @@ def test_user_given_a_series_request_when_the_route_is_planned_then_each_episode
         assert "場景" in user_prompt and "動作" in user_prompt
         assert "因此" in user_prompt and "但是" in user_prompt
         assert "看得見的改變" in user_prompt
-        assert "每集約 30 到 40 秒" in user_prompt
+        assert "每集約 30 秒" in user_prompt
 
 
 def test_user_given_a_series_request_when_the_route_is_planned_then_the_protagonist_has_a_weakness_that_costs_them_once_and_changes_their_approach():
@@ -123,6 +123,17 @@ def test_user_given_a_news_card_with_a_small_gesture_when_the_series_premise_is_
     assert "只當第 1 集的起因" in user_prompt
     assert "之後的集數不必重做" in user_prompt
     assert "場所、東西和動作。" not in user_prompt
+
+
+def test_user_given_a_series_request_when_building_story_prompt_then_objects_behave_logically_without_forced_slapstick_clowning():
+    """User Given a series request When building the treatment prompt Then the writer is required to respect natural object logic and smart, charming storytelling rather than forcing mindless slapstick clowning."""
+    system_prompt, user_prompt = build_serial_story_prompts(
+        "", BRIDGE_MATERIAL, news_mode="random", character_name="Kirby"
+    )
+    combined = system_prompt + "\n" + user_prompt
+    assert "常識與物性" in combined
+    assert "不可逆" in combined
+    assert "耍寶" in combined
 
 
 def test_user_given_any_episode_when_the_story_and_its_plan_are_requested_then_the_clip_opens_with_the_hero_already_going_after_the_goal():
@@ -336,3 +347,81 @@ def test_user_given_news_mode_none_when_a_material_card_is_supplied_then_the_sto
     """User Given the creator chose no news inspiration When a material card is still supplied Then the story prompt is not built."""
     with pytest.raises(ValueError, match="none"):
         build_serial_story_prompts("A lighthouse keeper.", BRIDGE_MATERIAL, news_mode="none")
+
+
+def test_user_given_a_news_article_when_material_and_story_prompts_are_built_then_they_prioritize_watchability_fresh_escalations_and_ban_unneeded_bystanders():
+    """User Given a news article and a series request When the news material card and series story prompts are built Then both prioritize watchability, expressive exaggeration, and fresh per-episode twists without hardcoding specific topics, and forbid repetitive chores or unnamed background bystanders."""
+    material_sys, _ = build_news_material_prompts(WAREHOUSE_SALE_NEWS)
+    story_sys, story_user = build_serial_story_prompts("A small errand.", BRIDGE_MATERIAL, news_mode="random", character_name="Kirby")
+
+    assert "創意靈感跳板" in material_sys
+    assert "不要寫「人們一起…」" in material_sys
+    assert "觀賞性" in story_sys
+    assert "無關的路人" in story_sys
+    assert "禁止七集都在原地重複做同一種動作" in story_user
+    for hardcoded_gag in ("布丁", "櫻桃", "邱比特", "衣架"):
+        assert hardcoded_gag not in (material_sys + story_sys + story_user)
+
+
+def test_user_given_a_series_request_when_building_story_and_material_prompts_then_rules_use_abstract_story_principles_without_concrete_prop_blacklists():
+    """User Given a news article and a series request When prompts are built Then storytelling relies on abstract principles (emotional stake, evolving per-episode thesis, visual presence) instead of brittle blacklists of specific props."""
+    material_sys, _ = build_news_material_prompts(WAREHOUSE_SALE_NEWS)
+    story_sys, story_user = build_serial_story_prompts(
+        "A small errand.", BRIDGE_MATERIAL, news_mode="random", character_name="Kirby"
+    )
+    combined = material_sys + "\n" + story_sys + "\n" + story_user
+    assert "情感動機" in combined
+    assert "視覺存在感" in combined
+    assert "獨立主軸" in combined
+    for concrete_blacklist in ("透明容器", "微觀零件", "摺紙", "紙片", "票券", "硬幣"):
+        assert concrete_blacklist not in combined
+
+
+def test_user_given_a_series_request_when_building_story_prompt_then_episodes_share_a_recognizable_world_keep_core_target_visibly_affected_and_align_emotions():
+    """User Given a series story request When the treatment prompt is built Then the writer keeps episodes inside one recognizable connected world (not unrelated closed rooms), keeps the core target visibly affected on screen, and aligns expressions with the visible situation."""
+    story_sys, story_user = build_serial_story_prompts(
+        "A small errand.", BRIDGE_MATERIAL, news_mode="random", character_name="Kirby"
+    )
+    combined = story_sys + "\n" + story_user
+    assert "同一個" in combined and "主舞台" in combined
+    assert "直接作用" in combined
+    assert "表情" in combined and "失控" in combined
+
+
+def test_user_given_diverse_news_when_extracting_material_and_writing_story_then_prompts_stay_faithful_to_the_news_domain_and_forbid_unrelated_generic_tropes():
+    """User Given a sourced news article When the material card and series story prompts are built Then the extractor must keep the news's real domain and object instead of inventing unrelated lyrical metaphors, and the story writer must vary genres directly from the material rather than collapsing into one generic caretaking trope."""
+    material_sys, _ = build_news_material_prompts(WAREHOUSE_SALE_NEWS)
+    story_sys, _ = build_serial_story_prompts(
+        "", BRIDGE_MATERIAL, news_mode="random", character_name="Kirby"
+    )
+
+    assert "忠實" in material_sys
+    assert "或可自然聯想" not in material_sys
+    assert "或可自然轉化" not in material_sys
+    assert "改借它的核心衝突" not in material_sys
+    assert "不同題材" in story_sys or "截然不同" in story_sys
+
+
+def test_user_given_recent_series_themes_when_drafting_a_new_series_then_both_material_and_story_prompts_list_them_to_avoid_repetition():
+    """User Given recent series themes already produced When building the news material and series story prompts Then both list those recent themes and instruct the writer to avoid repeating their setting, theme, or core goal, while omitting the block when no history exists."""
+    recent = [
+        "《鏡中星花》｜舊玻璃溫室｜巨幅鏡子",
+        "《Kirby與最後一滴水》｜山坡苗圃｜太陽能板",
+    ]
+    _, material_user = build_news_material_prompts(WAREHOUSE_SALE_NEWS, recent_themes=recent)
+    _, story_user = build_serial_story_prompts(
+        "", BRIDGE_MATERIAL, news_mode="random", character_name="Kirby", recent_themes=recent
+    )
+
+    for prompt in (material_user, story_user):
+        assert "避開" in prompt
+        assert "鏡中星花" in prompt
+        assert "山坡苗圃" in prompt
+
+    _, plain_material_user = build_news_material_prompts(WAREHOUSE_SALE_NEWS)
+    _, plain_story_user = build_serial_story_prompts(
+        "", BRIDGE_MATERIAL, news_mode="random", character_name="Kirby"
+    )
+    assert "近期已製作過" not in plain_material_user
+    assert "近期已製作過" not in plain_story_user
+

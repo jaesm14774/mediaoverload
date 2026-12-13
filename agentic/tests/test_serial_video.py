@@ -350,6 +350,42 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
         self.assertEqual(blocked["onboarding_stage"], "story")
         self.assertEqual(store.get_series_story_plan(str(draft["story_plan_id"]))["status"], "rejected")
 
+    def test_user_given_recent_series_story_plans_in_mysql_when_listing_recent_themes_then_each_series_returns_a_concise_dedup_summary(self) -> None:
+        """User Given several series story plans stored in MySQL When listing recent themes for a new series Then each prior series produces one concise headline-plus-material summary, the current series is excluded, and the limit is respected."""
+        store = self._new_store()
+        store.save_series_story_draft(
+            "recent-series-a",
+            "一、片名與一句話前提\n《港口吊車》：Kirby 在港口修吊車。",
+            inspiration={"material": {"place": "港口貨櫃區", "thing": "黃色吊車"}},
+        )
+        store.save_series_story_draft(
+            "recent-series-b",
+            "一、片名與一句話前提\n《舊屋頂》：Kirby 修補屋頂瓦片。",
+            inspiration={"material": {"place": "老宅屋頂", "thing": "陶瓦"}},
+        )
+        store.save_series_story_draft(
+            "recent-series-b",
+            "一、片名與一句話前提\n《屋頂風箏》：Kirby 在屋頂搶救卡住的大風箏。",
+            inspiration={"material": {"place": "老宅屋頂", "thing": "大風箏"}},
+        )
+        store.save_series_story_draft(
+            "recent-series-current",
+            "一、片名與一句話前提\n《地鐵閘門》：Kirby 修理卡住的閘門。",
+            inspiration={"material": {"place": "地鐵站口", "thing": "票務閘門"}},
+        )
+
+        themes = store.list_recent_series_themes(limit=2, exclude_series_id="recent-series-current")
+
+        self.assertEqual(len(themes), 2)
+        joined = "\n".join(themes)
+        self.assertIn("屋頂風箏", themes[0])
+        self.assertIn("大風箏", themes[0])
+        self.assertIn("港口吊車", themes[1])
+        self.assertIn("港口貨櫃區", themes[1])
+        self.assertNotIn("地鐵閘門", joined)
+        self.assertNotIn("舊屋頂", joined)
+
+
     def test_user_given_a_creator_accepts_a_character_with_a_selected_reference_when_onboarding_records_the_decision_then_identity_is_locked(self) -> None:
         """User Given an approved story and pending character card When Discord accepts the card and selects an image Then MySQL locks the reviewed card and selected reference."""
         with _workspace_temporary_directory() as temporary:
@@ -3079,9 +3115,9 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
 
             plan = planner.build_plan(goal)
 
-            self.assertEqual(plan.metadata["recipe_sequence"], ["reference_bundle", "anchor_first", "anchor_first"])
+            self.assertEqual(plan.metadata["recipe_sequence"], ["reference_bundle", "anchor_first"])
             reviews = [node for node in plan.nodes if "human-acceptance" in node.tags]
-            self.assertEqual(len(reviews), 3)
+            self.assertEqual(len(reviews), 2)
             for node in reviews:
                 self.assertTrue(node.inputs["require_human_review"])
             second_video = next(node for node in plan.nodes if node.node_id == "segment-video-02")
@@ -3127,7 +3163,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             final_review = by_id["serial-final-publish-review"]
             dispatch = by_id["serial-publish-dispatch"]
             final_video_node = plan.metadata["final_video_node"]
-            self.assertEqual(plan.metadata["segment_count"], 3)
+            self.assertEqual(plan.metadata["segment_count"], 2)
             self.assertIn("longvideo-video-qa", final_review.depends_on)
             self.assertIn(final_video_node, final_qa.depends_on)
             self.assertEqual(
@@ -3137,7 +3173,6 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             self.assertIn(final_video_node, final_review.depends_on)
             self.assertIn("segment-review-01", by_id["concat-final-video"].depends_on)
             self.assertIn("segment-review-02", by_id["concat-final-video"].depends_on)
-            self.assertIn("segment-review-03", by_id["concat-final-video"].depends_on)
             self.assertEqual(final_review.inputs["review_scope"], "final_video")
             self.assertEqual(final_review.inputs["review_phase"], "serial_final_publish")
             self.assertEqual(final_review.inputs["platforms"], platforms)
@@ -3218,7 +3253,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
                     "segment_count": 3,
                     "longvideo_width": 608,
                     "longvideo_height": 352,
-                    "longvideo_length": 360,
+                    "longvideo_length": 362,
                 },
             )
 
@@ -3230,6 +3265,51 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             self.assertIn("segment-trim-01", by_id["segment-review-01"].depends_on)
             self.assertIn("segment-review-01", by_id["segment-tail-01"].depends_on)
             self.assertIn("segment-trim-01", by_id["concat-final-video"].depends_on)
+
+    def test_user_given_opening_keyframe_i2va_segment_one_when_resumed_at_segment_two_then_opening_review_is_reused(self) -> None:
+        """User Given episode 1 renders segment 1 with FastH3 I2VA from a reviewed Krea2 opening keyframe and blocks at segment 2 When resumed Then MySQL accepts segment 1's opening-keyframe I2VA render and restores opening-frame-review so segment 2 resumes without re-running opening keyframe selection."""
+        with _workspace_temporary_directory() as temporary:
+            root = Path(temporary)
+            identity = _write_reference(root / "identity.png", b"identity image")
+            opening = _write_reference(root / "opening.png", b"opening keyframe image")
+            store = self._new_store()
+            context = store.prepare_series_context("opening-i2va", "Hero", [identity])
+            episode = store.start_episode(context, "A hero chases a bright balloon", target_duration_seconds=30)
+            store.record_plan(
+                episode["episode_id"],
+                segment_count=2,
+                plan_payload={"goal": {"duration_seconds": 30}},
+            )
+            store.record_story(
+                episode["episode_id"],
+                [
+                    {"visual": "Hero leaps for balloon", "end_state": "Hero holds string"},
+                    {"visual": "Balloon lifts hero", "end_state": "Balloon drifts over fence"},
+                ],
+            )
+            render_id = store.begin_render(
+                episode["episode_id"],
+                1,
+                workflow_name="minimax_h3_i2va",
+                h3_mode="i2va",
+                conditioning_paths=[opening],
+            )
+            seg1_video = _write_video(root / "seg1.mp4", "red")
+            tail1 = _write_reference(root / "tail1.png", b"tail frame 1")
+            store.complete_render(render_id, seg1_video)
+            store.record_technical_qa(episode["episode_id"], 1, seg1_video, True, {"passed": True})
+            store.record_review(episode["episode_id"], 1, "accepted", reviewed_path=seg1_video, details={"decision": "accepted"})
+            store.record_tail(episode["episode_id"], 1, seg1_video, tail1)
+            store.fail_episode(episode["episode_id"], "Segment 2 review timed out")
+
+            resumed = store.resume_episode(episode["episode_id"])
+
+            self.assertEqual(resumed["completed_segment_count"], 1)
+            self.assertEqual(resumed["next_segment_number"], 2)
+            outputs = resumed["initial_node_outputs"]
+            self.assertIn("opening-frame-review", outputs)
+            self.assertEqual(Path(outputs["opening-frame-review"]["frame_path"]).resolve(), opening.resolve())
+            self.assertEqual(Path(outputs["segment-tail-01"]["frame_path"]).resolve(), tail1.resolve())
 
     def test_user_given_serial_episode_when_final_qa_inspects_assembled_video_then_episode_is_ready_and_segment_review_stays_bound_to_its_render(self) -> None:
         """User Given a serial episode with every segment accepted When final QA inspects the assembled MP4 Then MySQL marks the assembled episode ready and keeps segment review bound to its render."""

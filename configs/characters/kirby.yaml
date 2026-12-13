@@ -17,8 +17,8 @@ generation:
     series_selection_weights:
       new: 0.5
       continue: 0.5
-    # A micro-drama: a 30 s episode is three 10 s clips, one beat each. Episodes
-    # run at most 40 s and a series at most 7 episodes, under five minutes in all.
+    # A micro-drama: a 30 s episode is two 15 s clips (360 frames each), minimizing I2VA seams.
+    # Valid episode lengths are 15, 30, or 45 s; a series runs at most 7 episodes.
     default_duration_seconds: 30
     episodes_per_run: 1
     output_dir: output
@@ -94,7 +94,7 @@ generation:
     storyboard_path: configs/storyboards/native_h3_15s.yaml
     duration_seconds: 15
     workflow_name: minimax_h3_i2va
-    keyframe_workflow_name: krea2_turbo
+    keyframe_workflow_name: krea2_turbo_hires
     keyframe_candidate_count: 6
     require_human_review: true
     use_last_frame: false
@@ -116,7 +116,7 @@ generation:
     storyboard_path: configs/storyboards/native_h3_15s.yaml
     duration_seconds: 15
     workflow_name: minimax_h3_fl2va
-    keyframe_workflow_name: krea2_turbo
+    keyframe_workflow_name: krea2_turbo_hires
     identity_refine_workflow_name: flux3_image_klein_img2img
     keyframe_candidate_count: 6
     require_human_review: true
@@ -133,7 +133,7 @@ generation:
     storyboard_path: configs/storyboards/native_h3_15s.yaml
     duration_seconds: 10
     workflow_name: minimax_h3_fl2va
-    keyframe_workflow_name: krea2_turbo
+    keyframe_workflow_name: krea2_turbo_hires
     keyframe_candidate_count: 6
     require_human_review: true
     length: 243

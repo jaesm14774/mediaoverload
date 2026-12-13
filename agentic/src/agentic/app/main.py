@@ -600,9 +600,12 @@ def _run_serial_story_draft(
         }
 
     client = PromptClient(mode=os.environ.get("AGENTIC_LLM_MODE", "llm"))
+    recent_themes = store.list_recent_series_themes(limit=8, exclude_series_id=series_id)
     news_material = None
     if args.serial_news_inspiration == "random":
-        material_system, material_user = build_news_material_prompts(news_context)
+        material_system, material_user = build_news_material_prompts(
+            news_context, recent_themes=recent_themes
+        )
         news_material = parse_news_material(
             client.generate_text(
                 material_system,
@@ -618,6 +621,7 @@ def _run_serial_story_draft(
         news_mode=str(args.serial_news_inspiration),
         character_name=str(args.character or ""),
         complexity=str(args.serial_story_complexity or "simple"),
+        recent_themes=recent_themes,
     )
     treatment = client.generate_text(
         system_prompt,
@@ -891,6 +895,7 @@ def _run_serial_episode_outline_draft(
     from agentic.runtime.planning.long_video import serial_segment_count
     from agentic.runtime.serial_episode_plan import (
         build_serial_episode_outline_prompts,
+        observe_episode_ending_state,
         serial_episode_outline_artifact_path,
     )
 
@@ -904,6 +909,22 @@ def _run_serial_episode_outline_draft(
         raise ValueError("Approve a character card for the current series story before planning an episode.")
     episode_number = int(args.serial_episode_number)
     planning = store.get_series_planning_context(series_id, episode_number)
+    approved_state_text = str(
+        store.get_human_approved_story_state(series_id).get("state_text") or ""
+    )
+    client = PromptClient(mode=os.environ.get("AGENTIC_LLM_MODE", "llm"))
+    observed_ending_state = ""
+    if episode_number > 1:
+        prior_ending_frame = store.get_latest_episode_ending_frame(series_id, episode_number)
+        if prior_ending_frame and Path(prior_ending_frame).is_file():
+            try:
+                observed_ending_state = observe_episode_ending_state(
+                    client,
+                    prior_ending_frame,
+                    approved_state_text=approved_state_text,
+                )
+            except Exception:
+                observed_ending_state = ""
     system_prompt, user_prompt = build_serial_episode_outline_prompts(
         approved_story=str(story.get("approved_treatment") or ""),
         approved_character=str(character.get("approved_card") or ""),
@@ -914,12 +935,10 @@ def _run_serial_episode_outline_draft(
         ledger_text=planning["ledger_text"],
         roster_text=planning["roster_text"],
         beat_count=serial_segment_count(args.duration_seconds),
-        approved_story_state=str(
-            store.get_human_approved_story_state(series_id).get("state_text") or ""
-        ),
+        approved_story_state=approved_state_text,
+        observed_ending_state=observed_ending_state,
         complexity=str(args.serial_story_complexity or "simple"),
     )
-    client = PromptClient(mode=os.environ.get("AGENTIC_LLM_MODE", "llm"))
     outline_text = _generate_checked_episode_outline(
         client, store, series_id, episode_number, system_prompt, user_prompt
     )
@@ -1436,15 +1455,12 @@ def _run_serial_new_series_onboarding(
     if blocked is not None:
         return blocked
 
-    args.serial_character_preferences = (
-        f"主角固定為 {character_name}，不可更換角色或改成一般人類。"
+    from agentic.runtime.serial_character import build_serial_character_preferences
+
+    args.serial_character_preferences = build_serial_character_preferences(
+        character_name,
+        _canonical_character_look(args, character_name),
     )
-    canonical_look = _canonical_character_look(args, character_name)
-    if canonical_look:
-        args.serial_character_preferences += (
-            f"\n{character_name} 是既有角色，外觀錨點必須逐項沿用以下設定，"
-            f"不可重新設計成其他生物、材質或加上新配件：{canonical_look}"
-        )
     character = _run_serial_character_draft(args, project_root, emit=False)
     card_text = str(character["character_card_text"])
     card_path = str(character["character_card_path"])
@@ -2337,11 +2353,52 @@ def _build_cli_goal(
                 constraints["story_card_height"],
             ) = story_card_canvas(generation_config.get("story_card"))
     if serial_context is not None and serial_store is not None:
-        from agentic.runtime.serial_video import continuity_state_text
+        from agentic.runtime.serial_video import (
+            continuity_state_text,
+            resolve_serial_opening_reference,
+        )
 
+        serial_cast = serial_store.get_episode_cast_text(
+            str(serial_context["series_id"]),
+            str((serial_context.get("onboarding_lineage") or {}).get("episode_outline") or ""),
+        )
+        manifest_items = list(serial_context.get("reference_manifest") or [])
+        episode_num = int(serial_context["episode_number"])
+        prior_ending_frame = (
+            serial_store.get_latest_episode_ending_frame(
+                str(serial_context["series_id"]),
+                episode_num,
+            )
+            if episode_num > 1
+            else ""
+        )
+        # Solo episodes open from a clean FLUX 3 Image Klein opening keyframe feeding FastH3 I2VA:
+        # Episode 1 anchors on the approved master protagonist identity image, while Episode 2+
+        # anchors on Episode N-1's real rendered ending frame (full denoise=1.0 ReferenceLatent
+        # edit) so the architecture, lighting, palette, protagonist, and props continue seamlessly
+        # into the next episode rather than inventing a disconnected room. Multi-character episodes
+        # still use Ref2VA directly.
+        use_opening_keyframe = not serial_cast.strip()
+        opening_reference_image, opening_reference_mode = resolve_serial_opening_reference(
+            episode_number=episode_num,
+            serial_cast=serial_cast,
+            reference_manifest=manifest_items,
+            prior_ending_frame=prior_ending_frame,
+        )
+        visual_continuity = str(
+            (serial_context.get("story_state") or {}).get("state_text") or ""
+        ).strip()
         constraints.update(
             {
                 "serial_mode": True,
+                "serial_opening_keyframe": use_opening_keyframe,
+                "serial_opening_reference_image": (
+                    opening_reference_image if use_opening_keyframe else ""
+                ),
+                "serial_opening_reference_mode": (
+                    opening_reference_mode if use_opening_keyframe else ""
+                ),
+                "serial_visual_continuity": visual_continuity,
                 "series_id": serial_context["series_id"],
                 "serial_episode_number": serial_context["episode_number"],
                 "serial_database_name": serial_store.database_name,
@@ -2358,10 +2415,7 @@ def _build_cli_goal(
                 "publish_mode": args.publish_mode or "live",
                 "visual_style_profile": args.serial_style_profile,
                 "serial_story_context": serial_context["story_context"],
-                "serial_cast": serial_store.get_episode_cast_text(
-                    str(serial_context["series_id"]),
-                    str((serial_context.get("onboarding_lineage") or {}).get("episode_outline") or ""),
-                ),
+                "serial_cast": serial_cast,
                 "serial_story_review_context": {
                     "approved_start_state": str(
                         (serial_context.get("story_state") or {}).get("state_text") or ""

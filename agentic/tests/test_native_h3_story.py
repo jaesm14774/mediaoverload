@@ -231,6 +231,47 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         self.assertGreaterEqual(render.inputs["length"], 10 * 24)
         self.assertEqual(nodes["native-story-prompt"].inputs["render_mode"], "image_to_video")
 
+    def test_user_given_the_kirby_pack_when_a_native_story_is_planned_then_stills_are_composed_at_clip_size_and_redrawn_larger(self) -> None:
+        """User Given the Kirby pack, When a native H3 story, FL2VA story or loop is planned, Then each still keeps the clip-sized composition, is redrawn on an enlarged copy with about a megapixel, and the clip keeps its canvas."""
+        planner, _runner, _memory = build_runtime(
+            self.repo_root,
+            output_root=self.repo_root / ".tmp-tests" / "native-h3-still-detail-plan",
+            comfy_host="127.0.0.1",
+            comfy_port=8188,
+        )
+        for generation_type in ("native_h3_story", "native_h3_fl2va_story", "native_h3_loop_story"):
+            with self.subTest(generation_type=generation_type):
+                payload = build_goal_payload_from_character_config(make_character_workflow_request(
+                    self.repo_root,
+                    self.config_path,
+                    prompt="Kirby chases a runaway rolling berry",
+                    preferred_generation_type=generation_type,
+                    publish_after_generate=False,
+                ))
+                goal = planner.create_goal(
+                    prompt=payload["prompt"],
+                    media_type=payload["media_type"],
+                    duration_seconds=payload["duration_seconds"],
+                    style=payload["style"],
+                    constraints=payload["constraints"],
+                )
+                nodes = {node.node_id: node for node in planner.build_plan(goal).nodes}
+                opening = nodes["native-opening-keyframe"].inputs
+                render = nodes["native-h3-render"].inputs
+                canvas = (goal.constraints["canvas_width"], goal.constraints["canvas_height"])
+                self.assertEqual((opening["width"], opening["height"]), canvas)
+                self.assertEqual((render["width"], render["height"]), canvas)
+
+                graph = json.loads(
+                    (self.repo_root / "configs" / "workflow" / f"{opening['workflow_name']}.json").read_text(encoding="utf-8")
+                )
+                saved = next(node for node in graph.values() if node["class_type"] == "SaveImage")
+                decode = graph[saved["inputs"]["images"][0]]
+                redraw = graph[decode["inputs"]["samples"][0]]["inputs"]
+                enlarge = graph[graph[redraw["latent_image"][0]]["inputs"]["pixels"][0]]["inputs"]
+                self.assertLess(redraw["denoise"], 1.0)
+                self.assertGreaterEqual(canvas[0] * canvas[1] * enlarge["scale_by"] ** 2, 900_000)
+
     def test_user_given_a_news_article_and_the_loop_story_when_the_goal_is_built_then_the_article_is_inspiration_not_a_fidelity_requirement(self) -> None:
         """User Given a news article pinned to a run whose only strategy is the loop story, When the goal is built, Then the article travels with the goal as creative inspiration and the run is not marked as requiring news grounding."""
         import random
@@ -397,7 +438,7 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         self.assertEqual(ending_review.inputs["review_scope"], "last_frame")
         self.assertEqual(ending.inputs["image_count"], 6)
         self.assertTrue(ending.inputs["use_prior_frame"])
-        self.assertEqual(ending.inputs["workflow_name"], "krea2_turbo")
+        self.assertEqual(ending.inputs["workflow_name"], "krea2_turbo_hires")
         self.assertEqual(ending.inputs["identity_refine_workflow_name"], "flux3_image_klein_img2img")
         self.assertEqual(ending.tool_name, "comfy.workflow.image_to_image")
         self.assertIn("native-opening-review", ending.depends_on)

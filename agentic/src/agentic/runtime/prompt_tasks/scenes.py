@@ -120,59 +120,129 @@ def _serial_cast_instruction(goal: GoalRequest) -> str:
 # previous episode's ending are; character identity pictures are not.
 _SERIAL_STORY_FRAME_ROLES = frozenset({"first-frame input", "continuation"})
 SERIAL_H3_STORY_FRAME_RULE = (
-    "The attached story frame is where the clip starts: keep its setting, positions and pose as the first instant and let "
-    "the planned action start from there at once."
+    "The attached story frame (<Picture 1>) is the ONLY visual truth for where the clip starts: keep its exact setting, "
+    "art style, framing, palette, positions, and pose as the exact instant 0.00 s begins. Beat 1 (0.00-3.00 s) MUST launch "
+    "smoothly from the character's exact visible location and pose in <Picture 1> (NEVER teleport the character inside or onto "
+    "a different object, NEVER cut or zoom to a different framing or unrelated location, NEVER add unnamed bystanders or "
+    "strangers, and NEVER invent or pop in any prop that is NOT visibly present in <Picture 1>). If the beat intent mentions "
+    "anything absent from <Picture 1>, adapt the gag cleanly using ONLY the character, exposed prop, and setting already "
+    "visible in <Picture 1>. Keep motion crisp, continuous, and expressive every 3 seconds with ZERO static pauses, ZERO "
+    "frozen poster endings, and ZERO midair hovering."
+)
+SERIAL_H3_CROSS_EPISODE_FRAME_RULE = (
+    "Attached <Picture 1> is the previous episode's final frame (continuity bridge), and any additional attached images "
+    "(<Picture 2>, <Picture 3>, ...) are fixed character identity references in the exact series art style. "
+    "First visually inspect <Picture 1> honestly: in your opening anchor sentence, describe ONLY what is visibly present in "
+    "<Picture 1> (never claim an off-screen prop is already sitting beside the character if <Picture 1> does not show it). "
+    "For [Shot 1] (0.00-3.00 s), keep its exact setting, art style, framing, palette, and pose so this new episode opens "
+    "seamlessly from the exact momentum of the previous episode's ending: if the target prop is NOT yet visible in <Picture 1>, "
+    "have the protagonist immediately spin around and sprint/charge along the visible path, ramp, or opening toward the next "
+    "zone (NEVER grab an invisible prop in 0.00-3.00 s!). Never cut or zoom to a different framing arbitrarily; "
+    "ONLY when this new episode's target prop or new zone/stage is absent from <Picture 1> (or a named companion enters "
+    "from <Picture 2>/<Picture 3>), place ONE crisp, story-motivated hard cut '[Shot 2] 3.00-6.00 s:' straight into that new "
+    "zone/stage while preserving the EXACT art style, color palette, and character designs from the attached references, with "
+    "the protagonist and target prop clearly in view, and play continuously through 15.00 s. "
+    "If the target prop IS already clearly visible in <Picture 1>, stay continuously in [Shot 1] without cutting. "
+    "NEVER add unnamed bystanders or strangers. Keep motion crisp, continuous, and expressive every 3 seconds with ZERO static "
+    "pauses, ZERO frozen poster endings, and ZERO midair hovering."
 )
 SERIAL_H3_IDENTITY_ONLY_RULE = (
     "The attached pictures only show how the characters look: the plain backdrop of a character identity reference is not "
-    "the setting and its pose is not the opening pose. Draw the place the segment plan names, with one or two of its fixtures "
-    "behind the protagonist, and put the protagonist in the pose of the first instant of the planned action, already "
-    "launched toward the prop, written as an action in progress, never standing, waiting, waving or posing."
+    "the setting and its pose is not the opening pose. Draw the vibrant full-bleed place the segment plan names, with one "
+    "or two clear fixtures behind the protagonist, keeping the protagonist prominent at about 35-45% of frame height with "
+    "vivid readable facial expressions and room for energetic action, and put the protagonist in the pose of the first "
+    "instant of the planned action, already launched toward the prop, written as an action in progress, never standing, "
+    "waiting, waving or posing. Never add unnamed bystanders or strangers."
 )
 SERIAL_H3_STORY_RULES = (
     "The segment plan's action and visible result are appended to your text afterwards, word for word, so write only what the clip's opening shows, in two or three plain sentences: the art style, the setting, how big the main prop is next to the protagonist, and each character's look and place in the frame. Describe nothing that happens after the opening, and do not repeat the plan.",
     "Every character is one separate figure with its own colours and props: name each recurring character exactly as listed above, name the protagonist exactly as Character, use the recurring cast's real look, and never merge two characters into one body. State each character's colours, clothing and accessories exactly as the first frame shows them, the protagonist's included, so the clip keeps their look.",
-    "Sound and score follow the planned action: lively on the big moves, dropping back on a held moment so the reaction lands, never a slow lullaby.",
+    "Sound and score follow the planned action: lively, punchy, and playful on big moves and comedic impacts, dropping back briefly on a reaction beat so the punchline lands, never a slow lullaby.",
+)
+SERIAL_H3_GROUNDED_CROSS_EPISODE_RULES = (
+    "Write the complete H3 scene for this clip as plain continuous prose (NO markdown headings like ###, NO titles, NO bullet lists) "
+    "anchored to <Picture 1>'s exact art style, linework, palette, and character design: start with one concise sentence anchoring "
+    "ONLY what is actually visible in <Picture 1> (medium, character colors, exact location/pose, and visible setting), followed by "
+    "FOUR balanced timed beats covering the full 15 s clip ('0.00-3.50 s: ... 3.50-7.50 s: ... 7.50-11.50 s: ... 11.50-15.00 s: ...') "
+    "with natural cinematic rhythm on one stable spatial stage: keep continuous relative positions (left/right, foreground/background, "
+    "held vs resting) between the protagonist and every key object so nothing ever teleports behind or ahead of the character across "
+    "frames. Keep the story's core subject visibly present and directly affected by Beat 3's payoff so the cause-and-effect reads "
+    "instantly with sound off. Facial expressions MUST strictly match the dominant visible state on screen at that exact second: "
+    "NEVER write a happy, relieved, or celebratory grin while an active leak, spill, hazard, or failure is still visibly happening "
+    "in frame—resolve or stop the hazard visibly first, OR react with wide-eyed alarm, urgency, or focused determination, never "
+    "overlapping relief and an erupting crisis in the same timed beat. Beat 1 launches purposeful action from <Picture 1>, Beat 2 "
+    "develops logical movement with props behaving naturally, Beat 3 lands a clear visual consequence or plot turn, and Beat 4 gives "
+    "1.5-2.5 seconds of living, expressive reaction (natural footing, blinking, bright shifting eyes, gentle wind/particles, looking "
+    "toward the next milestone—NEVER dead motionless freezing, NEVER midair hovering, and NEVER manic clown flailing). Keep every "
+    "sign, arch, banner, and surface completely blank—NEVER draw any letters, words, logos, or garbled text.",
+    "Every character is one separate figure with its own colours and props: name each recurring character exactly as listed above, name the protagonist exactly as Character, use the recurring cast's real look, and never merge two characters into one body. State each character's colours, clothing and accessories exactly as the first frame shows them, the protagonist's included, so the clip keeps their look.",
+    "Sound and score follow the planned action: lively, crisp, and fitting on big moves and plot turns, softening briefly on the calm emotional beat so the story breathes, never a slow lullaby. Always write a concrete playful score for non_diegetic_music matching the story mood (never N/A).",
+)
+SERIAL_H3_GROUNDED_STORY_RULES = (
+    "Write the complete H3 scene for this clip as plain continuous prose (NO markdown headings like ###, NO titles, NO bullet lists) "
+    "in one continuous shot on one stable spatial stage anchored to <Picture 1>'s exact setting, linework, palette, and art style "
+    "(never cutting to another room, never scrolling across unrelated chambers, and never teleporting the character or key prop from "
+    "their exact spot in <Picture 1>): start with one concise sentence anchoring ONLY what is actually visible in <Picture 1> (medium, "
+    "character colors, exact location/pose, visible prop, and setting), followed by FOUR balanced timed beats covering the full 15 s "
+    "clip ('0.00-3.50 s: ... 3.50-7.50 s: ... 7.50-11.50 s: ... 11.50-15.00 s: ...') with natural cinematic rhythm. Maintain strict "
+    "continuous relative positions (left/right, front/back, held vs resting) between the protagonist and every key object throughout "
+    "every beat so a prop never stays behind while the character passes it and then pops back in front. Keep the story's core subject "
+    "visibly present and directly affected by Beat 3's payoff so the viewer immediately sees how the action changes the main goal with "
+    "sound off. Facial expressions MUST strictly match the dominant visible state on screen at that exact second: NEVER write a happy, "
+    "relieved, or celebratory grin while an active leak, spill, hazard, or failure is still visibly happening in frame—resolve or stop "
+    "the hazard visibly first, OR react with wide-eyed alarm, urgency, or focused determination, never overlapping relief and an "
+    "erupting crisis in the same timed beat. Beat 1 launches purposeful action from <Picture 1>, Beat 2 develops logical movement "
+    "with props behaving naturally and keeping their exact design, Beat 3 lands an unmistakable visual consequence or story milestone, "
+    "and Beat 4 gives 1.5-2.5 seconds of living, expressive emotional punctuation (settling cleanly on both feet, blinking, determined "
+    "or surprised gaze, gentle wind/particles, looking toward what comes next—NEVER dead motionless freezing, NEVER midair hovering, "
+    "and NEVER manic clown flailing). Keep every sign, arch, banner, and surface completely blank—NEVER draw any letters, words, "
+    "logos, or garbled text. Never add unnamed bystanders or off-screen props.",
+    "Every character is one separate figure with its own colours and props: name each recurring character exactly as listed above, name the protagonist exactly as Character, use the recurring cast's real look, and never merge two characters into one body. State each character's colours, clothing and accessories exactly as the first frame shows them, the protagonist's included, so the clip keeps their look.",
+    "Sound and score follow the planned action: lively, crisp, and fitting on big moves and plot turns, softening briefly on the calm emotional beat so the story breathes, never a slow lullaby. Always write a concrete playful score for non_diegetic_music matching the story mood (never N/A).",
 )
 
 
-# Measured on the fresh "last dumpling" micro-drama (output/serial_ab/r1..r3, 2026-11-20): timed beats made
-# clips perform the whole beat, planned [Shot n] cuts landed at the planned seconds, and a concrete picture
-# ("plainly empty, floor bare") drew a visible change where "empty" did not. The sideways tracking camera of
-# that run was dropped on 2026-12-02: over ten seconds it read as a blurry, wide shot of a drifting character.
+# Each serial clip is 15 seconds (360 frames at 24 fps) so a 30-second episode has only one I2VA seam.
+# Four balanced timed beats create natural cinema pacing (動靜有度) on one stable spatial stage:
+# purposeful launch, logical interaction, clear plot consequence, and a brief living expressive beat.
 SERIAL_ACTION_RULE = (
-    "Each segment is a ten-second clip: write its action as three timed beats that cover the whole clip, in the form "
-    "'0.00-3.00 s: ...; 3.00-6.50 s: ...; 6.50-10.00 s: ...', about 60 to 90 words in all, in plain visible terms of what moves, "
-    "to or from where, with which prop. The first timed beat opens with the protagonist already making a big move of their own "
-    "at the thing they want, in the first second, written with strong verbs that show its push and its landing; the protagonist "
-    "touches that thing, and whatever goes wrong is what that attempt causes. A wind, knock or pull moves the body only as the "
-    "answer to the protagonist's own move, and the body never glides at a steady speed. The last timed beat shows plainly "
-    "whether the attempt worked. Every timed beat contains a big move of the protagonist's body. Most of the clip moves: where the plot has an impact, a discovery or a loss, add a held moment "
-    "of about two seconds right after the move that causes it (the first timed beat never holds): the character stays put "
-    "and acts it with a clear change of face or one small gesture while something in the scene still moves; a change the "
-    "audience must see is written as a concrete picture "
-    "(a basket plainly empty with its floor bare, a key lying on the counter), and nothing the camera cannot see, "
-    "so no readable text, notes, posters, signs, phone or screen messages, and no dialogue or sound as plot. "
-    "When recurring characters are listed above, name every recurring character listed above in every beat, even only to follow along: "
-    "the whole cast stays inside the framed area, so the cast is still in the last frame that the next clip continues from. "
+    "Each segment is a fifteen-second clip played on one stable spatial stage: write its action as four balanced timed beats with natural rhythm, "
+    "in the form '0.00-3.50 s: ...; 3.50-7.50 s: ...; 7.50-11.50 s: ...; 11.50-15.00 s: ...', "
+    "about 85 to 120 words in all, crafted so any viewer with sound off understands the goal, logical action, and plot progress in two seconds. "
+    "In 0.00-3.50 s, establish the protagonist's focused gaze on the target or obstacle and launch a purposeful, energetic "
+    "move in the first second; whatever goes wrong is what that attempt causes, and the body "
+    "never glides at a steady speed. Props and vehicles behave logically as what they really are, and the relative position between "
+    "the protagonist and key objects stays physically continuous across every beat without scrolling through multiple rooms or losing "
+    "spatial tracking. Every beat advances a clear, unmistakable visual state change and a vivid facial expression shift with the "
+    "protagonist's face readable in front or three-quarter view, NEVER repeating the same dull action across beats and NEVER adding "
+    "unnamed background bystanders or props absent at 0.00 s. "
+    "The final beat (11.50-15.00 s) delivers an unmistakable visual payoff directly affecting the story's core subject in frame "
+    "so viewers plainly see whether the attempt worked, and lands with a brief held moment of about two seconds right after the move "
+    "that causes it (the first timed beat never holds): the protagonist settles cleanly on both feet with living subtle motion "
+    "(blinking, bright shifting eyes, gentle wind or particles) whose facial expression strictly matches the dominant visible state "
+    "on screen (NEVER grinning happily while an active leak, spill, hazard, or failure is still visibly happening—stop/resolve the "
+    "hazard first or act alarmed/focused)—NEVER dead frozen motionless, NEVER hovering midair, and NEVER manic flailing. "
+    "Show every story change as a concrete picture (a basket plainly empty with its floor bare, a key lying "
+    "on the counter), so no readable text, notes, posters, signs, phone or screen messages, and no dialogue or sound as plot. "
+    "When recurring characters are listed above, name every recurring character listed above in every beat so the whole cast "
+    "actively plays off the protagonist and stays inside the framed area for the next clip. "
 )
 SERIAL_CAMERA_DIRECTION = (
-    "The camera field plans how the clip is shot, in one or two plain sentences; choose the camera from the beat: "
-    "a locked medium shot close enough that the protagonist is large in frame, with the big move played inside it, "
-    "a close-up on the protagonist's face for a held or emotional moment, "
-    "or at most three planned shots joined by hard cuts for a reveal, and then the camera field says 'hard cuts' and the second and third timed beats of the action "
-    "begin with [Shot 2] and [Shot 3]; use those labels only when the camera field plans hard cuts, so a single-shot clip has no [Shot] label anywhere. "
+    "The camera field plans how the clip is shot, in one or two plain sentences: "
+    "use one steady full-bleed medium shot where the protagonist fills roughly 35-45% of the frame height so facial expressions "
+    "and cartoon acting read vividly on desktop, tablet, and phone screens alike, while keeping comfortable room around the "
+    "protagonist and main prop without clipping. "
+    "Keep the same continuous framing across continuation clips without abrupt cuts to unrelated rooms or inventing strangers. "
     "The camera field itself never contains a [Shot] label. "
-    "Never a push-in, zoom, orbit or crane, and the camera never follows or pans along with a running character. "
+    "Never a push-in, zoom, orbit or crane, and the camera never pans away from the scene. "
 )
 SERIAL_VIDEO_DIRECTION = (
-    "The look of the frame stays exactly the same, with the same colours and rendering style, and nothing morphs. "
-    "The protagonist stays large in frame and never shrinks into the distance; on a close-up the face stays large. "
-    "Movement has weight: a visible push off the ground, contact and landing, or a visible wind, knock or pull that moves the body, "
-    "never a slide or float across the frame at a steady speed. A held moment holds: the body settles while the face and a small "
-    "gesture act and something in the scene keeps moving. "
-    "Expressions are big and readable and change as the beat turns. "
-    "Any sign, board or paper in the scene stays blank. Do not add a second goal, obstacle or subplot. "
+    "The full-bleed look of the frame stays vivid and consistent with the same colours and rendering style, with no blank borders or morphing. "
+    "The protagonist stays prominent at roughly 35-45% of the frame height so big eyes, mouth shapes, and exaggerated cartoon acting "
+    "are immediately entertaining on any screen while leaving room to jump, bounce, stretch, and react without clipping. "
+    "Action bursts with cartoon weight, squash-and-stretch, and playful timing—never lifeless constant-speed sliding. "
+    "A held moment holds: the body settles while big facial shifts sell the comedy or emotion and secondary motion stays alive in the scene. "
+    "Any sign, board or paper in the scene stays blank. Do not add unnamed bystanders, a second goal, or a subplot. "
 )
 
 # The shared video prompts ask for a locked camera and motion that never stops; a serial plan paces its
@@ -218,7 +288,9 @@ _SERIAL_TRAVEL_VERB = re.compile(
     r"waddle|waddling|scramble|scrambling|fling|hurtle|hurtling|gallop|plunge|plunging|catapult|slam|dodge|dodging|"
     r"lunge|lunging|pounce|pouncing|tackle|tackling|yank|shove|shoving|heave|heaving|crash|wrestle|wrestling|"
     r"ran|threw|thrown|flew|flown|flying|leapt|dove|stumble|stumbling|bump|march|dart|crawl|zoom|swim|swam|"
-    r"carry|carries|carried)"
+    r"carry|carries|carried|inhale|inhaling|inflate|inflating|puff|stretch|snap|pop|splash|squish|bonk|smack|"
+    r"whirl|swirl|spit|spat|sneeze|sneezing|zip|rebound|steer|bank|swerve|ignite|blast|ascend|descend|grab|catch|"
+    r"caught|unlock|open|brace|pivot|turn|lift|drop|land|accelerate)"
     + _SERIAL_INFLECTION,
     re.IGNORECASE,
 )
@@ -234,6 +306,19 @@ _SERIAL_DESTINATION = re.compile(
 
 _SERIAL_TIMED_BEAT = re.compile(
     r"(\d+(?:[.:]\d+)?\s*(?:[-–—~～]|to)\s*\d+(?:[.:]\d+)?\s*(?:seconds|secs|sec|s)?)\s*[\])）]?\s*[:：]",
+    re.IGNORECASE,
+)
+_SERIAL_GROUNDED_FREEZE_PHRASE = re.compile(
+    r"\b(?:"
+    r"holds?\s+(?:cleanly\b|(?:the\s+|that\s+|a\s+|their\s+|his\s+|her\s+)?(?:final\s+)?(?:pose|still|position|stare|astonishment|place|steady|for\s+(?:about\s+)?(?:one|two|three|\d+)\s+seconds?))"
+    r"|holding\s+(?:the\s+|that\s+|a\s+|their\s+|his\s+|her\s+)?(?:final\s+)?(?:pose|still|position|stare|astonishment|for\s+(?:about\s+)?(?:one|two|three|\d+)\s+seconds?)"
+    r"|freezes?"
+    r"|frozen\s+in\s+place"
+    r"|hangs?\s+in\s+(?:mid-?air|the\s+air|a\s+brief)"
+    r"|remains?\s+(?:still|motionless|frozen)"
+    r"|stays?\s+(?:still|put|motionless|frozen)"
+    r"|stands?\s+still"
+    r")\b",
     re.IGNORECASE,
 )
 
@@ -268,13 +353,18 @@ def validate_serial_story_actions(
         raise ValueError(f"the plan must have exactly {segment_count} segments, one beat for each clip.")
     for index, segment in enumerate(segments if isinstance(segments, list) else [], start=1):
         action = str(segment.get("action") or "") if isinstance(segment, dict) else ""
-        still = [span for span, text in _serial_timed_beats(action) if not _serial_moves(text)]
-        if still:
+        beats = _serial_timed_beats(action)
+        moving_flags = [_serial_moves(text) for _, text in beats]
+        still = [span for (span, _), moves in zip(beats, moving_flags) if not moves]
+        # The opening beat must always move; when there are multiple timed beats, at most one
+        # later beat may be a calm acted reaction beat so writers do not pad reactions with violent filler.
+        allowed_still = 1 if len(beats) >= 3 else 0
+        if not moving_flags[0] or len(still) > allowed_still:
             raise ValueError(
-                f"segment {index}'s action must contain a big movement in every timed beat that goes somewhere or hits "
-                f"something (run across, leap over, bounce off, roll into, chase, throw); there is none in {', '.join(still)}. "
-                "A short hold may share a beat with the move that causes it, but crouching, staying at a spot, standing, "
-                "posing, hopping on the spot or only sliding and gliding is not enough."
+                f"segment {index}'s action must open with a big movement and keep moving across most timed beats "
+                f"(run across, leap over, bounce off, roll into, chase, throw); missing movement in {', '.join(still)}. "
+                "At most one later timed beat may hold on an acted reaction, but opening still or crouching, staying at a spot, "
+                "standing, posing, hopping on the spot or only sliding and gliding is not enough."
             )
         missing = [name for name in cast_names if name.casefold() not in action.casefold()]
         if missing:
@@ -662,7 +752,7 @@ def _compose_serial_scene(
         camera,
         action,
         effect,
-        f"In the final second {protagonist} is centred, large and fully in frame with a visible face{others}.",
+        f"In the final second {protagonist} is fully in frame with a visible face and open room around them{others}.",
     ]
     sentences = [part.strip() for part in parts if part.strip()]
     return " ".join(
@@ -1265,7 +1355,14 @@ def expand_image_prompt_variants(
                 f"Review guidance for these still compositions: {review_guidance}",
                 f"Return exactly {count} complete, standalone image prompts in prompt_sets.",
                 IMAGE_VARIANT_RESPONSE_CONTRACT,
-                OPENING_FRAME_VARIANT_GUIDANCE,
+                (
+                    OPENING_FRAME_VARIANT_GUIDANCE.replace(
+                        "keeping the character small in a larger world",
+                        "keeping the protagonist prominent (roughly 35-45% of frame height) with vivid readable eyes and repeating EVERY core story prop from Base still prompt clearly exposed in ALL variants (never omit the main object in any variant), in a full-bleed frame with zero blank margins or bystanders",
+                    )
+                    if goal.constraints.get("serial_mode")
+                    else OPENING_FRAME_VARIANT_GUIDANCE
+                ),
                 "Repeat the exact required subject names and identity details in every prompt. "
                 "Do not change the decisive action, cast, setting, medium, or style, and do not add characters, props, or story events.",
             ]
@@ -1657,49 +1754,118 @@ def prepare_h3_segment(
 
     source_prompt = require_h3_prompt(draft_prompt)
     serial_mode = bool(goal.constraints.get("serial_mode"))
-    identity_only = serial_mode and not any(
+    grounded_story_frame = serial_mode and any(
         reference.get("role") in _SERIAL_STORY_FRAME_ROLES for reference in image_references
     )
+    cross_episode_continuation = serial_mode and any(
+        reference.get("role") == "continuation" for reference in image_references
+    )
+    identity_only = serial_mode and not grounded_story_frame
     if serial_mode:
-        motion_rules = [
-            *SERIAL_H3_STORY_RULES,
-            SERIAL_H3_IDENTITY_ONLY_RULE if identity_only else SERIAL_H3_STORY_FRAME_RULE,
-            f"Keep the first frame's art style, colours and line quality unchanged for the whole clip: do not restyle or re-render the scene. Draw any place or prop the attached pictures lack in that same style. Style rules: {_video_style_rules(goal)}",
-        ]
+        if grounded_story_frame:
+            profile = goal.constraints.get("visual_style_profile")
+            safe_style_lock = (
+                visual_style_profile_direction(
+                    {key: profile.get(key) for key in ("palette", "avoid")}
+                )
+                if isinstance(profile, dict)
+                else ""
+            )
+            style_lock_clause = (
+                f"Medium & art-style lock (keep the exact '{goal.style}' rendering medium, linework, and shading of <Picture 1> strictly—NEVER drift into 3D CGI, clay, glossy plastic, or photorealistic rendering, and NEVER invent new glows or lens flares): {safe_style_lock}"
+                if safe_style_lock
+                else f"Keep the exact '{goal.style}' rendering medium, linework, shading, and palette of <Picture 1> unchanged—NEVER drift into 3D CGI, glossy plastic, or photorealistic rendering."
+            )
+            if cross_episode_continuation:
+                motion_rules = [
+                    *SERIAL_H3_GROUNDED_CROSS_EPISODE_RULES,
+                    SERIAL_H3_CROSS_EPISODE_FRAME_RULE,
+                    style_lock_clause,
+                    f"Segment duration: {float(duration_seconds):.2f} seconds. Keep the exact art style, colours, lighting, and character design already visible in <Picture 1> unchanged for the whole clip: do not restyle, add new light rays, lens flares, or glows, or re-render the character in a different medium.",
+                ]
+            else:
+                motion_rules = [
+                    *SERIAL_H3_GROUNDED_STORY_RULES,
+                    SERIAL_H3_STORY_FRAME_RULE,
+                    style_lock_clause,
+                    f"Segment duration: {float(duration_seconds):.2f} seconds. Keep the exact art style, colours, lighting, camera distance and line quality already visible in the first frame unchanged for the whole clip: do not restyle, re-frame, zoom, add new light rays, lens flares, or glows, or re-render the scene.",
+                ]
+        else:
+            motion_rules = [
+                *SERIAL_H3_STORY_RULES,
+                SERIAL_H3_IDENTITY_ONLY_RULE,
+                f"Keep the first frame's art style, colours and line quality unchanged for the whole clip: do not restyle or re-render the scene. Draw any place or prop the attached pictures lack in that same style. Style rules: {_video_style_rules(goal)}",
+            ]
     else:
         motion_rules = [
             "Write an ordered chain of positive physical-action beats, not a list of prohibitions: from the first moment name what moves, its target and path, the next connected movement, and the visible resulting state. Use 2–3 concrete action verbs; do not describe a static pose and expect H3 to infer movement. Start the prompt with a motion verb for the character and never describe the picture as it stands; even when the image is calm or the draft has no action, give the character a lively physical action in its own scene, such as bouncing, hopping, swinging its feet, or reaching, chained into connected moves within the visible scene; the character never travels to a place the image does not show, and the camera stays locked rather than following it. When the draft's action needs a place or object the image does not show, such as a platform, a train, or a street, replace it with a lively action on the visible props, for example hopping on, around, or over the object it stands on.",
             f"Segment duration: {float(duration_seconds):.2f} seconds. Start the action in the first moment and keep the character moving energetically through the whole segment: anticipation, a big action with stretch and squash, then the same action chained into two or three connected moves while props and scene elements respond on every beat, still moving in the last frame. Do not jump directly to the ending frame.",
         ]
-    prompt_context = [
-        "Write the final scene prompt for MiniMax H3 after inspecting the attached conditioning image(s).",
-        (
-            "Treat the attached pictures as the source of truth for character identity, design and colours only. The segment plan and the written draft supply the place, the objects and the action."
-            if identity_only
-            else "Treat the visible image(s) as the source of truth for character identity and design, palette, art style, location, and important visible objects. The written draft supplies intended action and story meaning. When details conflict, preserve the image's identity and objects and adapt the action to them."
-        ),
-        "For a comic page, contact sheet, collage, or other image with repeated depictions, interpret those poses as successive views of the same subject. Write one continuous scene with one instance of each requested character; do not turn gutters or repeated poses into extra characters or a persistent split-screen layout unless the brief explicitly asks for that."
-        + ("" if identity_only else " Keep the visible starting pose and subject-to-object relationship readable."),
-        (
-            "Keep the opening description concise and specific; remove redundant style adjectives and invented details. Do not add characters, props, costume changes, scene changes, text, or actions unsupported by the image, the source draft or the segment plan."
-            if serial_mode
-            else "Keep one continuous shot with a locked camera; move the camera only when the brief asks for it. Describe the visible starting state, physical movement, and readable ending state. Keep the H3 scene concise and specific; remove redundant style adjectives and invented details. Do not add characters, props, costume changes, scene changes, text, or actions unsupported by the image or the source draft."
-        ),
-        *motion_rules,
-        "Return only scene description in prompt, concrete environmental and physical-action sound in overall_soundscape, and an audience-only score in non_diegetic_music (or N/A). Do not put prompt-writing instructions, source analysis, or serialized objects inside prompt.",
-        f"Character: {goal.constraints.get('character', '')}",
-        _serial_cast_instruction(goal),
-        f"Selected style: {goal.style}",
-        f"Scene draft: {source_prompt}",
-        f"Segment plan: {json.dumps(segment, ensure_ascii=False)}",
-        f"Existing soundscape: {overall_soundscape}",
-        f"Existing score direction: {non_diegetic_music}",
-        *image_context,
-    ]
-    if serial_mode:
+    if grounded_story_frame:
+        beat_intent = {
+            key: segment.get(key)
+            for key in ("segment_id", "action", "cause", "effect", "narration")
+            if str(segment.get(key) or "").strip()
+        }
+        if cross_episode_continuation:
+            prompt_context = [
+                "Write the final scene prompt for MiniMax H3 after visually inspecting <Picture 1>.",
+                "Treat <Picture 1> as the exact visual starting state at 0.00 s (character identity, snow/mud/wear, palette, art style, and starting setting). In 0.00-3.00 s, act strictly from what IS visible in <Picture 1>; if the new episode's target prop or next zone is NOT visible in <Picture 1>, launch out of <Picture 1> in 0.00-3.00 s and use ONE crisp '[Shot 2] 3.00-6.00 s:' hard cut into the new zone/stage with the target prop clearly in view in the exact same art style and character design.",
+                *motion_rules,
+                "Return only plain scene description prose in prompt (no markdown headings, titles, or bullets), concrete environmental and physical-action sound in overall_soundscape, and a concrete playful score in non_diegetic_music (never N/A).",
+                f"Character: {goal.constraints.get('character', '')}",
+                _serial_cast_instruction(goal),
+                f"Selected style: {goal.style}",
+                f"Beat story intent (bridge honestly from <Picture 1> at 0.00 s into this episode's new zone/prop): {json.dumps(beat_intent, ensure_ascii=False)}",
+                f"Existing soundscape: {overall_soundscape}",
+                f"Existing score direction: {non_diegetic_music}",
+                *image_context,
+            ]
+        else:
+            prompt_context = [
+                "Write the final scene prompt for MiniMax H3 after visually inspecting <Picture 1>.",
+                "Treat <Picture 1> as the sole source of truth for character identity, palette, art style, camera framing, background landmarks, and every visible object. The beat intent below supplies ONLY the intended story action to perform using what is visibly present in <Picture 1>. Never copy unseen objects or different framing from text.",
+                "Keep the visible starting pose and subject-to-object relationship from <Picture 1> readable, and keep every visible landmark fixed in its exact position in the frame with a 100% locked static camera (no pan, no follow, no cut, no zoom).",
+                *motion_rules,
+                "Return only plain scene description prose in prompt (no markdown headings, titles, or bullets), concrete environmental and physical-action sound in overall_soundscape, and a concrete playful score in non_diegetic_music (never N/A).",
+                f"Character: {goal.constraints.get('character', '')}",
+                _serial_cast_instruction(goal),
+                f"Selected style: {goal.style}",
+                f"Beat story intent (adapt strictly to what is visible in <Picture 1>): {json.dumps(beat_intent, ensure_ascii=False)}",
+                f"Existing soundscape: {overall_soundscape}",
+                f"Existing score direction: {non_diegetic_music}",
+                *image_context,
+            ]
+    else:
+        prompt_context = [
+            "Write the final scene prompt for MiniMax H3 after inspecting the attached conditioning image(s).",
+            (
+                "Treat the attached pictures as the source of truth for character identity, design and colours only. The segment plan and the written draft supply the place, the objects and the action."
+                if identity_only
+                else "Treat the visible image(s) as the source of truth for character identity and design, palette, art style, location, camera framing, and important visible objects. The segment plan supplies intended story action. When details conflict, preserve the image's exact framing, identity, setting, and visible objects and adapt the action to them."
+            ),
+            "For a comic page, contact sheet, collage, or other image with repeated depictions, interpret those poses as successive views of the same subject. Write one continuous scene with one instance of each requested character; do not turn gutters or repeated poses into extra characters or a persistent split-screen layout unless the brief explicitly asks for that."
+            + ("" if identity_only else " Keep the visible starting pose and subject-to-object relationship readable."),
+            (
+                "Keep the opening description concise and specific; remove redundant style adjectives and invented details. Do not add characters, props, costume changes, scene changes, text, or actions unsupported by the image, the source draft or the segment plan."
+                if identity_only
+                else "Keep one continuous shot with a locked camera matching the attached image; never cut, zoom, or change shot distance. Describe the visible starting state, timed physical action adapted to the visible objects, and readable ending state. Keep the H3 scene concise and specific; remove redundant style adjectives and invented details. Do not add characters, props, costume changes, scene changes, text, or actions unsupported by the attached image."
+            ),
+            *motion_rules,
+            "Return only scene description in prompt, concrete environmental and physical-action sound in overall_soundscape, and an audience-only score in non_diegetic_music (or N/A). Do not put prompt-writing instructions, source analysis, or serialized objects inside prompt.",
+            f"Character: {goal.constraints.get('character', '')}",
+            _serial_cast_instruction(goal),
+            f"Selected style: {goal.style}",
+            f"Scene draft: {source_prompt}",
+            f"Segment plan: {json.dumps(segment, ensure_ascii=False)}",
+            f"Existing soundscape: {overall_soundscape}",
+            f"Existing score direction: {non_diegetic_music}",
+            *image_context,
+        ]
+    if identity_only:
         prompt_context.insert(
             2,
-            "This is a serial episode. Preserve the character identity. The segment plan decides what happens next; show the characters, props and locations it names in the opening description when they are absent from the attached image, framed close around the protagonist and never widening the view to fit more of the place.",
+            "This is a serial episode. Preserve the character identity. The segment plan decides what happens next; show the characters, props and locations it names in the opening description with comfortable open space around the protagonist (about one-third of frame height) so big moves stay unclipped.",
         )
     news_context = goal.constraints.get("news_context")
     if isinstance(news_context, dict) and news_context:
@@ -1707,6 +1873,8 @@ def prepare_h3_segment(
             "Source facts for semantic boundaries (do not depict this metadata): "
             + json.dumps(news_context, ensure_ascii=False)
         )
+
+    cast_names = _serial_cast_names(goal) if grounded_story_frame else []
 
     def validate_h3_scene(payload: Any) -> dict[str, Any]:
         if not isinstance(payload, dict):
@@ -1717,6 +1885,38 @@ def prepare_h3_segment(
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{key} must be a non-empty string.")
             payload[key] = value.strip()
+        if grounded_story_frame:
+            scene_text = str(payload.get("prompt") or "")
+            if re.search(r"(?:^|\s)#{1,6}\s", scene_text):
+                raise ValueError("H3 scene prompt must be plain prose without markdown headings (###).")
+            freeze_match = _SERIAL_GROUNDED_FREEZE_PHRASE.search(scene_text)
+            if freeze_match:
+                raise ValueError(
+                    f"Grounded H3 scene prompt must not freeze or hold motionless ('{freeze_match.group(0)}'); "
+                    "replace any static hold or midair hover with continuous animated body acting (hopping, flailing, stomping, wiping face, wobbling)."
+                )
+            if float(duration_seconds) >= 10.0:
+                beats = _serial_timed_beats(scene_text)
+                min_beats = 3
+                if len(beats) < min_beats:
+                    raise ValueError(
+                        f"Grounded H3 scene prompt for a {float(duration_seconds):.0f} s clip must include at least {min_beats} balanced explicit timed beats "
+                        "(e.g., '0.00-3.50 s: ... 3.50-7.50 s: ... 7.50-11.50 s: ... 11.50-15.00 s: ...') so H3 maintains natural pacing without stalling."
+                    )
+                if not _serial_moves(beats[0][1]):
+                    raise ValueError(
+                        "The opening timed beat of a grounded serial H3 scene must start with concrete physical movement."
+                    )
+                active_beats = sum(1 for _, beat_text in beats if _serial_moves(beat_text))
+                if active_beats < max(2, len(beats) - 1):
+                    raise ValueError(
+                        f"Grounded serial H3 scene needs active motion in at least {max(2, len(beats) - 1)} of {len(beats)} timed beats while allowing one living calm reaction beat."
+                    )
+            missing = [name for name in cast_names if name.casefold() not in scene_text.casefold()]
+            if missing:
+                raise ValueError(
+                    f"H3 grounded scene must name every recurring character: {', '.join(missing)}."
+                )
         return payload
 
     try:
@@ -1740,12 +1940,15 @@ def prepare_h3_segment(
             },
             images=image_paths or None,
         )
+        raw_prompt = require_h3_prompt(payload.get("prompt"))
+        if grounded_story_frame:
+            final_prompt = " ".join(re.sub(r"\[shot\s*1\]\s*", " ", raw_prompt, flags=re.IGNORECASE).split())
+        else:
+            final_prompt = _compose_serial_scene(raw_prompt, goal, segment)
         return client.mark_payload(
             {
                 "segment_id": str(segment.get("segment_id") or ""),
-                "prompt": _compose_serial_scene(
-                    require_h3_prompt(payload.get("prompt")), goal, segment
-                ),
+                "prompt": final_prompt,
                 "overall_soundscape": payload["overall_soundscape"],
                 "non_diegetic_music": payload["non_diegetic_music"],
                 "image_references": image_references,
