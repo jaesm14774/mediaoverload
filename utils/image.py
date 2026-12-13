@@ -106,6 +106,7 @@ class ImageConverter:
 
             with Image.open(input_path) as img:
                 exif_data = _load_exif(img, preserve_exif)
+                icc_profile = img.info.get('icc_profile')
 
                 img = _to_rgb(img)
 
@@ -115,10 +116,17 @@ class ImageConverter:
 
                 output_path = self._get_output_path(input_path, output_dir)
 
+                # subsampling=0 keeps full colour resolution (4:4:4). Pillow's default
+                # 4:2:0 halves colour detail, which smears the hard colour edges of
+                # illustrations before the platforms recompress the upload again.
                 save_kwargs = {
-                    'quality': self.quality, 
-                    'optimize': True
+                    'quality': self.quality,
+                    'optimize': True,
+                    'subsampling': 0,
                 }
+                if icc_profile:
+                    # Without the profile, wide-gamut renders shift colour once converted.
+                    save_kwargs['icc_profile'] = icc_profile
                 
                 if exif_bytes := _dump_exif(exif_data):
                     save_kwargs['exif'] = exif_bytes

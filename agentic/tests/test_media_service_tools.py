@@ -111,6 +111,31 @@ class PublishingDeliveryVariantTests(unittest.TestCase):
                 self.assertGreater(rgb.getpixel((160, 160))[0], 170)
                 self.assertGreater(min(rgb.getpixel((480, 160))), 235)
 
+    def test_user_given_a_png_illustration_when_preparing_publication_media_then_jpeg_keeps_full_colour_and_its_profile(self) -> None:
+        """User Given a PNG with an ICC profile When publication media is prepared Then the JPEG keeps 4:4:4 colour and the profile."""
+        from PIL import ImageCms, JpegImagePlugin
+
+        with tempfile.TemporaryDirectory(prefix="mediaoverload-jpeg-quality-") as temp_dir:
+            root = Path(temp_dir)
+            source = root / "kirby.png"
+            icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+            image = Image.new("RGB", (400, 400), (255, 255, 255))
+            image.paste((235, 80, 150), (0, 0, 200, 400))
+            image.save(source, icc_profile=icc)
+
+            result = SocialServiceTools(root / "runtime").process_media(
+                {
+                    "media_paths": [str(source)],
+                    "output_dir": str(root / "publish_ready"),
+                    "platforms": ["facebook"],
+                }
+            )
+
+            with Image.open(result["media_paths"][0]) as saved:
+                self.assertEqual(saved.format, "JPEG")
+                self.assertEqual(JpegImagePlugin.get_sampling(saved), 0)
+                self.assertEqual(saved.info.get("icc_profile"), icc)
+
     def test_user_given_a_jpeg_with_jpeg_suffix_when_preparing_publication_media_then_original_bytes_are_reused(self) -> None:
         """User Given a JPEG image When publication media is prepared Then its existing encoding and source file are reused without recompression."""
         with tempfile.TemporaryDirectory(prefix="mediaoverload-jpeg-delivery-") as temp_dir:
