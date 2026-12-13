@@ -342,13 +342,13 @@ def test_user_given_the_default_style_pool_when_a_style_is_drawn_then_academic_c
 
 
 @pytest.mark.parametrize("media_type", ["image", "text2img2video"])
-def test_user_given_an_image_request_when_the_render_prompt_is_built_then_characters_stay_small_in_a_larger_world(media_type):
-    """User Given an image or video-opening request When the renderer prompt is built Then it keeps named characters small inside a larger world, with constraints stated positively because the renderer ignores negative prompts."""
+def test_user_given_an_image_request_when_the_render_prompt_is_built_then_named_characters_stay_recognizable(media_type):
+    """User Given an image or video-opening request When the renderer prompt is built Then it keeps the requested framing and a recognizable face for each named character, with constraints stated positively because the renderer ignores negative prompts."""
     goal = GoalRequest(prompt="Magolor watches a train depart.", media_type=media_type, style="storybook_watercolor", constraints={})
     brief = build_goal_brief(goal, "storybook_watercolor", [])
     render_prompt = brief["prompt"] if media_type == "image" else brief["opening_keyframe_prompt"]
     folded = render_prompt.casefold()
-    assert "small" in folded and "larger world" in folded
+    assert "requested" in folded and "recognizable face" in folded
     assert "only the named characters" in folded
 
 

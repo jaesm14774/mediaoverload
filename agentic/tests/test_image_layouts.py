@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from agentic.runtime.prompt_tasks import scenes
-from agentic.runtime.prompting import IMAGE_PROMPT_CONTRACT
+from agentic.runtime.prompting import IMAGE_PROMPT_CONTRACT, IMAGE_PROMPT_QUALITY_CLAUSE
 
 CAMERA_SHOT_TERMS = ("low-angle", "over-the-shoulder", "eye-level", "bokeh", "close-up shot")
 
@@ -88,6 +88,26 @@ def test_user_given_a_contrast_joke_when_the_writer_is_briefed_then_only_that_ch
     assert "up to half the frame" in contract
     assert "named cast members" in contract
     assert "no writing" in contract
+
+
+def test_user_given_an_image_prompt_at_any_scale_when_quality_clause_is_applied_then_character_stays_crisp_without_forced_shrinking():
+    """User Given an image prompt at any scale When the quality clause is applied Then it preserves the requested framing and requires a crisp recognizable face and silhouette instead of forcing every character to be small and simple."""
+    clause = IMAGE_PROMPT_QUALITY_CLAUSE.casefold()
+
+    assert "small and simple" not in clause
+    assert "preserve the requested cast, action, and framing" in clause
+    assert "crisp" in clause and "recognizable face" in clause
+    assert "no writing" in clause
+
+
+def test_user_given_a_single_scene_image_brief_when_the_writer_is_briefed_then_the_contract_requires_layered_composition_light_and_brushwork():
+    """User Given a single-scene image brief When the writer is briefed Then the contract requires viewpoint, focal placement, foreground/midground/background depth, light direction, medium brushwork, and a crisp character face even at small scale."""
+    contract = IMAGE_PROMPT_CONTRACT.casefold()
+
+    assert "one concise natural english scene prompt" not in contract
+    for cue in ("viewpoint", "focal placement", "foreground", "midground", "background", "light direction", "brushwork"):
+        assert cue in contract
+    assert "crisp" in contract and "small scale" in contract
 
 
 class _SetWriter:

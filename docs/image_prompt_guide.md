@@ -73,7 +73,7 @@ AIMediaPrompt 範本對 Krea2 的適用度（範例原文、單 seed、1024×102
 
 同題對照結果：現行寫法在「麵包店最後一晚」「Dedede 認真開會」「Kirby 雨天喝茶」都畫得通順但平；借鑒機制的寫法在三題、兩個 seed 都更讀得出情緒、笑點或驚喜。其中只有「嚴肅對無感」會打破角色佔 1/5–1/3 的尺度規則（笑點在臉上，所以 Dedede 約佔半個畫面），因此契約只對這一種機制放寬到半個畫面，且旁人必須是已點名的角色；其餘機制仍維持小角色大世界。
 
-適用範圍：`IMAGE_PROMPT_CONTRACT` 只管單一場景 prompt：使用者自帶場景的 image、以及影片的 opening keyframe 靜態圖。新聞驅動 text2img 不經過它：goal scene 由 `NEWS_IMAGE_THING_CONTRACT` 寫出，六張最終 prompt 由 `IMAGE_MOMENT_SET_CONTRACT`（一個關鍵事實、六個不同的東西與關係）改寫，機制不會直接進入六張。影片 opening keyframe 現在也會收到機制與半幅例外，該邊界未實測（H3 是否能接上蒸氣變風景的首幀、半幅角色）。`IMAGE_PROMPT_QUALITY_CLAUSE` 仍無條件寫「小角色」，比契約的例外更嚴；同題對照時已附該 clause，大 Dedede 仍勝出，故不改。
+適用範圍：`IMAGE_PROMPT_CONTRACT` 只管單一場景 prompt：使用者自帶場景的 image、以及影片的 opening keyframe 靜態圖；它保留「角色小、世界大」的尺度原則，同時明確要求交代視點、焦點位置、前中後景、光源方向、媒材筆觸，以及小尺度下依然清晰可辨的角色臉部。新聞驅動 text2img 不經過它：goal scene 由 `NEWS_IMAGE_THING_CONTRACT` 寫出，六張最終 prompt 由 `IMAGE_MOMENT_SET_CONTRACT`（一個關鍵事實、六個不同的東西與關係）改寫且標記 `self_contained`，機制不會直接進入六張。影片 opening keyframe 現在也會收到機制與半幅例外，該邊界未實測（H3 是否能接上蒸氣變風景的首幀、半幅角色）。`IMAGE_PROMPT_QUALITY_CLAUSE` 不再無條件強制把角色縮小簡化，而是保留各張 prompt 自己的構圖尺度，要求所有角色在任何尺度下臉部與輪廓都清晰可辨。
 
 寫手端：`IMAGE_PROMPT_CONTRACT` 的 Concept 與 Scale 已寫入以上機制與例外。
 
@@ -99,6 +99,8 @@ AIMediaPrompt 範本對 Krea2 的適用度（範例原文、單 seed、1024×102
 6. **畫布要被填滿**：空白紙加一個小角色（舊流程 16:9 的樣子）就是「不精緻」；寫手必須知道畫布形狀。
 
 實測：正式畫布 512×640 與 1024×1280 的質感差異不大（細毛、筆觸都在），所以精緻感的差距主因是 prompt，不是解析度。例外是遠景小角色：角色只佔畫面一小塊時，512×640 的臉和道具會糊掉（2026-12-11），原生故事片的靜態圖因此改為先構圖再放大重繪（見 [comfyui_h3.md](comfyui_h3.md)）。
+
+靜圖畫布：`image`、`text2img2img`、`series_carousel` 用角色 `generation.creative_profile.still_canvas`（kirby 約 1MP，三種比例，與 `canvas` 各自獨立抽）；沒設定 `still_canvas` 的角色沿用 `canvas`。影片與連載一律用較小的 `canvas`，VRAM 用量不變。
 
 已知限制（2026-12-09 十則新聞對照）：抽象新聞（股價、費率）靠日常物件才讀得懂；「搜救犬退役」這類有兩個關鍵事實的新聞，寫手可能只抓「全數過關」而丟掉狗；16:9 畫布容易讓近景被裁得擁擠。
 

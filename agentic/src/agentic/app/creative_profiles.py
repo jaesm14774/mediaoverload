@@ -40,30 +40,38 @@ def resolve_creative_profile(
 
     if not isinstance(config, dict) or not config:
         config = deepcopy(_DEFAULT_CREATIVE_PROFILE)
-    canvas = _resolve_canvas(dict(config.get("canvas") or {}), rng=rng)
+    canvas = _resolve_canvas(dict(config.get("canvas") or {}), rng=rng, kind="canvas")
+    raw_still_canvas = config.get("still_canvas")
+    still_canvas = (
+        _resolve_canvas(dict(raw_still_canvas), rng=rng, kind="still_canvas")
+        if isinstance(raw_still_canvas, dict) and raw_still_canvas
+        else deepcopy(canvas)
+    )
     style = _resolve_style(dict(config.get("style") or {}), rng=rng, library=style_library)
-    return {"canvas": canvas, "style": style}
+    return {"canvas": canvas, "still_canvas": still_canvas, "style": style}
 
 
-def _resolve_canvas(config: dict[str, Any], *, rng: random.Random | None) -> dict[str, Any]:
-    profiles = _mapping(config, "profiles", "generation.creative_profile.canvas.profiles")
-    profile_id = _select_profile_id(config, profiles, "canvas", rng=rng)
-    raw = _mapping(profiles, profile_id, f"canvas profile '{profile_id}'")
+def _resolve_canvas(
+    config: dict[str, Any], *, rng: random.Random | None, kind: str = "canvas"
+) -> dict[str, Any]:
+    profiles = _mapping(config, "profiles", f"generation.creative_profile.{kind}.profiles")
+    profile_id = _select_profile_id(config, profiles, kind, rng=rng)
+    raw = _mapping(profiles, profile_id, f"{kind} profile '{profile_id}'")
     aspect_ratio = str(raw.get("aspect_ratio") or "").strip()
     if aspect_ratio not in ALLOWED_ASPECT_RATIOS:
         raise ValueError(
-            f"canvas profile '{profile_id}' must use one of: {', '.join(sorted(ALLOWED_ASPECT_RATIOS))}"
+            f"{kind} profile '{profile_id}' must use one of: {', '.join(sorted(ALLOWED_ASPECT_RATIOS))}"
         )
     try:
         width = int(raw["width"])
         height = int(raw["height"])
     except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError(f"canvas profile '{profile_id}' must define integer width and height") from exc
+        raise ValueError(f"{kind} profile '{profile_id}' must define integer width and height") from exc
     if width < 256 or height < 256 or width % 8 or height % 8:
-        raise ValueError(f"canvas profile '{profile_id}' dimensions must be >=256 and divisible by 8")
+        raise ValueError(f"{kind} profile '{profile_id}' dimensions must be >=256 and divisible by 8")
     numerator, denominator = (int(part) for part in aspect_ratio.split(":", 1))
     if width * denominator != height * numerator:
-        raise ValueError(f"canvas profile '{profile_id}' dimensions do not match aspect ratio {aspect_ratio}")
+        raise ValueError(f"{kind} profile '{profile_id}' dimensions do not match aspect ratio {aspect_ratio}")
     return {
         "id": profile_id,
         "aspect_ratio": aspect_ratio,

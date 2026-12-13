@@ -192,6 +192,7 @@ def build_goal_payload_from_character_config(
         )
     )
     canvas_profile = dict(creative_profile["canvas"])
+    still_canvas_profile = dict(creative_profile.get("still_canvas") or canvas_profile)
     style_profile = dict(creative_profile["style"])
     creative_profile["style"] = style_profile
     style = str(style_profile["label"])
@@ -507,6 +508,10 @@ def build_goal_payload_from_character_config(
         "canvas_aspect_ratio": str(canvas_profile["aspect_ratio"]),
         "canvas_width": int(canvas_profile["width"]),
         "canvas_height": int(canvas_profile["height"]),
+        "still_canvas_profile": still_canvas_profile,
+        "still_canvas_aspect_ratio": str(still_canvas_profile["aspect_ratio"]),
+        "still_canvas_width": int(still_canvas_profile["width"]),
+        "still_canvas_height": int(still_canvas_profile["height"]),
         "visual_style_profile": style_profile,
         "identity_reference": identity_reference,
         "seed": int(requested_seed) if requested_seed is not None else None,

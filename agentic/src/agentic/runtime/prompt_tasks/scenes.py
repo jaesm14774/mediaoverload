@@ -1199,9 +1199,15 @@ def expand_goal(
                 f"Style: {selected_style}",
                 f"Duration seconds: {goal.duration_seconds}",
                 (
-                    f"Canvas: {goal.constraints.get('canvas_width')}x{goal.constraints.get('canvas_height')} "
-                    f"({goal.constraints.get('canvas_aspect_ratio')}); compose every picture to fill this shape."
-                    if moment_set and goal.constraints.get("canvas_aspect_ratio")
+                    f"Canvas: {goal.constraints.get('still_canvas_width') or goal.constraints.get('canvas_width')}"
+                    f"x{goal.constraints.get('still_canvas_height') or goal.constraints.get('canvas_height')} "
+                    f"({goal.constraints.get('still_canvas_aspect_ratio') or goal.constraints.get('canvas_aspect_ratio')}); "
+                    "compose every picture to fill this shape."
+                    if moment_set
+                    and (
+                        goal.constraints.get("still_canvas_aspect_ratio")
+                        or goal.constraints.get("canvas_aspect_ratio")
+                    )
                     else ""
                 ),
                 f"News context JSON: {json.dumps(goal.constraints.get('news_context', {}), ensure_ascii=False)}",
