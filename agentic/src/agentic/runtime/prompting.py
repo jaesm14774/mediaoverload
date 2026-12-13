@@ -94,24 +94,29 @@ IMAGE_PROMPT_CONTRACT = (
     "mechanism for a comic brief or for an object that steams, sparks, or flies. When the brief offers "
     "none of these, draw one plain moment instead of forcing one. Show emotion through what light, body, and objects "
     "physically do, never through adjectives. "
-    "3) Scale: the world is the main subject. Unless a close-up is requested, each named character is small and simple, "
-    "about one fifth to one third of the frame height, placed off-center and grounded by contact, shadow, or overlap. "
+    "3) Scale: the world is the main subject. Unless a close-up is requested, each named character is small, "
+    "about one fifth to one third of the frame height, placed off-center and grounded by contact, shadow, or overlap, "
+    "with its face and silhouette still crisp and clearly recognizable even at small scale. "
     "Only when the mechanism is an earnest character among unbothered others may that character fill up to half the frame, "
     "because the joke lives in its face; the others are named cast members drawn smaller, visibly bored or asleep. "
     "Name each character once by identity, without long anatomy lists. "
-    "4) Space: one focal gesture, generous open space or quiet background around it, and a gentle warm light with a "
-    "visible effect. "
+    "4) Space: one focal gesture, deliberate foreground, midground, and background depth, generous breathing room or "
+    "quiet atmosphere around the focal point without leaving empty sticker-like white margins, and directional light "
+    "with a visible effect. "
     "Constraints are stated positively because the renderer ignores negative prompts: exactly the named characters and "
     "no duplicates; leave out signs, price tags, labels, captions, numbers, and screens unless the brief needs one, and then "
     "draw it as an abstract shape or simple icon with no writing. "
     "Do not restate a separately supplied style descriptor or influence list. Use style composition only when the "
-    "request leaves framing open. Write one concise natural English scene prompt."
+    "request leaves framing open. Write one rich natural English scene prompt that specifies viewpoint, focal placement, "
+    "foreground, midground, and background layers, light direction, medium brushwork or surface texture, and a crisp, "
+    "recognizable character face even at small scale."
 )
 
 IMAGE_PROMPT_QUALITY_CLAUSE = (
-    "Preserve the requested cast, action, and framing. Keep each named character small and simple inside a larger "
-    "world with open space around one focal gesture; show only the named characters, once each, with no writing, "
-    "numbers, or price tags; any sign, paper, or screen is an abstract shape or simple icon. Style must not add characters or props."
+    "Preserve the requested cast, action, and framing. Render every named character with a crisp, clear, recognizable "
+    "face and silhouette at the requested scale, never blurred or oversimplified even when small inside a wide world; "
+    "show only the named characters, once each, with no writing, numbers, or price tags; any sign, paper, or screen "
+    "is an abstract shape or simple icon. Style must not add characters or props."
 )
 
 

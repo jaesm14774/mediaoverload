@@ -117,14 +117,29 @@ class PlanningContext:
             "video_count": PlanningContext.constraint_int(goal, "video_count", 1),
         }
 
-    @staticmethod
+    STILL_IMAGE_MEDIA_TYPES = frozenset({"image", "text2img2img", "series_carousel"})
+
+    @classmethod
     def canvas_dimensions(
-        goal: GoalRequest, manifest: WorkflowManifest
+        cls,
+        goal: GoalRequest,
+        manifest: WorkflowManifest,
     ) -> tuple[int, int]:
         defaults = dict(manifest.recommended_defaults or {})
+        use_still = str(goal.media_type or "").strip().lower() in cls.STILL_IMAGE_MEDIA_TYPES
+        width = (
+            goal.constraints.get("still_canvas_width")
+            if use_still and goal.constraints.get("still_canvas_width")
+            else goal.constraints.get("canvas_width")
+        )
+        height = (
+            goal.constraints.get("still_canvas_height")
+            if use_still and goal.constraints.get("still_canvas_height")
+            else goal.constraints.get("canvas_height")
+        )
         return (
-            int(goal.constraints.get("canvas_width") or defaults.get("width", 1024)),
-            int(goal.constraints.get("canvas_height") or defaults.get("height", 1024)),
+            int(width or defaults.get("width", 1024)),
+            int(height or defaults.get("height", 1024)),
         )
 
     @staticmethod

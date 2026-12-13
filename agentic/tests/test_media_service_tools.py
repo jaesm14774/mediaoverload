@@ -7,6 +7,7 @@ import socket
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -932,6 +933,13 @@ class InstagramGraphPlatformTests(unittest.TestCase):
             self.assertEqual(len(captured["caption"]), platform.CAPTION_MAX)
 
 
+def _write_fresh_threads_credentials(directory: str) -> None:
+    Path(directory, "threads.env").write_text(
+        f"THREADS_ACCESS_TOKEN=test-access-token\nTHREADS_ACCESS_TOKEN_EXPIRES_AT={int(time.time()) + 45 * 86400}\n",
+        encoding="utf-8",
+    )
+
+
 class ThreadsPlatformTests(unittest.TestCase):
     def test_user_given_text_only_test_post_when_publishing_to_threads_then_public_permalink_is_verified(self) -> None:
         """User Given a text-only test post When publishing through Threads Then the public permalink is verified."""
@@ -991,8 +999,8 @@ class ThreadsPlatformTests(unittest.TestCase):
                 CONTAINER_POLL_SECONDS = 0
 
             with tempfile.TemporaryDirectory() as directory:
-                with patch.dict(os.environ, {"THREADS_ACCESS_TOKEN": "test-access-token"}):
-                    platform = LocalThreadsPlatform(directory)
+                _write_fresh_threads_credentials(directory)
+                platform = LocalThreadsPlatform(directory)
                 result = platform.upload_post(
                     MediaPost(media_paths=[], caption="Threads API test post")
                 )
@@ -1014,57 +1022,6 @@ class ThreadsPlatformTests(unittest.TestCase):
             )
             self.assertEqual(create_request["form"]["media_type"], ["TEXT"])
             self.assertEqual(create_request["form"]["text"], ["Threads API test post"])
-        finally:
-            server.shutdown()
-            server.server_close()
-            worker.join(timeout=2)
-
-    def test_user_given_threads_credentials_without_expiry_when_authenticating_then_profile_lookup_decides_token_validity(self) -> None:
-        """User Given a Threads token without expiry metadata When the publisher authenticates Then the profile response decides whether the token is usable."""
-        requests_seen: list[dict[str, str]] = []
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, _format: str, *_args: object) -> None:
-                return
-
-            def do_GET(self) -> None:
-                requests_seen.append(
-                    {
-                        "path": self.path,
-                        "authorization": self.headers.get("Authorization", ""),
-                    }
-                )
-                encoded = json.dumps(
-                    {"id": "threads-user-1", "username": "kirby"}
-                ).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(encoded)))
-                self.end_headers()
-                self.wfile.write(encoded)
-
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        worker = threading.Thread(target=server.serve_forever, daemon=True)
-        worker.start()
-        try:
-            base_url = f"http://127.0.0.1:{server.server_address[1]}"
-
-            class LocalThreadsPlatform(ThreadsPlatform):
-                GRAPH_API_BASE = base_url
-
-            with tempfile.TemporaryDirectory() as directory:
-                Path(directory, "threads.env").write_text(
-                    "THREADS_ACCESS_TOKEN=test-access-token\n",
-                    encoding="utf-8",
-                )
-                platform = LocalThreadsPlatform(directory)
-
-            self.assertEqual(platform.user_id, "threads-user-1")
-            self.assertEqual(platform.username, "kirby")
-            self.assertEqual(requests_seen[0]["path"], "/v1.0/me?fields=id%2Cusername")
-            self.assertEqual(
-                requests_seen[0]["authorization"], "Bearer test-access-token"
-            )
         finally:
             server.shutdown()
             server.server_close()
@@ -1211,11 +1168,8 @@ class ThreadsPlatformTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as directory:
                 video_path = str(Path(directory) / "clip.mp4")
                 Path(video_path).write_bytes(b"video fixture")
-                environment = {
-                    "THREADS_ACCESS_TOKEN": "test-access-token",
-                    "THREADS_MEDIA_BASE_URL": f"{base_url}/media",
-                }
-                with patch.dict(os.environ, environment):
+                _write_fresh_threads_credentials(directory)
+                with patch.dict(os.environ, {"THREADS_MEDIA_BASE_URL": f"{base_url}/media"}):
                     platform = LocalThreadsPlatform(directory)
 
                 class NoCloudinaryUpload:

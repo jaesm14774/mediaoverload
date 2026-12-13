@@ -55,6 +55,27 @@ generation:
           aspect_ratio: "1:1"
           width: 512
           height: 512
+    # Still-only canvas (~1 MP across all three aspect ratios). Video and serial
+    # routes keep using the smaller `canvas` above so RTX 4060 VRAM stays flat.
+    still_canvas:
+      mode: random
+      random_weights:
+        landscape_16_9: 2
+        portrait_4_5: 3
+        square_1_1: 1
+      profiles:
+        landscape_16_9:
+          aspect_ratio: "16:9"
+          width: 1280
+          height: 720
+        portrait_4_5:
+          aspect_ratio: "4:5"
+          width: 896
+          height: 1120
+        square_1_1:
+          aspect_ratio: "1:1"
+          width: 1024
+          height: 1024
     style:
       # Styles come from the enabled list in configs/styles/<model>.yaml. A serial
       # series draws one style and canvas once and keeps them for every episode.

@@ -22,10 +22,7 @@ from agentic.tools.browser_cdp import (
     publish_via_browser,
 )
 from agentic.tools.ffmpeg_adapter import FFmpegAdapter
-from agentic.tools.threads_oauth import (
-    ThreadsOAuthError,
-    refresh_token_if_due,
-)
+from agentic.tools.meta_token import INSTAGRAM_TOKEN, THREADS_TOKEN, current_token
 
 
 @dataclass(slots=True)
@@ -860,18 +857,19 @@ class InstagramGraphPlatform(BaseConfigPlatform):
         self.authenticate()
 
     def load_config(self) -> None:
-        load_dotenv(self._config_path() / "instagram_graph.env")
+        self.credentials_path = self._config_path() / "instagram_graph.env"
+        self.credentials = dotenv_values(self.credentials_path)
         for env_path in ("media_overload.env", ".env"):
             if Path(env_path).exists():
                 load_dotenv(env_path)
                 break
-        self.media_base_url = (os.getenv("IG_GRAPH_MEDIA_BASE_URL") or "").rstrip("/")
+        self.media_base_url = str(
+            self.credentials.get("IG_GRAPH_MEDIA_BASE_URL") or os.getenv("IG_GRAPH_MEDIA_BASE_URL") or ""
+        ).rstrip("/")
 
     def authenticate(self) -> None:
-        self.access_token = os.getenv("IG_GRAPH_ACCESS_TOKEN")
-        configured_user_id = os.getenv("IG_USER_ID") or os.getenv("IG_GRAPH_USER_ID")
-        if not self.access_token:
-            raise ValueError("Missing IG_GRAPH_ACCESS_TOKEN")
+        self.access_token = current_token(INSTAGRAM_TOKEN, self.credentials_path, api_base=self.GRAPH_API_BASE)
+        configured_user_id = str(self.credentials.get("IG_USER_ID") or "").strip()
         fetched_user_id = self._fetch_ig_user_id_from_me()
         if configured_user_id and fetched_user_id and str(configured_user_id) != fetched_user_id:
             raise RuntimeError(
@@ -1228,42 +1226,12 @@ class ThreadsPlatform(BaseConfigPlatform):
         )
 
     def authenticate(self) -> None:
-        self.access_token = str(
-            self.credentials.get("THREADS_ACCESS_TOKEN")
-            or os.getenv("THREADS_ACCESS_TOKEN")
-            or ""
-        ).strip()
+        self.access_token = current_token(THREADS_TOKEN, self.credentials_path, api_base=self.GRAPH_API_BASE)
         configured_user_id = str(
             self.credentials.get("THREADS_USER_ID")
             or os.getenv("THREADS_USER_ID")
             or ""
         ).strip()
-        if not self.access_token:
-            raise ValueError("Missing THREADS_ACCESS_TOKEN")
-        raw_expiry = self.credentials.get("THREADS_ACCESS_TOKEN_EXPIRES_AT") or os.getenv(
-            "THREADS_ACCESS_TOKEN_EXPIRES_AT"
-        )
-        if raw_expiry:
-            try:
-                expires_at = int(str(raw_expiry))
-            except ValueError:
-                raise ValueError(
-                    "THREADS_ACCESS_TOKEN_EXPIRES_AT must be a Unix timestamp"
-                ) from None
-            try:
-                self.access_token, refreshed_expiry, refreshed = refresh_token_if_due(
-                    self.access_token,
-                    expires_at,
-                    self.credentials_path,
-                    api_base=self.GRAPH_API_BASE,
-                )
-            except ThreadsOAuthError as exc:
-                raise RuntimeError(str(exc)) from exc
-            if refreshed:
-                self.credentials["THREADS_ACCESS_TOKEN"] = self.access_token
-                self.credentials["THREADS_ACCESS_TOKEN_EXPIRES_AT"] = str(
-                    refreshed_expiry
-                )
         profile = self._fetch_threads_profile()
         fetched_user_id = str(profile.get("id") or "").strip()
         self.username = str(profile.get("username") or "").strip() or None

@@ -361,5 +361,81 @@ class CreativeProfileTests(unittest.TestCase):
         self.assertEqual(canvas.depends_on, ["native-h3-render"])
         self.assertEqual(qa.inputs["video_node"], "native-h3-nvidia-vfx")
 
+    def test_user_given_random_still_canvas_when_resolved_then_stills_use_hires_ratios_and_video_stays_small(
+        self,
+    ) -> None:
+        """User Given a creative profile with random still_canvas profiles When resolving the run profile Then still_canvas draws from the configured still aspect ratios while video canvas stays small."""
+        config = {
+            "canvas": {
+                "mode": "random",
+                "random_weights": {"landscape_16_9": 2, "portrait_4_5": 3, "square_1_1": 1},
+                "profiles": {
+                    "landscape_16_9": {"aspect_ratio": "16:9", "width": 640, "height": 360},
+                    "portrait_4_5": {"aspect_ratio": "4:5", "width": 512, "height": 640},
+                    "square_1_1": {"aspect_ratio": "1:1", "width": 512, "height": 512},
+                },
+            },
+            "still_canvas": {
+                "mode": "random",
+                "random_weights": {"landscape_16_9": 2, "portrait_4_5": 3, "square_1_1": 1},
+                "profiles": {
+                    "landscape_16_9": {"aspect_ratio": "16:9", "width": 1280, "height": 720},
+                    "portrait_4_5": {"aspect_ratio": "4:5", "width": 896, "height": 1120},
+                    "square_1_1": {"aspect_ratio": "1:1", "width": 1024, "height": 1024},
+                },
+            },
+            "style": {"mode": "random", "model": "krea2"},
+        }
+        seen_still_sizes = set()
+        for seed in range(30):
+            resolved = resolve_creative_profile(config, rng=random.Random(seed))
+            self.assertIn((resolved["canvas"]["width"], resolved["canvas"]["height"]), {(640, 360), (512, 640), (512, 512)})
+            seen_still_sizes.add((resolved["still_canvas"]["width"], resolved["still_canvas"]["height"]))
+        self.assertEqual(seen_still_sizes, {(1280, 720), (896, 1120), (1024, 1024)})
+
+    def test_user_given_both_video_and_still_canvas_when_planning_routes_then_only_still_routes_use_still_canvas(
+        self,
+    ) -> None:
+        """User Given a goal with both small video canvas and larger still_canvas When planning a still image route versus a native H3 video route Then the still route renders at still_canvas dimensions while native H3 keeps the small video canvas."""
+        image_goal = GoalRequest(
+            prompt="Kirby holds a glowing lantern under autumn leaves",
+            media_type="image",
+            style="storybook watercolor",
+            constraints={
+                "canvas_width": 512,
+                "canvas_height": 640,
+                "canvas_aspect_ratio": "4:5",
+                "still_canvas_width": 896,
+                "still_canvas_height": 1120,
+                "still_canvas_aspect_ratio": "4:5",
+            },
+        )
+        video_goal = GoalRequest(
+            prompt="Kirby protects a glowing seed in a storm",
+            media_type="native_h3_story",
+            duration_seconds=15,
+            style="storybook watercolor",
+            constraints={
+                "canvas_width": 640,
+                "canvas_height": 360,
+                "canvas_aspect_ratio": "16:9",
+                "still_canvas_width": 1280,
+                "still_canvas_height": 720,
+                "still_canvas_aspect_ratio": "16:9",
+                "native_h3_storyboard_path": "configs/storyboards/native_h3_15s.yaml",
+            },
+        )
+
+        image_plan = self.planner.build_plan(image_goal)
+        render_node = next(node for node in image_plan.nodes if node.node_id == "render-image")
+        self.assertEqual((render_node.inputs["width"], render_node.inputs["height"]), (896, 1120))
+
+        video_plan = self.planner.build_plan(video_goal)
+        opening = next(node for node in video_plan.nodes if node.node_id == "native-opening-keyframe")
+        video = next(node for node in video_plan.nodes if node.node_id == "native-h3-render")
+        self.assertEqual((opening.inputs["width"], opening.inputs["height"]), (640, 360))
+        self.assertEqual((video.inputs["width"], video.inputs["height"]), (640, 360))
+
+
 if __name__ == "__main__":
     unittest.main()

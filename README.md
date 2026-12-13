@@ -72,6 +72,7 @@ python run_media_interface.py --character kirby --generation-type series_carouse
 ## 架構與維護
 
 - [文件索引](docs/README.md)：依 architecture、guide、reference、plans 分類。
+- [社群 token 失效或 Meta 後台卡住](docs/social-tokens-reauthorize.md)：本機重新授權與驗證。
 - [ComfyUI H3 工作流與輸入契約](docs/comfyui_h3.md)
 - [H3 提示契約](docs/minimax_h3_prompting.md)
 - [Krea2 工作流操作](docs/krea2_comfyui_best_practice.md)

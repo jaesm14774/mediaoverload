@@ -11,17 +11,27 @@ Hard rules carried over from the mediaoverload-flow skill (never relaxed here):
   * Omni 1.2 + end frame is capped at 10 s by Flow (above that it drops the end frame), so the
     clip is clamped to 10 s when an end frame is present; the provider pads/fits the delivery itself
   * no automatic retry: a failure leaves the request pending so the operator decides (credits)
+
+One exception, images only (user, 2026-12-13): when gflow yields no image (daily quota, timeout, ...) the image
+is rendered by the local Krea2 workflow instead, and that handoff directory stays on Krea2 for a few hours.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import random
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+KREA_WORKFLOW = ROOT / "configs" / "workflow" / "krea2_turbo.json"
+KREA_MARKER = "image_backend.krea"  # written in the handoff directory on the first fallback
+KREA_MARKER_HOURS = 6  # a reused directory goes back to gflow afterwards (the quota resets daily)
+GFLOW_SETUP_EXIT = 11  # profile locked / configuration: a local problem, not Flow failing to make an image
 END_FRAME_MAX_SECONDS = 10
 GUARD_SUFFIX = (
     " Only the character(s) present in the start frame appear; no humans, no new characters; keep their "
@@ -57,19 +67,74 @@ def video_aspect(raw: str) -> str:
     return head if head in {"9:16", "16:9"} else "16:9"  # 1:1 delivery: ask 16:9, pipeline letterboxes
 
 
+def krea_size(req: dict) -> tuple[int, int]:
+    width, height = int(req.get("width") or 0), int(req.get("height") or 0)
+    if not (width and height):
+        w, h = (int(n) for n in image_aspect(req.get("aspect", "16:9")).split(":"))
+        width, height = (1024, 1024 * h / w) if w >= h else (1024 * w / h, 1024)
+    return int(width) // 16 * 16, int(height) // 16 * 16
+
+
+def _render_krea(workflow: dict, directory: str) -> list[str]:
+    # The pipeline's own client: it marks the prompt, so mediaoverload_guard restarts ComfyUI before a
+    # model switch instead of stacking a second model in one process (bluescreens this machine).
+    sys.path.insert(0, str(ROOT / "agentic" / "src"))
+    from agentic.tools.comfyui.client import AgenticMediaGenerator
+
+    generator = AgenticMediaGenerator()
+    try:
+        return generator.generate(str(KREA_WORKFLOW), [], directory, workflow=workflow)
+    finally:
+        generator.close()
+
+
+def krea_image(req: dict, out: Path, stem: str) -> bool:
+    """Render one image with Krea2 and leave it as ``out/<stem>.<suffix>``."""
+    try:
+        workflow = json.loads(KREA_WORKFLOW.read_text(encoding="utf-8"))
+        width, height = krea_size(req)
+        for node, key, value in (("4", "value", " ".join(str(req["prompt"]).split())), ("7", "value", width),
+                                 ("8", "value", height), ("10", "seed", random.randint(1, 2**31 - 1)),
+                                 ("12", "filename_prefix", f"flow_{stem}")):
+            workflow[node]["inputs"][key] = value
+        with tempfile.TemporaryDirectory() as scratch:
+            source = Path(_render_krea(workflow, scratch)[0])
+            for stale in out.glob(f"{stem}.*"):
+                stale.unlink()
+            (out / f"{stem}{source.suffix.lower()}").write_bytes(source.read_bytes())
+    except Exception as exc:  # noqa: BLE001 - any Krea failure leaves the request pending
+        print(f"Krea2 failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
 def serve_image(req: dict, out: Path, seq: int, project: str, dry: bool) -> int:
+    marker = out.parent / KREA_MARKER
     for index in range(1, max(1, int(req.get("count") or 1)) + 1):
-        target = out / f"{seq:04d}_{index:02d}.png"
-        argv = ["gflow", "image", "t2i", str(req["prompt"]).replace("\n", " "), "--model", "nano3",
-                "--aspect", image_aspect(req.get("aspect", "16:9")), "--count", "1", "--out-file", str(target)]
-        if project:
-            argv += ["--project", project]
-        if _run(argv, dry):
+        stem = f"{seq:04d}_{index:02d}"
+        target = out / f"{stem}.png"
+        use_krea = marker.exists() and time.time() - marker.stat().st_mtime < KREA_MARKER_HOURS * 3600
+        if not use_krea:
+            argv = ["gflow", "image", "t2i", str(req["prompt"]).replace("\n", " "), "--model", "nano3",
+                    "--aspect", image_aspect(req.get("aspect", "16:9")), "--count", "1", "--out-file", str(target)]
+            if project:
+                argv += ["--project", project]
+            code = _run(argv, dry)
+            if dry:
+                continue
+            # gflow may rewrite the suffix (png -> jpg); the provider accepts png/jpg/jpeg/webp.
+            if code == 0 and any(out.glob(f"{stem}.*")):
+                continue
+            if code == GFLOW_SETUP_EXIT:
+                return 1
+            print(f"gflow produced no image (exit {code}); switching to Krea2", file=sys.stderr)
+        if dry:
+            print(f"[dry-run] Krea2 would render {target}")
+            continue
+        if not krea_image(req, out, stem):
             return 1
-        # gflow may rewrite the suffix (png -> jpg); the provider accepts png/jpg/jpeg/webp.
-        if not dry and not any(out.glob(f"{seq:04d}_{index:02d}.*")):
-            print(f"missing output {target}", file=sys.stderr)
-            return 1
+        marker.touch()  # expiry counts from the last Krea render, so one long run never flips back midway
+        print(f"BACKEND krea2-turbo for {stem} (not Nano Banana 3; report it as Krea2)")
     return 0
 
 

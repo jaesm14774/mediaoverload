@@ -5,62 +5,30 @@ import getpass
 import os
 import secrets
 import sys
-import tempfile
 import time
 import webbrowser
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, quote, quote_plus, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import requests
-from dotenv import dotenv_values, set_key
+from dotenv import dotenv_values
+
+from agentic.tools.meta_token import (
+    THREADS_TOKEN,
+    MetaTokenError,
+    meta_error_details,
+    renew_token,
+    write_credentials,
+)
 
 
 GRAPH_API_BASE = "https://graph.threads.net"
 GRAPH_API_VERSION = "v1.0"
-LONG_LIVED_TOKEN_SECONDS = 60 * 24 * 60 * 60
-TOKEN_REFRESH_WINDOW_SECONDS = 7 * 24 * 60 * 60
 
 
 class ThreadsOAuthError(RuntimeError):
-    """Raised when Threads token exchange or refresh cannot be completed."""
-
-
-def _meta_error_details(response: requests.Response, sensitive_values: list[str]) -> str:
-    try:
-        payload = response.json()
-    except ValueError:
-        return ""
-    if not isinstance(payload, dict):
-        return ""
-    error = payload.get("error")
-    if not isinstance(error, dict):
-        return ""
-
-    fields = [
-        ("type", error.get("type")),
-        ("code", error.get("code")),
-        ("subcode", error.get("error_subcode")),
-        ("message", error.get("message")),
-        ("fbtrace_id", error.get("fbtrace_id")),
-    ]
-    details: list[str] = []
-    redactions = {
-        variant
-        for value in sensitive_values
-        if value
-        for variant in (value, quote(value, safe=""), quote_plus(value, safe=""))
-    }
-    for name, raw_value in fields:
-        if raw_value is None or str(raw_value) == "":
-            continue
-        value = str(raw_value).replace("\r", " ").replace("\n", " ")
-        if name == "message":
-            for secret in sorted(redactions, key=len, reverse=True):
-                value = value.replace(secret, "[redacted]")
-            value = value[:500]
-        details.append(f"{name}={value}")
-    return f" Meta response: {'; '.join(details)}" if details else ""
+    """Raised when Threads token authorization or exchange cannot be completed."""
 
 
 def _request_json(
@@ -91,7 +59,7 @@ def _request_json(
             for key, value in params.items()
             if "secret" in key.lower() or "token" in key.lower()
         )
-        details = _meta_error_details(response, sensitive_values)
+        details = meta_error_details(response, sensitive_values)
         raise ThreadsOAuthError(
             f"Threads {operation} failed with HTTP {response.status_code}.{details}"
         )
@@ -122,7 +90,7 @@ def _post_json(
             f"Threads {operation} request failed ({type(exc).__name__})."
         ) from None
     if not 200 <= response.status_code < 300:
-        details = _meta_error_details(response, sensitive_values)
+        details = meta_error_details(response, sensitive_values)
         raise ThreadsOAuthError(
             f"Threads {operation} failed with HTTP {response.status_code}.{details}"
         )
@@ -135,25 +103,6 @@ def _post_json(
     if not isinstance(body, dict):
         raise ThreadsOAuthError(f"Threads {operation} returned an invalid response.")
     return body
-
-
-def _write_credentials(credentials_path: Path, values: dict[str, str]) -> None:
-    credentials_path.parent.mkdir(parents=True, exist_ok=True)
-    existing = credentials_path.read_text(encoding="utf-8") if credentials_path.exists() else ""
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{credentials_path.name}.",
-        suffix=".tmp",
-        dir=credentials_path.parent,
-    )
-    os.close(descriptor)
-    temporary_path = Path(temporary_name)
-    try:
-        temporary_path.write_text(existing, encoding="utf-8")
-        for key, value in values.items():
-            set_key(temporary_path, key, value, quote_mode="always", encoding="utf-8")
-        os.replace(temporary_path, credentials_path)
-    finally:
-        temporary_path.unlink(missing_ok=True)
 
 
 def _fetch_profile(access_token: str, *, api_base: str) -> dict[str, Any]:
@@ -202,7 +151,7 @@ def exchange_short_lived_token(
         raise ThreadsOAuthError("Threads profile lookup did not return a user id.")
 
     expires_at = int(now if now is not None else time.time()) + expires_in
-    _write_credentials(
+    write_credentials(
         Path(credentials_path),
         {
             "THREADS_ACCESS_TOKEN": access_token,
@@ -257,49 +206,6 @@ def exchange_authorization_code(
     )
 
 
-def refresh_token_if_due(
-    access_token: str,
-    expires_at: int,
-    credentials_path: str | Path,
-    *,
-    api_base: str = GRAPH_API_BASE,
-    now: int | None = None,
-) -> tuple[str, int, bool]:
-    """Refresh an unexpired token within seven days of expiry and persist it."""
-    current_time = int(now if now is not None else time.time())
-    remaining = int(expires_at) - current_time
-    if remaining <= 0:
-        raise ThreadsOAuthError(
-            "Threads access token has expired; reauthorize the Threads account."
-        )
-    if remaining > TOKEN_REFRESH_WINDOW_SECONDS:
-        return access_token, int(expires_at), False
-
-    body = _request_json(
-        url=f"{api_base.rstrip('/')}/refresh_access_token",
-        params={"grant_type": "th_refresh_token"},
-        access_token=access_token,
-        operation="access token refresh",
-    )
-    refreshed_token = str(body.get("access_token") or access_token).strip()
-    try:
-        expires_in = int(body.get("expires_in") or LONG_LIVED_TOKEN_SECONDS)
-    except (TypeError, ValueError):
-        expires_in = LONG_LIVED_TOKEN_SECONDS
-    if not refreshed_token or expires_in <= 0:
-        raise ThreadsOAuthError("Threads token refresh returned invalid token metadata.")
-
-    refreshed_expiry = current_time + expires_in
-    _write_credentials(
-        Path(credentials_path),
-        {
-            "THREADS_ACCESS_TOKEN": refreshed_token,
-            "THREADS_ACCESS_TOKEN_EXPIRES_AT": str(refreshed_expiry),
-        },
-    )
-    return refreshed_token, refreshed_expiry, True
-
-
 def exchange_credentials_file(credentials_path: str | Path, app_secret: str) -> dict[str, str | int]:
     values = dotenv_values(credentials_path)
     short_lived_token = str(values.get("THREADS_ACCESS_TOKEN") or "").strip()
@@ -312,26 +218,6 @@ def exchange_credentials_file(credentials_path: str | Path, app_secret: str) -> 
         app_secret,
         credentials_path,
     )
-
-
-def refresh_credentials_file(credentials_path: str | Path) -> tuple[int, bool]:
-    values = dotenv_values(credentials_path)
-    access_token = str(values.get("THREADS_ACCESS_TOKEN") or "").strip()
-    raw_expiry = str(values.get("THREADS_ACCESS_TOKEN_EXPIRES_AT") or "").strip()
-    if not access_token or not raw_expiry:
-        raise ThreadsOAuthError(
-            "THREADS_ACCESS_TOKEN and THREADS_ACCESS_TOKEN_EXPIRES_AT are required."
-        )
-    try:
-        expires_at = int(raw_expiry)
-    except ValueError:
-        raise ThreadsOAuthError("THREADS_ACCESS_TOKEN_EXPIRES_AT must be a Unix timestamp.") from None
-    _, refreshed_expiry, refreshed = refresh_token_if_due(
-        access_token,
-        expires_at,
-        credentials_path,
-    )
-    return refreshed_expiry, refreshed
 
 
 def _authorization_url(app_id: str, redirect_uri: str, state: str) -> str:
@@ -447,14 +333,11 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
 
-        expires_at, refreshed = refresh_credentials_file(credentials_path)
+        _, expires_at = renew_token(THREADS_TOKEN, credentials_path, api_base=GRAPH_API_BASE)
         expiry = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(expires_at))
-        print(
-            f"Threads token {'refreshed' if refreshed else 'still valid'}; "
-            f"expires {expiry}."
-        )
+        print(f"Threads token renewed; expires {expiry}.")
         return 0
-    except ThreadsOAuthError as exc:
+    except (ThreadsOAuthError, MetaTokenError, ValueError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
 
