@@ -350,6 +350,42 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
         self.assertEqual(blocked["onboarding_stage"], "story")
         self.assertEqual(store.get_series_story_plan(str(draft["story_plan_id"]))["status"], "rejected")
 
+    def test_user_given_recent_series_story_plans_in_mysql_when_listing_recent_themes_then_each_series_returns_a_concise_dedup_summary(self) -> None:
+        """User Given several series story plans stored in MySQL When listing recent themes for a new series Then each prior series produces one concise headline-plus-material summary, the current series is excluded, and the limit is respected."""
+        store = self._new_store()
+        store.save_series_story_draft(
+            "recent-series-a",
+            "一、片名與一句話前提\n《港口吊車》：Kirby 在港口修吊車。",
+            inspiration={"material": {"place": "港口貨櫃區", "thing": "黃色吊車"}},
+        )
+        store.save_series_story_draft(
+            "recent-series-b",
+            "一、片名與一句話前提\n《舊屋頂》：Kirby 修補屋頂瓦片。",
+            inspiration={"material": {"place": "老宅屋頂", "thing": "陶瓦"}},
+        )
+        store.save_series_story_draft(
+            "recent-series-b",
+            "一、片名與一句話前提\n《屋頂風箏》：Kirby 在屋頂搶救卡住的大風箏。",
+            inspiration={"material": {"place": "老宅屋頂", "thing": "大風箏"}},
+        )
+        store.save_series_story_draft(
+            "recent-series-current",
+            "一、片名與一句話前提\n《地鐵閘門》：Kirby 修理卡住的閘門。",
+            inspiration={"material": {"place": "地鐵站口", "thing": "票務閘門"}},
+        )
+
+        themes = store.list_recent_series_themes(limit=2, exclude_series_id="recent-series-current")
+
+        self.assertEqual(len(themes), 2)
+        joined = "\n".join(themes)
+        self.assertIn("屋頂風箏", themes[0])
+        self.assertIn("大風箏", themes[0])
+        self.assertIn("港口吊車", themes[1])
+        self.assertIn("港口貨櫃區", themes[1])
+        self.assertNotIn("地鐵閘門", joined)
+        self.assertNotIn("舊屋頂", joined)
+
+
     def test_user_given_a_creator_accepts_a_character_with_a_selected_reference_when_onboarding_records_the_decision_then_identity_is_locked(self) -> None:
         """User Given an approved story and pending character card When Discord accepts the card and selects an image Then MySQL locks the reviewed card and selected reference."""
         with _workspace_temporary_directory() as temporary:

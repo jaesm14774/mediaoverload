@@ -386,3 +386,42 @@ def test_user_given_a_series_request_when_building_story_prompt_then_episodes_sh
     assert "同一個" in combined and "主舞台" in combined
     assert "直接作用" in combined
     assert "表情" in combined and "失控" in combined
+
+
+def test_user_given_diverse_news_when_extracting_material_and_writing_story_then_prompts_stay_faithful_to_the_news_domain_and_forbid_unrelated_generic_tropes():
+    """User Given a sourced news article When the material card and series story prompts are built Then the extractor must keep the news's real domain and object instead of inventing unrelated lyrical metaphors, and the story writer must vary genres directly from the material rather than collapsing into one generic caretaking trope."""
+    material_sys, _ = build_news_material_prompts(WAREHOUSE_SALE_NEWS)
+    story_sys, _ = build_serial_story_prompts(
+        "", BRIDGE_MATERIAL, news_mode="random", character_name="Kirby"
+    )
+
+    assert "忠實" in material_sys
+    assert "或可自然聯想" not in material_sys
+    assert "或可自然轉化" not in material_sys
+    assert "改借它的核心衝突" not in material_sys
+    assert "不同題材" in story_sys or "截然不同" in story_sys
+
+
+def test_user_given_recent_series_themes_when_drafting_a_new_series_then_both_material_and_story_prompts_list_them_to_avoid_repetition():
+    """User Given recent series themes already produced When building the news material and series story prompts Then both list those recent themes and instruct the writer to avoid repeating their setting, theme, or core goal, while omitting the block when no history exists."""
+    recent = [
+        "《鏡中星花》｜舊玻璃溫室｜巨幅鏡子",
+        "《Kirby與最後一滴水》｜山坡苗圃｜太陽能板",
+    ]
+    _, material_user = build_news_material_prompts(WAREHOUSE_SALE_NEWS, recent_themes=recent)
+    _, story_user = build_serial_story_prompts(
+        "", BRIDGE_MATERIAL, news_mode="random", character_name="Kirby", recent_themes=recent
+    )
+
+    for prompt in (material_user, story_user):
+        assert "避開" in prompt
+        assert "鏡中星花" in prompt
+        assert "山坡苗圃" in prompt
+
+    _, plain_material_user = build_news_material_prompts(WAREHOUSE_SALE_NEWS)
+    _, plain_story_user = build_serial_story_prompts(
+        "", BRIDGE_MATERIAL, news_mode="random", character_name="Kirby"
+    )
+    assert "近期已製作過" not in plain_material_user
+    assert "近期已製作過" not in plain_story_user
+

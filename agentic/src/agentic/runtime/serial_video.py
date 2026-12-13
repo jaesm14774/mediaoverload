@@ -840,6 +840,62 @@ class SerialVideoStore:
             ).fetchone()
         return self._story_plan_payload(row)
 
+    def list_recent_series_themes(
+        self,
+        *,
+        limit: int = 8,
+        exclude_series_id: str = "",
+    ) -> list[str]:
+        """Return concise theme summaries of recent series so new story drafts avoid repetition."""
+        target = max(0, int(limit))
+        if target == 0:
+            return []
+        excluded = str(exclude_series_id or "").strip()
+        fetch_limit = max(target * 5, 20)
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT series_id, story_treatment, reviewed_treatment, inspiration_json
+                   FROM series_story_plans
+                   ORDER BY created_at DESC, version DESC
+                   LIMIT ?""",
+                (fetch_limit,),
+            ).fetchall()
+        summaries: list[str] = []
+        seen_series: set[str] = set()
+        for row in rows:
+            sid = str(row.get("series_id") or "").strip()
+            if not sid or sid == excluded or sid in seen_series:
+                continue
+            seen_series.add(sid)
+            text = str(row.get("reviewed_treatment") or row.get("story_treatment") or "")
+            premise = ""
+            for raw_line in text.splitlines():
+                line = raw_line.strip().lstrip("#*-• ").strip()
+                line = line.replace("**", "").strip()
+                if not line:
+                    continue
+                if re.match(r"^[一二三四五六七八九十\d]+[、.．]\s*片名", line):
+                    continue
+                premise = line[:80]
+                break
+            try:
+                inspiration = json.loads(str(row.get("inspiration_json") or "{}"))
+            except (TypeError, json.JSONDecodeError):
+                inspiration = {}
+            material = inspiration.get("material") if isinstance(inspiration, dict) else None
+            parts = [premise] if premise else []
+            if isinstance(material, dict):
+                for key in ("place", "thing"):
+                    val = " ".join(str(material.get(key) or "").split())[:40]
+                    if val and val not in premise:
+                        parts.append(val)
+            summary = "｜".join(part for part in parts if part)
+            if summary:
+                summaries.append(summary)
+                if len(summaries) >= target:
+                    break
+        return summaries
+
     def record_series_story_decision(
         self,
         story_plan_id: str,

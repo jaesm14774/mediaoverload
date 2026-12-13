@@ -247,3 +247,40 @@ def test_user_given_a_protagonist_without_a_face_when_the_card_and_identity_imag
 
     for prompt in (system_prompt, protagonist, companion):
         assert "沒有臉的角色" in prompt
+
+
+def test_user_given_an_existing_franchise_protagonist_when_drafting_a_series_character_card_then_story_specific_gear_is_required_instead_of_a_bare_stock_look():
+    """User Given an approved story and an existing protagonist When the character card and reference image prompts are built Then the designer must add story-fitting bold gear or attire rather than falling back to a bare stock character, and the image prompt emphasizes drawing that signature gear clearly."""
+    from agentic.runtime.serial_character import build_serial_character_reference_prompt
+
+    system_prompt, _ = build_serial_character_prompts(
+        approved_story="第 1 集：Kirby 在港口吊車旁搶修斷掉的燈籠繩索。",
+        character_name="Kirby",
+    )
+    identity_prompt = build_serial_character_reference_prompt(
+        character_name="Kirby",
+        character_card="角色參考圖提示：\nKirby 頭戴亮黃色工程安全帽、背著深藍色工具包。",
+        style_direction="gouache storybook illustration",
+    )
+
+    assert "為這個故事設計的版本" in system_prompt
+    assert "專屬造型" in system_prompt
+    assert "保留角色乾淨的原貌" not in system_prompt
+    assert "亮黃色工程安全帽" in identity_prompt
+    assert "不可省略" in identity_prompt
+
+
+def test_user_given_a_configured_protagonist_when_onboarding_builds_character_preferences_then_canonical_identity_is_preserved_without_forbidding_story_gear():
+    """User Given a configured protagonist with a canonical appearance When new-series onboarding builds character preferences Then it preserves the canonical species and colors while requiring story-fitting gear instead of forbidding accessories."""
+    from agentic.runtime.serial_character import build_serial_character_preferences
+
+    prefs = build_serial_character_preferences(
+        "Kirby",
+        "Kirby is a small pink spherical creature with two stubby arms, two red feet, oval eyes, and rosy cheeks.",
+    )
+
+    assert "Kirby is a small pink spherical creature" in prefs
+    assert "加上新配件" not in prefs
+    assert "專屬裝備" in prefs or "專屬造型" in prefs
+    assert "符合劇情" in prefs
+

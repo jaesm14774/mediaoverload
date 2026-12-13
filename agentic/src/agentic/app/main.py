@@ -600,9 +600,12 @@ def _run_serial_story_draft(
         }
 
     client = PromptClient(mode=os.environ.get("AGENTIC_LLM_MODE", "llm"))
+    recent_themes = store.list_recent_series_themes(limit=8, exclude_series_id=series_id)
     news_material = None
     if args.serial_news_inspiration == "random":
-        material_system, material_user = build_news_material_prompts(news_context)
+        material_system, material_user = build_news_material_prompts(
+            news_context, recent_themes=recent_themes
+        )
         news_material = parse_news_material(
             client.generate_text(
                 material_system,
@@ -618,6 +621,7 @@ def _run_serial_story_draft(
         news_mode=str(args.serial_news_inspiration),
         character_name=str(args.character or ""),
         complexity=str(args.serial_story_complexity or "simple"),
+        recent_themes=recent_themes,
     )
     treatment = client.generate_text(
         system_prompt,
@@ -1451,15 +1455,12 @@ def _run_serial_new_series_onboarding(
     if blocked is not None:
         return blocked
 
-    args.serial_character_preferences = (
-        f"主角固定為 {character_name}，不可更換角色或改成一般人類。"
+    from agentic.runtime.serial_character import build_serial_character_preferences
+
+    args.serial_character_preferences = build_serial_character_preferences(
+        character_name,
+        _canonical_character_look(args, character_name),
     )
-    canonical_look = _canonical_character_look(args, character_name)
-    if canonical_look:
-        args.serial_character_preferences += (
-            f"\n{character_name} 是既有角色，外觀錨點必須逐項沿用以下設定，"
-            f"不可重新設計成其他生物、材質或加上新配件：{canonical_look}"
-        )
     character = _run_serial_character_draft(args, project_root, emit=False)
     card_text = str(character["character_card_text"])
     card_path = str(character["character_card_path"])
