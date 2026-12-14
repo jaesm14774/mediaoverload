@@ -41,6 +41,7 @@ from agentic.runtime.llm_client import PromptClient
 from agentic.runtime.pair_interaction import pair_interaction_craft, required_pair_names
 # from agentic.runtime.news_grounding import UnsuitableNewsError, is_usable_news_selection
 from agentic.runtime.news_grounding import is_usable_news_selection
+from agentic.runtime.news_themes import season_theme_clause
 
 
 def _goal_pair_craft(goal: GoalRequest) -> str:
@@ -877,6 +878,7 @@ def generate_autonomous_scene_prompt(
                     else normalized_news_context,
                     ensure_ascii=False,
                 ),
+                season_theme_clause(normalized_news_context),
                 "Create a generation prompt that follows the supplied creative brief.",
                 (
                     f"Video action direction: {VIDEO_MOTION_DIRECTION}"
@@ -1211,6 +1213,7 @@ def expand_goal(
                     else ""
                 ),
                 f"News context JSON: {json.dumps(goal.constraints.get('news_context', {}), ensure_ascii=False)}",
+                season_theme_clause(goal.constraints.get("news_context")),
                 reference_directive,
                 reference_motion_directive,
                 (
@@ -1430,6 +1433,7 @@ def compose_prompt(
             f"Suffix: {suffix}",
             f"Character: {goal.constraints.get('character', '')}",
             f"News context JSON: {json.dumps(goal.constraints.get('news_context', {}), ensure_ascii=False)}",
+            season_theme_clause(goal.constraints.get("news_context")),
             "Return JSON with key: prompt.",
             "Preserve the requested scene, cast, action, setting, and explicit framing. "
             "Style controls rendering only; its composition is a fallback only when framing is unspecified.",
@@ -1555,6 +1559,7 @@ def segment_story(
             f"Tone: {tone}",
             f"Segment count: {segment_count}",
             f"News context JSON: {json.dumps(news_context, ensure_ascii=False)}",
+            season_theme_clause(news_context),
             reference_directive,
             camera_contract,
             (
@@ -1673,6 +1678,7 @@ def prepare_segment(
         _goal_subject_instruction(goal),
         _serial_cast_instruction(goal),
         f"News context JSON: {json.dumps(goal.constraints.get('news_context', {}), ensure_ascii=False)}",
+        season_theme_clause(goal.constraints.get("news_context")),
     ]
     if previous_segment:
         continuity_lines.extend(
@@ -1875,6 +1881,8 @@ def prepare_h3_segment(
         )
     news_context = goal.constraints.get("news_context")
     if isinstance(news_context, dict) and news_context:
+        # Ahead of the source facts: the season is depicted, the facts are not.
+        prompt_context.append(season_theme_clause(news_context))
         prompt_context.append(
             "Source facts for semantic boundaries (do not depict this metadata): "
             + json.dumps(news_context, ensure_ascii=False)

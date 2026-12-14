@@ -14,6 +14,7 @@
 - [model-layout.md](model-layout.md)：ComfyUI 模型的唯一資料夾、家族分類與引用方式
 - [comfyui_h3.md](comfyui_h3.md)：H3 工作流與輸入契約、換模型重啟規則與 ComfyUI add-on
 - [minimax_h3_prompting.md](minimax_h3_prompting.md)：H3 提示契約
+- [news-selection.md](news-selection.md)：新聞怎麼抽、熱門事件分群與節慶主題
 - [serial-video.md](serial-video.md)：連載短片的狀態、審核與 MySQL
 - [news-fusion-story.md](news-fusion-story.md)：新聞融合故事策略
 - [real-world-intruder.md](real-world-intruder.md)：誤闖真實世界策略

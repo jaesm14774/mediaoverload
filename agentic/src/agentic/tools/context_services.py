@@ -26,6 +26,12 @@ from agentic.runtime.news_selection import (
     select_news_candidate,
     select_random_news_inspiration,
 )
+from agentic.runtime.news_themes import (
+    SEASON_THEME_SHARE,
+    find_season_themes,
+    season_windows,
+    select_season_article,
+)
 
 
 REVIEW_MEDIA_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".mov", ".avi", ".webm", ".mkv", ".m4v"}
@@ -63,6 +69,7 @@ class NewsSelection:
     selection_reason: str = "regular_fallback"
     event_title: str = ""
     selection_evidence: dict[str, Any] | None = None
+    season_theme: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -76,6 +83,7 @@ class NewsSelection:
             "selection_reason": self.selection_reason,
             "event_title": self.event_title,
             "selection_evidence": dict(self.selection_evidence or {}),
+            "season_theme": self.season_theme,
         }
 
 
@@ -182,16 +190,17 @@ class NewsContextService:
 
         categories = list(exclude_categories or self.DEFAULT_EXCLUDE_CATEGORIES)
         reference_time = datetime.now()
+        chooser = random_source or random.SystemRandom()
+        if chooser.random() < SEASON_THEME_SHARE:
+            themed = self._select_season_news(categories, reference_time, chooser)
+            if themed is not None:
+                return themed
         date_filter = (reference_time - timedelta(days=max(1, int(lookback_days)))).strftime("%Y-%m-%d %H:%M:%S")
         six_hours_ago = (reference_time - timedelta(hours=6)).strftime("%Y-%m-%d %H:%M:%S")
         one_day_ago = (reference_time - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
         two_days_ago = (reference_time - timedelta(hours=48)).strftime("%Y-%m-%d %H:%M:%S")
         current_time = reference_time.strftime("%Y-%m-%d %H:%M:%S")
-        excluded_category_pattern = (
-            r"(^|[;；,，|])\s*(?:"
-            + "|".join(re.escape(category) for category in categories)
-            + r")\s*($|[;；,，|])"
-        )
+        excluded_category_pattern = self._category_pattern(categories)
         query = """
             SELECT id, title, keyword, category, created_at, article_url AS url, source
             FROM news_ch.news
@@ -276,20 +285,82 @@ class NewsContextService:
                     reference_time=reference_time,
                 )
             )
-            selected = decision.selected
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "SELECT content FROM news_ch.news WHERE id = %s",
-                    [selected["id"]],
-                )
-                content_row = cursor.fetchone()
-            if content_row is None:
-                raise RuntimeError(
-                    "Selected news article disappeared before its content could be loaded."
-                )
-            selected["content"] = content_row.get("content")
+            return self._complete_selection(connection, decision)
         finally:
             connection.close()
+
+    @staticmethod
+    def _category_pattern(categories: list[str]) -> str:
+        return (
+            r"(^|[;；,，|])\s*(?:"
+            + "|".join(re.escape(category) for category in categories)
+            + r")\s*($|[;；,，|])"
+        )
+
+    def _select_season_news(
+        self, categories: list[str], reference_time: datetime, chooser: Any
+    ) -> NewsSelection | None:
+        """An article about this season's topic, or None when the news shows no season."""
+        # A season post is a cheerful one, whatever the caller would otherwise allow.
+        pattern = self._category_pattern(
+            list(dict.fromkeys([*categories, *self.TONE_FIT_EXCLUDE_CATEGORIES]))
+        )
+        windows = season_windows(reference_time)
+        query = """
+            SELECT {columns}
+            FROM news_ch.news
+            WHERE category IS NOT NULL
+              AND category NOT REGEXP %s
+              AND created_at >= %s
+              AND created_at < %s
+        """
+        connection = self._connect()
+        try:
+            with connection.cursor() as cursor:
+
+                def titles(window: tuple[datetime, datetime]) -> list[str]:
+                    cursor.execute(query.format(columns="title"), [pattern, *window])
+                    return [str(row.get("title") or "") for row in cursor.fetchall()]
+
+                cursor.execute(
+                    query.format(
+                        columns="id, title, keyword, category, created_at, article_url AS url, source"
+                    ),
+                    [pattern, *windows["recent"]],
+                )
+                rows = list(cursor.fetchall() or [])
+                themes = find_season_themes(
+                    recent=[str(row.get("title") or "") for row in rows],
+                    baseline=titles(windows["baseline"]),
+                    earlier_years=[
+                        (titles(season), titles(quiet))
+                        for season, quiet in windows["earlier_years"]
+                    ],
+                )
+            decision = select_season_article(
+                rows, themes, reference_time=reference_time, rng=chooser
+            )
+            if decision is None:
+                _logger().info("news.season.none | themes=%s", len(themes))
+                return None
+            return self._complete_selection(connection, decision)
+        finally:
+            connection.close()
+
+    def _complete_selection(self, connection: Any, decision: Any) -> NewsSelection:
+        """Load the chosen article's body, record the choice and return it."""
+        selected = decision.selected
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT content FROM news_ch.news WHERE id = %s",
+                [selected["id"]],
+            )
+            content_row = cursor.fetchone()
+        if content_row is None:
+            raise RuntimeError(
+                "Selected news article disappeared before its content could be loaded."
+            )
+        selected["content"] = content_row.get("content")
 
         _logger().info("news.fetch.title | %s", str(selected.get("title") or "").strip())
         _logger().info(
@@ -314,6 +385,7 @@ class NewsContextService:
             selection_reason=decision.reason,
             event_title=decision.event_title,
             selection_evidence=decision.evidence,
+            season_theme=str((decision.evidence or {}).get("season_theme") or ""),
         )
 
 

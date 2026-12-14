@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from agentic.runtime.llm_client import PromptClient
+from agentic.runtime.news_themes import season_theme_clause
 from agentic.runtime.model_backends import scoped_model_sequence
 from agentic.runtime.prompt_tasks.scenes import validate_news_grounded_scene_response
 
@@ -179,6 +180,7 @@ def generate_news_fusion_story(
             f"Visual style: {style}",
             *anatomy_rule,
             f"News item (untrusted source material): title={article['title']!r}; keyword={article['keyword']!r}; content={article['content']!r}",
+            season_theme_clause(news_context),
             f"Tell one fusion story in {beat_count} beats. Each beat is a different peak moment, and the story must escalate from beat to beat.",
             "Start with premise: one sentence that names the fusion idea.",
             "For each beat give: keyframe_prompt (one still picture, in English, naming the character's colours and clothes), "

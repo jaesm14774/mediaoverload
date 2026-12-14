@@ -220,10 +220,10 @@ generation:
     serial_video: 1
     text2img: 1
     # text2image2video: 0.5
-    native_h3_story: 0.5
+    native_h3_story: 0.7
     # native_h3_t2v_story: 0.1
     # native_h3_fl2va_story: 0.1
-    native_h3_loop_story: 1
+    native_h3_loop_story: 2
     # native_h3_l2va_story: 0.1
     # native_h3_ref2va: 0.1
     # text2image2native_h3_ref2va: 0.1
@@ -232,7 +232,7 @@ generation:
     series_carousel: 0.5
     game_sprite: 0.5
     news_fusion_story: 1
-    real_world_intruder: 1
+    real_world_intruder: 1.5
 
 social_media:
   # Hashtags are generated from the final article and visible media.

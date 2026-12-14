@@ -21,6 +21,7 @@ from agentic.runtime.prompting import (
     style_profile_direction,
 )
 from agentic.runtime.llm_client import PromptClient, PromptGenerationError
+from agentic.runtime.news_themes import season_theme_clause
 from agentic.runtime.series_carousel import PLACEMENTS, series_prompt_sets
 
 
@@ -364,6 +365,7 @@ def build_dynamic_sprite_motion_plan(
         for part in (
             f"Subject: {goal.constraints.get('character') or ''}",
             f"Theme (the character acts out its one action): {_sprite_theme(goal)}",
+            season_theme_clause(goal.constraints.get("news_context")),
             f"Mandatory game-sprite visual contract: {reference_context['visual_contract']}",
             "Reduce the theme to the one everyday action it is about and at most one prop; drop the rest of the scene. "
             "Stage that action so its phases (getting ready, starting, doing it, what happens, settling back) each change "
@@ -522,6 +524,7 @@ def build_series_template(
         [
             f"Scene idea: {goal.prompt}",
             *([f"Source happening to keep recognisable: {happening}"] if happening else []),
+            season_theme_clause(goal.constraints.get("news_context")),
             f"Style: {goal.style}",
             f"Resolved visual style rules: {style_profile_direction(goal)}",
             f"Cast JSON: {json.dumps(cast, ensure_ascii=False)}",

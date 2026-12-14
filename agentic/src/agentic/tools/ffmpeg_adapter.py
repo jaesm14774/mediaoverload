@@ -581,7 +581,10 @@ class FFmpegAdapter:
                 )
                 for label in pair
             )
-            filters.append(f"{labels}concat=n={count}:v=1:a=1[v][a]")
+            filters.append(f"{labels}concat=n={count}:v=1:a=1[joined][a]")
+            # concat starts each segment after the longer of its two streams, so a
+            # join can leave an empty frame slot; fill it to keep the rate constant.
+            filters.append(f"[joined]fps={frame_rate:.12g}[v]")
         else:
             labels = "".join(f"[v{index}]" for index in range(count))
             filters.append(f"{labels}concat=n={count}:v=1:a=0[v]")
