@@ -558,9 +558,13 @@ def generate_native_h3_storyboard(
         prompt_sections.extend(
             [
                 "Follow the user's creative brief and selected style.",
-                "Return one story object with 3 to 5 time-ordered native_shots. Give each a concise title, visible action, physical cause, visible effect or state change, and camera direction.",
                 (
-                    "Shape the clip as one small replayable gag: the character wants something within reach, a prop or the scene pushes back, the character's whole body and face react big with squash, stretch, and a clear expression change, and the last move returns the character and every prop to the opening arrangement so the clip replays without a seam. Choose one prop as the engine of the gag and let it do visible work on every beat. Keep each beat simple enough to read on a phone."
+                    "Return one story object with exactly 3 time-ordered native_shots (beats). Give each a concise title, visible action, physical cause, visible effect or state change, and camera direction."
+                    if replayable_loop
+                    else "Return one story object with 3 to 5 time-ordered native_shots. Give each a concise title, visible action, physical cause, visible effect or state change, and camera direction."
+                ),
+                (
+                    "Shape the clip as one small replayable gag driven by ONE physical mechanism chosen first (spin, squash, stretch, stick, deflate, bounce, dig, swing, fall), then fit the character and one prop to that mechanism; do not pick a scene first and invent motion afterwards. Exactly three beats with event density: beat 1 the character wants something within reach and the prop or scene starts pushing back; beat 2 it gets worse, the mechanism escalates and the character's whole body and face react big with squash, stretch, and a clear expression change; beat 3 the mechanism releases and returns the character and every prop to the exact opening arrangement and pose so the clip replays without a seam. Every beat must name a visible state change (what is different at the end of the beat than at its start); a beat where the character only watches, walks, or the weather/camera moves is filler and must be rewritten. One fixed camera for the whole clip: no pan, zoom, or reframing. Lock every secondary character, prop, and background element in place and keep its identity unchanged for the whole clip; only the protagonist and the one mechanism prop may change state. Keep each beat simple enough to read on a phone."
                     if replayable_loop
                     else "Shape the clip as a readable hook, a complication, a physical reversal or reveal, and a brief payoff reaction. Keep each beat simple enough to read on a phone; vary the movement around the reaction so each beat is legible, and hold the resolved pose only in the final tenth of the clip."
                 ),
@@ -584,7 +588,11 @@ def generate_native_h3_storyboard(
             f"Video action and camera direction: {VIDEO_MOTION_DIRECTION}",
             NATIVE_H3_ACTIVE_PROTAGONIST,
             *([NATIVE_H3_PEAK_RULE] if asks_for_peak else []),
-            "In every native_shots entry, action describes visible movement through a changed result and camera describes the opening framing, one decisive motivated move or intentional lock, its relation to the action, what it reveals, and the ending composition. "
+            (
+                "In every native_shots entry, action describes visible movement through a changed result and camera states the same fixed framing for all three beats (intentional lock, no move). "
+                if replayable_loop
+                else "In every native_shots entry, action describes visible movement through a changed result and camera describes the opening framing, one decisive motivated move or intentional lock, its relation to the action, what it reveals, and the ending composition. "
+            )
             + (
                 "The final shot's last move returns the character and every prop to the opening arrangement, still in motion in the last frame."
                 if replayable_loop
