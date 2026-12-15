@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from agentic.runtime.news_themes import season_theme_clause
 from agentic.runtime.serial_episode_plan import ATTEMPT_RULE, OPENING_RULE, PACING_RULE
 from agentic.runtime.serial_ledger import SERIES_MAX_EPISODES
 
@@ -109,6 +110,8 @@ def build_news_material_prompts(
         f"關鍵字：{str(news_context.get('keyword') or '').strip() or '未提供'}",
         f"內容：{excerpt or '沒有文章內文，只使用標題。'}",
     ]
+    if season := season_theme_clause(news_context):
+        user_lines.append(season)
     avoid_block = _format_recent_themes_block(recent_themes)
     if avoid_block:
         user_lines.extend(["", avoid_block])

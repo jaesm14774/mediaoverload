@@ -283,6 +283,43 @@ def test_user_given_a_three_segment_aac_source_with_32ms_input_drift_when_applyi
     assert abs(media["audio_duration"] - media["video_duration"]) <= 0.032
 
 
+@pytest.mark.parametrize("audio", [True, False])
+def test_user_given_pacing_joins_that_fall_between_frames_when_applying_editorial_pacing_then_playback_stays_a_steady_24fps(
+    source_factory,
+    tmp_path,
+    audio,
+):
+    """User Given story segments whose retimed lengths are not whole frames When applying editorial pacing Then the video plays at a steady 24 FPS without holes at the joins and any audio stays aligned."""
+    source = source_factory(audio=audio, duration=24)
+    output = tmp_path / "editorial.mp4"
+    timeline = [(0, 10, 1.6977), (10, 12, 1.5062), (12, 16, 1.2719), (16, 20, 1.0), (20, 22, 1.3884), (22, 24, 1.1926)]
+
+    FFmpegAdapter().apply_editorial_pacing(
+        str(source),
+        str(output),
+        segments=[
+            {"start_seconds": start, "end_seconds": end, "speed_factor": speed}
+            for start, end, speed in timeline
+        ],
+    )
+
+    media = FFmpegAdapter().probe_media(str(output))
+    packets = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", str(output)],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    timestamps = sorted(float(value.strip(",")) for value in packets)
+    assert max(later - earlier for earlier, later in zip(timestamps, timestamps[1:])) < 1.5 / 24
+    assert media["frame_rate"] == pytest.approx(24, abs=0.05)
+    # Each join may round by up to one frame.
+    expected_duration = sum((end - start) / speed for start, end, speed in timeline)
+    assert media["video_duration"] == pytest.approx(expected_duration, abs=len(timeline) / 24)
+    if audio:
+        assert abs(media["audio_duration"] - media["video_duration"]) <= 0.032
+
+
 @pytest.mark.parametrize(
     "segments",
     [

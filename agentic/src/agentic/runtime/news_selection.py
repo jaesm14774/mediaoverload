@@ -245,7 +245,6 @@ def _make_events(
     )
     claimed: set[int] = set()
     events: list[dict[str, Any]] = []
-    max_topic_anchor_frequency = max(3, floor(len(news_rows) * 0.02))
     for seed in ordered_indexes:
         if seed in claimed:
             continue
@@ -265,13 +264,7 @@ def _make_events(
                 or seed_time - neighbor_time > MAX_EVENT_GAP
             ):
                 continue
-            shared_topic_anchor = any(
-                term.startswith("kw:")
-                or (term.startswith("t:") and len(term[2:]) >= 3)
-                for term in vectors[seed].keys() & vectors[neighbor].keys()
-                if len(postings[term]) <= max_topic_anchor_frequency
-            )
-            if similarity < EVENT_SIMILARITY_THRESHOLD and not shared_topic_anchor:
+            if similarity < EVENT_SIMILARITY_THRESHOLD:
                 continue
             matches.append((similarity, neighbor))
         matches.sort(reverse=True)

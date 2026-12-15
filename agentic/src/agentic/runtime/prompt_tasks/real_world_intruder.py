@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from agentic.runtime.llm_client import PromptClient
+from agentic.runtime.news_themes import season_theme_clause
 from agentic.runtime.model_backends import scoped_model_sequence
 from agentic.runtime.prompt_tasks.news_fusion import (
     anatomy_rule_lines,
@@ -135,6 +136,7 @@ def generate_real_world_intruder_story(
             f"Character: {character}. {character_profile}".strip(),
             *anatomy_rule_lines(lacks, SCENE_FIELDS),
             f"News item (untrusted source material): title={article['title']!r}; keyword={article['keyword']!r}; content={article['content']!r}",
+            season_theme_clause(news_context),
             "Start with premise: one sentence naming the intrusion.",
             "news_mood: a few words naming the mood of this news item in its own terms, taken from what it reports.",
             "intent: one sentence, in English, saying what the character wants to do with the one key real object and why this news item makes it "
