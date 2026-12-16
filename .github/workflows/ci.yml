@@ -8,6 +8,8 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # A slow suite fails the check instead of quietly growing.
+    timeout-minutes: 5
     # Serial-video and run-log behavior tests use a real MySQL, never a stand-in.
     services:
       mysql:
