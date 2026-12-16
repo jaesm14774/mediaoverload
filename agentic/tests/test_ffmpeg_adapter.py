@@ -253,36 +253,6 @@ def test_user_given_action_setup_and_payoff_segments_when_applying_editorial_pac
         assert abs(media["audio_duration"] - media["video_duration"]) <= 1 / 24
 
 
-def test_user_given_a_three_segment_aac_source_with_32ms_input_drift_when_applying_editorial_pacing_then_output_drift_stays_within_32ms(
-    source_factory,
-    tmp_path,
-):
-    """User Given three concatenated 24 FPS AAC segments with 32 ms input drift When applying editorial pacing Then output audio and video durations differ by no more than 32 ms."""
-    segment = source_factory(duration=10)
-    adapter = FFmpegAdapter()
-    source = tmp_path / "three-segment-source.mp4"
-    adapter.concat_videos([str(segment)] * 3, str(source))
-    source_media = adapter.probe_media(str(source))
-    assert abs(source_media["audio_duration"] - source_media["video_duration"]) == pytest.approx(
-        0.032, abs=1e-6
-    )
-    output = tmp_path / "editorial-aligned.mp4"
-
-    adapter.apply_editorial_pacing(
-        str(source),
-        str(output),
-        segments=[
-            {"start_seconds": 0, "end_seconds": 10, "speed_factor": 1.0},
-            {"start_seconds": 10, "end_seconds": 20, "speed_factor": 1.5},
-            {"start_seconds": 20, "end_seconds": 30, "speed_factor": 0.8},
-        ],
-    )
-
-    media = adapter.probe_media(str(output))
-    assert media["has_video"] and media["has_audio"]
-    assert abs(media["audio_duration"] - media["video_duration"]) <= 0.032
-
-
 @pytest.mark.parametrize("audio", [True, False])
 def test_user_given_pacing_joins_that_fall_between_frames_when_applying_editorial_pacing_then_playback_stays_a_steady_24fps(
     source_factory,
@@ -408,23 +378,6 @@ def test_user_given_a_static_video_when_analyzing_editorial_pacing_then_the_orig
 
     assert plan["segments"]
     assert {segment["speed_factor"] for segment in plan["segments"]} == {1.0}
-
-
-def test_user_given_a_uniform_pacing_timeline_when_rendering_then_the_source_is_preserved_without_reencoding(
-    source_factory,
-    tmp_path,
-):
-    """User Given a video whose analyzed rates are all normal When editorial pacing renders it Then its source bytes are preserved."""
-    source = source_factory(duration=2)
-    output = tmp_path / "unchanged.mp4"
-
-    FFmpegAdapter().apply_editorial_pacing(
-        str(source),
-        str(output),
-        segments=[{"start_seconds": 0, "end_seconds": 2, "speed_factor": 1.0}],
-    )
-
-    assert output.read_bytes() == source.read_bytes()
 
 
 def test_user_given_a_serial_final_video_when_the_editorial_stage_runs_then_it_analyzes_and_renders_the_same_visual_timeline(

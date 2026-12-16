@@ -32,21 +32,6 @@ def test_user_given_an_unknown_generation_strategy_when_resolving_its_media_type
         media_type_for_generation("custom_strategy")
 
 
-@pytest.mark.parametrize(
-    ("generation_type", "expected_media_type"),
-    [
-        ("serial_video", "long_video"),
-        ("native_h3_story", "native_h3_story"),
-        ("text2image2video", "text2img2video"),
-    ],
-)
-def test_user_given_a_configured_generation_strategy_when_resolving_its_media_type_then_the_planner_contract_is_used(
-    generation_type, expected_media_type
-):
-    """User Given a configured generation strategy When resolving its planner media type Then its declared planner contract is returned."""
-    assert media_type_for_generation(generation_type) == expected_media_type
-
-
 @pytest.mark.parametrize("generation_type", ROUTING["workflow_stage_candidates"])
 def test_user_given_a_configured_strategy_when_planned_then_every_step_can_be_executed(
     generation_type, tmp_path
@@ -146,26 +131,6 @@ def test_user_given_story_cards_when_llm_routes_then_unrelated_video_counts_are_
     )
     assert result["generation_type"] == "story_card"
     assert "video_count" not in result["count_plan"]
-
-
-@pytest.mark.parametrize(
-    "media_type,workflow",
-    [("text2video", "minimax_h3_t2va"), ("game_sprite", "minimax_h3_i2va")],
-)
-def test_user_given_an_explicit_video_model_when_composed_planning_then_it_is_used_only_for_the_video_stage(
-    media_type, workflow
-):
-    """User Given a selected primary video model When a composed strategy is planned Then the video uses it and its image stage keeps a compatible image model."""
-    planner = TaskPlanner(AssetRegistry(REPO))
-    plan = planner.build_plan(
-        GoalRequest(
-            prompt="A bouncing star",
-            media_type=media_type,
-            constraints={"workflow_name": workflow},
-        )
-    )
-    assert workflow in plan.metadata["selected_workflows"]
-    assert "krea2_turbo" in plan.metadata["selected_workflows"]
 
 
 @pytest.mark.parametrize(

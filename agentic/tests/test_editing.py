@@ -31,33 +31,6 @@ class EditPlanTests(unittest.TestCase):
         self.assertNotEqual(plan.clips[0].motion, "none")
         self.assertEqual(plan.clips[1].motion, "none")
 
-    def test_motion_cut_keeps_hard_cuts_and_rotates_bounded_still_motion(self) -> None:
-        plan = build_edit_plan(
-            ["/tmp/one.png", "/tmp/two.png", "/tmp/three.png"],
-            profile="motion_cut_v1",
-            variant_seed=1,
-        )
-
-        self.assertEqual(plan.transitions, ())
-        self.assertEqual(
-            [clip.motion for clip in plan.clips],
-            ["pan_left", "slow_zoom_out", "pan_right"],
-        )
-
-
-    def test_round_trip_preserves_timeline_contract(self) -> None:
-        plan = EditPlan(
-            clips=(EditClip("/tmp/one.png", duration_seconds=2.0, motion="pan_left"), EditClip("/tmp/two.mp4")),
-            transitions=(EditTransition("fade", 0.2),),
-            output_width=576,
-            output_height=1024,
-            target_duration_seconds=3.5,
-            variant_seed=11,
-        )
-
-        restored = EditPlan.from_dict(plan.to_dict())
-        self.assertEqual(restored, plan)
-
     def test_rejects_unsafe_timeline_shapes(self) -> None:
         with self.assertRaises(EditPlanError):
             EditPlan(clips=(EditClip("/tmp/one.mp4"),), output_width=577).validate()

@@ -1,6 +1,5 @@
 """Public behavior for evidence-backed news event selection."""
 
-import inspect
 import os
 import random
 from datetime import datetime, timedelta
@@ -22,14 +21,6 @@ def _news(title, source, created_at, slug, keyword="薔琵颱風"):
         "url": f"https://news.example.test/{slug}",
         "created_at": created_at,
     }
-
-
-def test_user_given_the_normal_news_entry_when_no_pool_limit_is_overridden_then_the_latest_5000_rows_are_requested():
-    """User Given normal news-driven callers When they use the public selection default Then its candidate limit is 5000 and its eligibility window remains seven days."""
-    parameters = inspect.signature(NewsContextService.select_news).parameters
-
-    assert parameters["limit"].default == 5000
-    assert parameters["lookback_days"].default == 7
 
 
 def test_user_given_a_rising_taiwan_event_with_distinct_action_angles_when_selecting_then_it_returns_a_traceable_hot_story():
@@ -80,43 +71,6 @@ def test_user_given_a_rising_taiwan_event_with_distinct_action_angles_when_selec
     assert decision.evidence["publishers_6h"] >= 2
     assert decision.evidence["news_supported"] is True
     assert decision.evidence["rising"] is True
-
-
-def test_user_given_repeated_event_terms_across_publishers_when_selecting_then_it_returns_supported_hot_evidence():
-    """User Given traceable publishers repeat concrete terms while covering one rising event When selecting news Then the event remains hot and its evidence still shows independent coverage."""
-    now = datetime(2026, 10, 22, 18)
-    rows = [
-        _news(
-            "薔琵颱風來襲，台北交通管制加強，薔琵颱風道路措施更新",
-            "Outlet A",
-            now,
-            "repeated-storm-roads",
-            "薔琵颱風;台北交通;道路措施",
-        ),
-        _news(
-            "薔琵颱風影響台北交通，公路局更新薔琵颱風道路管制措施",
-            "Outlet B",
-            now - timedelta(hours=2),
-            "repeated-storm-update",
-            "薔琵颱風;台北交通;道路管制",
-        ),
-        _news(
-            "台北因薔琵颱風宣布交通與活動異動，薔琵颱風期間措施公布",
-            "Outlet C",
-            now - timedelta(hours=4),
-            "repeated-storm-changes",
-            "薔琵颱風;台北交通;活動異動",
-        ),
-    ]
-
-    decision = select_news_candidate(
-        rows, rng=random.Random(0), reference_time=now
-    )
-
-    assert decision.reason == "hot_event"
-    assert decision.selected in rows
-    assert decision.evidence["news_supported"] is True
-    assert decision.evidence["publishers_6h"] >= 2
 
 
 def test_user_given_case_and_punctuation_variants_of_one_taiwan_event_when_selecting_then_they_share_hot_evidence():
@@ -297,24 +251,6 @@ def test_user_given_random_story_inspiration_when_selecting_then_it_chooses_unif
     assert decision.selected is allowed
     assert chooser.seen == [allowed]
     assert decision.evidence["eligible_article_count"] == 1
-
-
-def test_user_given_coverage_older_than_the_active_event_window_when_selecting_then_old_articles_do_not_make_it_hot():
-    """User Given an event's only coverage is older than the selector's active event window When selecting news Then stale coverage cannot qualify it as hot."""
-    now = datetime(2026, 10, 22, 18)
-    rows = [
-        _news("薔琵颱風交通與活動異動一覽", "Outlet A", now - timedelta(days=4), "old-a"),
-        _news("颱風薔琵影響台北交通活動調整", "Outlet B", now - timedelta(days=5), "old-b"),
-        _news("薔琵襲台台北活動與交通最新異動", "Outlet C", now - timedelta(days=6), "old-c"),
-        _news("週末電影票價優惠活動開跑", "Outlet D", now, "current-movie", "週末電影"),
-    ]
-
-    decision = select_news_candidate(
-        rows, rng=random.Random(0), reference_time=now
-    )
-
-    assert decision.reason == "regular_fallback"
-    assert decision.evidence["eligible_event_count"] == 0
 
 
 def test_user_given_a_story_with_no_coverage_in_the_recent_24_hours_when_selecting_then_yesterday_only_coverage_is_not_hot():

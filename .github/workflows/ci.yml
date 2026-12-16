@@ -40,4 +40,4 @@ jobs:
             echo mysql_password=ci-root-password
           } > media_overload.env
       - run: python -m ruff check agentic/src agentic/tests scripts scheduler run_media_interface.py --config agentic/pyproject.toml
-      - run: python -m pytest agentic/tests -m "not integration" -q
+      - run: python -m pytest agentic/tests -m "not integration" -q -n auto --dist worksteal --durations=15

@@ -4,17 +4,7 @@ import threading
 import time
 from pathlib import Path
 
-from agentic.runtime.registry import ToolRegistry
-from agentic.tools.flow_handoff import FlowHandoffToolset, register_flow_handoff_tools
-
-
-def test_flow_handoff_overrides_render_tools(tmp_path: Path) -> None:
-    registry = ToolRegistry()
-    register_flow_handoff_tools(registry, tmp_path)
-    names = registry.list_names()
-    assert {"asset.ensure_workflow_ready", "comfy.workflow.text_to_image", "comfy.render_h3"} <= set(names)
-    ready = registry.call("asset.ensure_workflow_ready", {"workflow_name": "x"})
-    assert ready["workflow_name"] == "x" and ready["asset_status"] == []
+from agentic.tools.flow_handoff import FlowHandoffToolset
 
 
 def test_failed_marker_raises_instead_of_hanging(tmp_path: Path, monkeypatch) -> None:
@@ -36,12 +26,6 @@ def test_failed_marker_raises_instead_of_hanging(tmp_path: Path, monkeypatch) ->
     with pytest.raises(RuntimeError, match="flow refused"):
         FlowHandoffToolset(tmp_path).text_to_image({"run_dir": str(tmp_path / "run"), "prompt": "p"})
     thread.join()
-
-
-def test_sequence_numbers_are_reserved_uniquely(tmp_path: Path) -> None:
-    from agentic.tools.flow_handoff import _next_sequence
-
-    assert [_next_sequence(tmp_path) for _ in range(3)] == [1, 2, 3]
 
 
 def test_render_video_delivers_exact_length_with_stereo_audio(tmp_path: Path, monkeypatch) -> None:

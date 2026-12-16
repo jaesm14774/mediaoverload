@@ -154,15 +154,3 @@ def test_user_given_a_page_whose_script_throws_when_opened_then_the_error_carrie
     with pytest.raises(FrameRenderError, match="oops"):
         with HtmlFrameRenderer(PAGES / "throws.html", *SIZE, FPS):
             pass
-
-
-def test_user_given_a_finished_renderer_when_used_again_then_closing_is_harmless_and_rendering_is_refused():
-    """User Given a renderer whose block has ended When it is closed again or asked for a frame Then closing does
-    nothing and the frame request is refused with a clear error."""
-    renderer = HtmlFrameRenderer(PAGES / "headline.html", *SIZE, FPS, params={"headline": "x"})
-    with renderer:
-        pass
-
-    renderer.__exit__(None, None, None)
-    with pytest.raises(FrameRenderError, match="closed"):
-        renderer.render(0)

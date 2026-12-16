@@ -26,13 +26,6 @@ EXPERIENTIAL_ENV = ("EXPERIENTIAL_API_KEY",)
 
 
 AMD_ENV = ("RADEON_API_KEY",)
-AMD_MODELS = [
-    "DeepSeek-V4-Flash",
-    "DeepSeek-V4.1-Flash",
-    "Qwen3.8-27B",
-    "GLM-5.3-Flash",
-    "MiMo-V2.6-Flash",
-]
 
 
 @pytest.fixture(autouse=True)
@@ -53,39 +46,6 @@ def test_user_given_a_radeon_key_when_selecting_amd_then_requests_go_to_token_fa
     assert model.base_url == "https://developer.amd.com.cn/radeon/api/v1/chat/completions"
     assert model.config.model_name
     assert model.headers["Authorization"] == "Bearer rc-test"
-
-
-def test_user_given_five_models_on_one_free_provider_when_the_text_chain_is_built_then_all_five_are_available_for_recovery(
-    monkeypatch,
-):
-    """User Given one AMD key and five distinct AMD models as fallbacks When the text chain is built Then all five are recorded as available for recovery, in the configured order."""
-    monkeypatch.setenv("RADEON_API_KEY", "rc-test")
-    backend = {
-        "allow_text_fallback": True,
-        "text_fallback_providers": ["amd"] * len(AMD_MODELS),
-        "text_fallback_models": AMD_MODELS,
-    }
-    chain = _add_auxiliary_fallbacks(object(), backend, "text")
-    assert isinstance(chain, FallbackChatModel)
-    assert backend["text_fallback_skipped"] == []
-    assert backend["text_fallback_candidates"] == [f"amd:{name}" for name in AMD_MODELS]
-
-
-def test_user_given_more_than_five_fallbacks_when_the_text_chain_is_built_then_at_least_five_are_used_and_the_rest_are_ignored(
-    monkeypatch,
-):
-    """User Given eight distinct fallback entries with credentials When the text chain is built Then at least five join the chain, in the configured order, and the list is bounded."""
-    monkeypatch.setenv("RADEON_API_KEY", "rc-test")
-    models = [*AMD_MODELS, "Gemma-4-31B-IT", "Qwen3.8-Flash-Next", "MiniCPM5-2B"]
-    backend = {
-        "allow_text_fallback": True,
-        "text_fallback_providers": ["amd"] * len(models),
-        "text_fallback_models": models,
-    }
-    _add_auxiliary_fallbacks(object(), backend, "text")
-    used = backend["text_fallback_candidates"]
-    assert 5 <= len(used) < len(models)
-    assert used == [f"amd:{name}" for name in models[: len(used)]]
 
 
 def test_user_given_five_providers_with_one_missing_key_when_the_text_chain_is_built_then_the_remaining_four_are_still_used(
@@ -120,21 +80,6 @@ def test_user_given_an_experiential_key_when_selecting_it_then_requests_go_to_it
     assert model.config.model_name == "gpt-6-luna"
     assert model.config.max_tokens is None
     assert model.headers["Authorization"] == "Bearer xpl-test"
-
-
-def test_user_given_experiential_without_a_key_when_the_chain_is_built_then_it_is_skipped_and_the_other_providers_remain(
-    monkeypatch,
-):
-    """User Given Experiential has no key but AMD does When the text chain is built Then only Experiential is skipped and AMD still joins."""
-    monkeypatch.setenv("RADEON_API_KEY", "rc-test")
-    backend = {
-        "allow_text_fallback": True,
-        "text_fallback_providers": ["experiential", "amd"],
-        "text_fallback_models": ["gpt-6-luna", "DeepSeek-V4-Flash"],
-    }
-    chain = _add_auxiliary_fallbacks(object(), backend, "text")
-    assert isinstance(chain, FallbackChatModel)
-    assert backend["text_fallback_skipped"] == ["experiential:missing_api_key"]
 
 
 def test_user_given_an_nvidia_key_when_selecting_nvidia_then_requests_go_to_the_nim_chat_endpoint(

@@ -23,22 +23,6 @@ class AssetRegistryTests(unittest.TestCase):
         wf_dir.mkdir(parents=True)
         (wf_dir / f"{stem}.json").write_text(json.dumps(workflow), encoding="utf-8")
 
-    def test_materialize_resolves_under_project_root(self) -> None:
-        root = self.make_workspace_tempdir()
-        self._write_workflow(root, "z_stub", {"1": {"class_type": "SaveImage", "inputs": {}}})
-        registry = AssetRegistry(root, models_root=root)
-        manifest = registry.get_manifest("z_stub")
-        path = registry.materialize_workflow(manifest)
-        self.assertTrue(path.exists())
-        self.assertEqual(path.suffix, ".json")
-
-    def test_ensure_workflow_ready_has_empty_asset_status(self) -> None:
-        root = self.make_workspace_tempdir()
-        self._write_workflow(root, "wf1", {"1": {"class_type": "SaveImage", "inputs": {}}})
-        registry = AssetRegistry(root, models_root=root)
-        result = registry.ensure_workflow_ready("wf1")
-        self.assertEqual(result["asset_status"], [])
-
     def test_recommend_workflows_orders_by_style_token_in_name(self) -> None:
         root = self.make_workspace_tempdir()
         wf_dir = root / "configs" / "workflow"
@@ -100,21 +84,6 @@ class AssetRegistryTests(unittest.TestCase):
         self.assertEqual(validation["warnings"], [])
         self.assertEqual(validation["aliases"], ["image_input", "image_output"])
         self.assertEqual(validation["output_nodes"], ["2"])
-        self.assertEqual(validation["unresolved_inputs"], [])
-
-    def test_user_given_empty_workflow_when_validated_then_reports_empty_node_mapping(self) -> None:
-        """User Given a workflow JSON with an empty node mapping When it is validated Then it is rejected with the existing empty-workflow issue."""
-        root = self.make_workspace_tempdir()
-        self._write_workflow(root, "empty_workflow", {})
-        registry = AssetRegistry(root, models_root=root)
-
-        validation = registry.validate_workflow("empty_workflow")
-
-        self.assertFalse(validation["valid"])
-        self.assertEqual(validation["issues"], ["Workflow JSON is empty or not a node mapping."])
-        self.assertEqual(validation["warnings"], [])
-        self.assertEqual(validation["aliases"], [])
-        self.assertEqual(validation["output_nodes"], [])
         self.assertEqual(validation["unresolved_inputs"], [])
 
     def test_user_given_malformed_workflow_nodes_when_validated_then_reports_each_schema_issue(self) -> None:

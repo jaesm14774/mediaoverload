@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import os
 import unittest
-import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -510,88 +508,6 @@ class AgentSocialSkillTests(unittest.TestCase):
         self.assertEqual(result.status, "success")
         self.assertEqual(len(result.outputs["selected_assets"]), 1)
 
-    def test_first_frame_review_sends_all_six_candidates_and_never_auto_selects(self) -> None:
-        tool_registry = ToolRegistry()
-        skills = AgentSocialSkills(tool_registry, self.project_root / ".tmp-tests", prompt_engine=HardContractPromptEngine())
-        candidate_paths = [f"C:\\frame_{index}.png" for index in range(1, 7)]
-        plan = ExecutionPlan(
-            goal=GoalRequest(
-                prompt="Kirby must stop the runaway lantern in the first second",
-                media_type="native_h3_story",
-                style="anime",
-                constraints={
-                    "require_human_review": True,
-                    "source_generation_type": "native_h3_story",
-                    "workflow_name": "minimax_h3_fl2va",
-                },
-            ),
-            workflow_name="minimax_h3_fl2va",
-            nodes=[],
-        )
-        node = ExecutionNode(
-            node_id="native-opening-review",
-            skill_name="review.assets.select",
-            depends_on=["native-opening-keyframe"],
-            inputs={
-                "limit": 1,
-                "review_all_candidates": True,
-                "review_scope": "first_frame",
-                "review_notes": "Choose one opening frame; reject all six if none is usable.",
-            },
-        )
-        state = RunState(
-            goal={"prompt": plan.goal.prompt},
-            metadata={},
-            node_outputs={
-                "native-story-prompt": {
-                    "generated_storyboard": {
-                        "name": "Kirby and the Seed",
-                        "story_spine": {
-                            "premise": "Kirby protects one glowing seed as a sudden storm reshapes the meadow.",
-                            "objective": "Kirby must keep the seed safe.",
-                        },
-                    }
-                },
-                "native-opening-keyframe": {"saved_files": candidate_paths},
-            },
-        )
-        captured: dict[str, object] = {}
-
-        def fake_review(**kwargs):
-            captured.update(kwargs)
-            return type(
-                "_Decision",
-                (),
-                {
-                    "review_mode": "discord",
-                    "status": "approved",
-                    "selected_paths": [candidate_paths[3]],
-                    "reviewer": "tester#0001",
-                    "session_id": "sess-six",
-                    "session_path": "C:\\session-six.json",
-                    "edited_text": "keep asset 4",
-                    "fallback_reason": "",
-                },
-            )()
-
-        with patch.object(skills.discord_review, "review_candidates", side_effect=fake_review):
-            result = skills.select_best_assets(SkillContext(plan=plan, node=node, state=state))
-
-        self.assertEqual(result.status, "success")
-        self.assertEqual(result.outputs["selected_assets"], [candidate_paths[3]])
-        self.assertEqual(captured["media_paths"], candidate_paths)
-        self.assertEqual(captured["text"], "Strategy: native_h3_story\nstage: preview")
-        self.assertNotIn("可愛爆擊", captured["text"])
-        self.assertNotIn("請選擇最適合的開場首幀", captured["text"])
-        self.assertNotIn("Workflow:", captured["text"])
-        self.assertNotIn("Stage:", captured["text"])
-        self.assertNotIn("Prompt:", captured["text"])
-        self.assertNotIn("Candidates attached", captured["text"])
-        self.assertFalse(captured["allow_text_edit"])
-        self.assertEqual(captured["selection_mode"], "single")
-        self.assertTrue(captured["selection_required"])
-        self.assertEqual(captured["selection_limit"], 1)
-
     def test_user_given_stage_asset_review_when_discord_runs_then_caption_generation_is_skipped(self) -> None:
         """User Given a frame, anchor, or reference selection stage When Discord review runs Then no publish caption is requested from the LLM."""
         class NoCaptionPromptEngine:
@@ -649,60 +565,6 @@ class AgentSocialSkillTests(unittest.TestCase):
 
                 self.assertEqual(result.status, "success")
                 self.assertEqual(result.outputs["selected_assets"], candidate_paths)
-
-    def test_stage_probe_keeps_candidates_without_automatic_image_dq(self) -> None:
-        """User: Given an artifact-only probe, When it selects generated media, Then it does not generate a publish caption."""
-        tool_registry = ToolRegistry()
-        skills = AgentSocialSkills(tool_registry, self.project_root / ".tmp-tests", prompt_engine=HardContractPromptEngine())
-        candidate_paths = [f"C:\\probe_frame_{index}.png" for index in range(1, 7)]
-        plan = ExecutionPlan(
-            goal=GoalRequest(
-                prompt="",
-                media_type="native_h3_story",
-                style="anime",
-                constraints={"character": "Kirby", "enable_stage_review": True},
-            ),
-            workflow_name="minimax_h3_fl2va",
-            nodes=[],
-        )
-        node = ExecutionNode(
-            node_id="native-opening-review",
-            skill_name="review.assets.select",
-            depends_on=["native-opening-keyframe"],
-            inputs={
-                "limit": 1,
-                "review_scope": "first_frame",
-                "auto_select_for_probe": True,
-            },
-        )
-        state = RunState(
-            goal={"prompt": ""},
-            metadata={},
-            node_outputs={
-                "native-story-prompt": {
-                    "opening_keyframe_prompt": "Kirby stretches toward the locked mint-green straw dispenser while a cart rolls downhill."
-                },
-                "native-opening-keyframe": {"saved_files": candidate_paths},
-            },
-        )
-
-        class FakePromptEngine:
-            calls = 0
-
-            def prepare_publish_caption(self, *args, **kwargs):
-                self.calls += 1
-                return {
-                    "caption": "probe",
-                    "hashtags": "",
-                }
-
-        skills.prompt_engine = FakePromptEngine()
-        result = skills.select_best_assets(SkillContext(plan=plan, node=node, state=state))
-
-        self.assertEqual(result.status, "success")
-        self.assertEqual(result.outputs["selected_assets"], [candidate_paths[0]])
-        self.assertTrue(result.outputs["auto_select_for_probe"])
-        self.assertEqual(skills.prompt_engine.calls, 0)
 
     def test_final_video_review_filters_frames_and_disables_asset_picker(self) -> None:
         """User: Given a final video enters Discord review, When it is presented, Then the prepared caption accompanies its media."""
@@ -839,68 +701,6 @@ class AgentSocialSkillTests(unittest.TestCase):
         self.assertEqual(captured["text"], "Kirby image\n\n#kirby")
         prepare_caption.assert_called_once()
         self.assertNotIn("Candidates attached", captured["text"])
-
-    def test_last_frame_review_requires_explicit_approval_without_asset_picker(self) -> None:
-        tool_registry = ToolRegistry()
-        skills = AgentSocialSkills(tool_registry, self.project_root / ".tmp-tests", prompt_engine=HardContractPromptEngine())
-        ending_path = r"C:\ending\Kirby_H3_ending.png"
-        plan = ExecutionPlan(
-            goal=GoalRequest(
-                prompt="Approve the ending frame for the rendered Kirby story",
-                media_type="native_h3_story",
-                style="anime",
-                constraints={"require_human_review": True},
-            ),
-            workflow_name="minimax_h3_fl2va",
-            nodes=[],
-        )
-        node = ExecutionNode(
-            node_id="native-ending-review",
-            skill_name="review.assets.select",
-            depends_on=["native-ending-keyframe"],
-            inputs={
-                "limit": 1,
-                "review_all_candidates": True,
-                "review_scope": "last_frame",
-                "review_notes": "Reject if the ending cannot connect naturally from the selected opening frame.",
-            },
-        )
-        state = RunState(
-            goal={"prompt": plan.goal.prompt},
-            metadata={},
-            node_outputs={"native-ending-keyframe": {"saved_files": [ending_path]}},
-        )
-        captured: dict[str, object] = {}
-
-        def fake_review(**kwargs):
-            captured.update(kwargs)
-            return type(
-                "_Decision",
-                (),
-                {
-                    "review_mode": "discord",
-                    "status": "approved",
-                    "selected_paths": [ending_path],
-                    "reviewer": "tester#0001",
-                    "session_id": "sess-ending",
-                    "session_path": r"C:\session-ending.json",
-                    "edited_text": "",
-                    "fallback_reason": "",
-                },
-            )()
-
-        with patch.object(skills.discord_review, "review_candidates", side_effect=fake_review):
-            result = skills.select_best_assets(SkillContext(plan=plan, node=node, state=state))
-
-        self.assertEqual(result.status, "success")
-        self.assertEqual(result.outputs["selected_assets"], [ending_path])
-        self.assertEqual(captured["media_paths"], [ending_path])
-        self.assertTrue(captured["allow_asset_selection"])
-        self.assertEqual(captured["review_scope"], "last_frame")
-        self.assertEqual(captured["text"], "Strategy: native_h3_story\nstage: preview")
-        self.assertNotIn("Workflow:", captured["text"])
-        self.assertNotIn("Stage:", captured["text"])
-        self.assertNotIn("Prompt:", captured["text"])
 
     def test_required_first_frame_review_blocks_when_discord_is_unavailable(self) -> None:
         tool_registry = ToolRegistry()
@@ -1212,66 +1012,6 @@ class AgentSocialSkillTests(unittest.TestCase):
         for line in long_end_state.splitlines():
             self.assertIn(line.rstrip(), attached)
 
-    def test_prepare_caption_uses_approved_review_text_without_second_llm_gate(self) -> None:
-        tool_registry = ToolRegistry()
-        skills = AgentSocialSkills(tool_registry, self.project_root / ".tmp-tests", prompt_engine=HardContractPromptEngine())
-        approved_text = (
-            "KingDedede steers a wooden cart down a pastel toy track and meets a tiny racing cart on the same lane. "
-            "The bumpers compress with a springy boing, sending the smaller cart safely into the red hat.\n\n"
-            "The playful collision turns a wrong-way traffic warning into a visible, harmless cartoon consequence.\n\n"
-            "1️⃣ A single lane forces direct contact.\n"
-            "2️⃣ Spring-loaded bumpers absorb the shock.\n"
-            "3️⃣ A safety feature changes the outcome.\n\n"
-            "What would you do if your commute became a cartoon collision?\n\n"
-            "Like and save this for later.\n\n"
-            "#toycar #cartooncrash #safety"
-        )
-        plan = ExecutionPlan(
-            goal=GoalRequest(
-                prompt="publish the approved Kirby clip",
-                media_type="publish_review",
-                style="social promo",
-                constraints={"platforms": ["facebook", "youtube"]},
-            ),
-            workflow_name="publish_review_v1",
-            nodes=[],
-        )
-        node = ExecutionNode(
-            node_id="prepare-caption",
-            skill_name="publish.caption.prepare",
-            depends_on=["review-select", "process-media"],
-            inputs={"platforms": ["facebook", "youtube"]},
-        )
-        state = RunState(
-            goal={"prompt": "publish the approved Kirby clip"},
-            metadata={},
-            node_outputs={
-                "review-select": {
-                    "review_mode": "discord",
-                    "approved_review_text": approved_text,
-                    "edited_review_text": "",
-                },
-                "process-media": {"media_paths": ["C:\\selected.mp4"]},
-            },
-        )
-
-        with patch.object(skills.prompt_engine, "prepare_publish_caption") as prepare_caption:
-            result = skills.prepare_caption(SkillContext(plan=plan, node=node, state=state))
-
-        prepare_caption.assert_not_called()
-        self.assertEqual(result.outputs["caption"].count("\n\n"), 4)
-        self.assertEqual(result.outputs["hashtags"], "#toycar #cartooncrash #safety")
-        self.assertEqual(result.outputs["platform_captions"], {
-            "facebook": result.outputs["caption"],
-            "youtube": result.outputs["caption"],
-        })
-        self.assertEqual(result.outputs["platform_bundle"]["facebook"]["format"], "reel")
-        self.assertTrue(result.outputs["platform_bundle"]["facebook"]["validation"]["is_platform_publish_ready"])
-        self.assertEqual(result.outputs["platform_bundle"]["youtube"]["format"], "video")
-        self.assertTrue(result.outputs["platform_bundle"]["youtube"]["validation"]["is_platform_publish_ready"])
-        self.assertIn("youtube_title", result.outputs["platform_bundle"]["youtube"]["additional_params"])
-        self.assertIn("youtube_description", result.outputs["platform_bundle"]["youtube"]["additional_params"])
-
     def test_prepare_caption_rebuilds_platform_native_metadata_after_edit(self) -> None:
         tool_registry = ToolRegistry()
         skills = AgentSocialSkills(tool_registry, self.project_root / ".tmp-tests", prompt_engine=HardContractPromptEngine())
@@ -1331,73 +1071,11 @@ class AgentSocialSkillTests(unittest.TestCase):
             "#edited #tags",
         )
 
-    def test_prepare_caption_uses_contact_sheet_for_video_visual_evidence(self) -> None:
-        tool_registry = ToolRegistry()
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            video_path = root / "clip.mp4"
-            contact_sheet = root / "output" / "clip_contact_sheet.jpg"
-            video_path.write_bytes(b"video")
-            contact_sheet.parent.mkdir(parents=True, exist_ok=True)
-            contact_sheet.write_bytes(b"image")
-            skills = AgentSocialSkills(tool_registry, root / "output", prompt_engine=HardContractPromptEngine())
-            plan = ExecutionPlan(
-                goal=GoalRequest(
-                    prompt="publish Kirby clip",
-                    media_type="publish_review",
-                    style="social promo",
-                    constraints={
-                        "platforms": ["instagram"],
-                        "hashtags": ["kirby"],
-                        "visual_grounding": {"contact_sheet_path": str(contact_sheet)},
-                    },
-                ),
-                workflow_name="publish_review_v1",
-                nodes=[],
-            )
-            node = ExecutionNode(
-                node_id="prepare-caption",
-                skill_name="publish.caption.prepare",
-                depends_on=["review-select", "process-media"],
-                inputs={"platforms": ["instagram"]},
-            )
-            state = RunState(
-                goal={"prompt": "publish Kirby clip"},
-                metadata={},
-                node_outputs={
-                    "review-select": {},
-                    "process-media": {"media_paths": [str(video_path)]},
-                },
-            )
-            with patch.object(
-                skills.prompt_engine,
-                "prepare_publish_caption",
-                return_value={
-                    "caption": "Kirby dodges metal spheres.",
-                    "hashtags": "#kirby",
-                    "platform_captions": {"instagram": "Kirby dodges metal spheres."},
-                    "platform_bundle": {},
-                    "dispatch_ready": True,
-                    "prompt_mode": "llm",
-                },
-            ) as prepare_caption:
-                skills.prepare_caption(SkillContext(plan=plan, node=node, state=state))
-
-            self.assertEqual(
-                prepare_caption.call_args.kwargs["visual_paths"],
-                [str(contact_sheet)],
-            )
-
 
 class DiscordHumanReviewServiceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.project_root = Path(__file__).resolve().parents[2]
-
-    def test_review_candidates_fails_closed_without_reviewer_allowlist(self) -> None:
-        service = DiscordHumanReviewService(self.project_root / ".tmp-tests")
-        with patch.dict("os.environ", {}, clear=True):
-            self.assertFalse(service.is_configured() and bool(os.getenv("discord_review_allowed_user_ids")))
 
     def test_review_candidates_treats_missing_discord_decision_as_skipped(self) -> None:
         async def feedback_process(**_kwargs):

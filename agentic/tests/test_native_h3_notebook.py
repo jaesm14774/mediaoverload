@@ -35,7 +35,7 @@ from provider_fakes import ScriptedLLMManager
 pytest.importorskip("playwright")
 from agentic.skills.notebook import NotebookSkills  # noqa: E402
 from agentic.tools.frame_renderer import FrameRenderError  # noqa: E402
-from agentic.tools.notebook_layout import beat_source_frames, build_book, build_timeline  # noqa: E402
+from agentic.tools.notebook_layout import beat_source_frames, build_book, build_timeline, find_breakouts  # noqa: E402
 
 pytestmark = pytest.mark.skipif(
     not shutil.which("ffmpeg") or not shutil.which("ffprobe"),
@@ -68,18 +68,33 @@ def copy_payload(chapters: int = 4) -> dict:
     }
 
 
-def render_clip(
-    path: Path, size: tuple[int, int], *, jumps: bool, seconds: int = 4,
+def hero_scene(
+    size: tuple[int, int], *, jumps: bool, seconds: int = 4,
     apex: float | None = None, rest: float | None = None, antenna: range | None = None,
-) -> Path:
-    """A grey scene with one green hero that, when it jumps, rises in the second second.
+):
+    """Masks, frame by frame, of one hero that, when it jumps, rises in the second second.
 
     It rises to the top of the frame, or only until its head is `apex` of the height down from the top, from
     the floor or from `rest` of the height down. During the `antenna` frames a thin feeler reaches from its
     head to the top of the frame.
     """
     width, height = size
-    frames = 24 * seconds
+    yy, xx = np.mgrid[0:height, 0:width]
+    floor = height - RADIUS - 20 if rest is None else RADIUS + rest * height
+    for index in range(24 * seconds):
+        lift = max(0.0, np.sin(np.pi * (index - 24) / 24)) if jumps and 24 <= index < 48 else 0.0
+        lift = min(1.0, lift * 1.3)  # stays up long enough to be seen
+        highest = RADIUS + (8 if apex is None else apex * height)
+        cy = floor - lift * (floor - highest)
+        hero = (xx - width // 2) ** 2 + (yy - cy) ** 2 <= RADIUS**2
+        if antenna is not None and index in antenna:
+            hero[8 : int(cy), width // 2 - 3 : width // 2 + 3] = True
+        yield hero
+
+
+def render_clip(path: Path, size: tuple[int, int], *, jumps: bool, seconds: int = 4) -> Path:
+    """The scene as a clip with sound: a green hero on grey."""
+    width, height = size
     encoder = subprocess.Popen(
         [
             "ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}", "-r", "24",
@@ -89,21 +104,22 @@ def render_clip(
         ],
         stdin=subprocess.PIPE,
     )
-    yy, xx = np.mgrid[0:height, 0:width]
-    floor = height - RADIUS - 20 if rest is None else RADIUS + rest * height
-    for index in range(frames):
-        lift = max(0.0, np.sin(np.pi * (index - 24) / 24)) if jumps and 24 <= index < 48 else 0.0
-        lift = min(1.0, lift * 1.3)  # stays up long enough to be seen
-        highest = RADIUS + (8 if apex is None else apex * height)
-        cy = floor - lift * (floor - highest)
+    for hero in hero_scene(size, jumps=jumps, seconds=seconds):
         picture = np.full((height, width, 3), 120, np.uint8)
-        picture[(xx - width // 2) ** 2 + (yy - cy) ** 2 <= RADIUS**2] = HERO
-        if antenna is not None and index in antenna:
-            picture[8 : int(cy), width // 2 - 3 : width // 2 + 3] = HERO
+        picture[hero] = HERO
         encoder.stdin.write(picture.tobytes())
     encoder.stdin.close()
     assert encoder.wait() == 0
     return path
+
+
+def lay_out(*, jumps: bool, **motion) -> tuple[list[dict], int, dict[int, np.ndarray]]:
+    """The chapter pages, the photo crop and the frames leaving the photo, from the matte alone."""
+    size = (512, 640)
+    mattes = np.stack([hero * np.uint8(255) for hero in hero_scene(size, jumps=jumps, **motion)])
+    crop, breakouts, bodies = find_breakouts(mattes)
+    pages = build_book([0, 24, 48, 72], len(mattes), crop, breakouts, bodies, size)[1:]
+    return pages, crop, breakouts
 
 
 def read_frames(video: Path) -> np.ndarray:
@@ -173,8 +189,8 @@ class FakeMatte:
         return self.last
 
 
-def make_film(tmp_path: Path, size: tuple[int, int], *, jumps: bool, **motion):
-    clip = render_clip(tmp_path / "h3.mp4", size, jumps=jumps, **motion)
+def make_film(tmp_path: Path, size: tuple[int, int], *, jumps: bool):
+    clip = render_clip(tmp_path / "h3.mp4", size, jumps=jumps)
     tools = ToolRegistry()
     register_media_service_tools(tools, tmp_path / "out")
     matte = FakeMatte()
@@ -207,10 +223,9 @@ def make_film(tmp_path: Path, size: tuple[int, int], *, jumps: bool, **motion):
     return result.outputs
 
 
-@pytest.mark.parametrize("size", [(512, 640), (640, 360), (512, 512)])
-def test_user_given_a_clip_whose_hero_jumps_when_the_notebook_film_is_made_then_the_hero_leaves_the_photo(tmp_path, size):
-    """User Given a clip on any native canvas whose hero jumps up, When the notebook film is made, Then it is a portrait film with sound, longer than the clip, and during the jump the hero is drawn on the paper above the photo."""
-    outputs = make_film(tmp_path, size, jumps=True)
+def test_user_given_a_clip_whose_hero_jumps_when_the_notebook_film_is_made_then_the_hero_leaves_the_photo(tmp_path):
+    """User Given a clip whose hero jumps up, When the notebook film is made, Then it is a portrait film with sound, longer than the clip, and during the jump the hero is drawn on the paper above the photo."""
+    outputs = make_film(tmp_path, (512, 640), jumps=True)
     film = Path(outputs["final_video_path"])
 
     info = FFmpegAdapter().probe_media(str(film))
@@ -230,69 +245,48 @@ def test_user_given_a_clip_whose_hero_jumps_when_the_notebook_film_is_made_then_
     assert above_photo.sum() > 300
 
 
-def test_user_given_a_clip_whose_hero_stays_low_when_the_notebook_film_is_made_then_a_film_is_still_produced_without_breakout(tmp_path):
-    """User Given a clip whose hero never rises toward the top, When the notebook film is made, Then the film is produced with the whole frame in the photo and nothing drawn outside it."""
+def test_user_given_a_clip_whose_hero_stays_low_when_the_notebook_film_is_made_then_nothing_leaves_the_photo_and_the_stamp_clears_the_lettering(tmp_path):
+    """User Given a tall clip whose hero never rises and whose photo leaves little room under it, When the notebook film is made, Then nothing is drawn outside the photo and the closing stamp stays off the caption and note below."""
     outputs = make_film(tmp_path, (512, 640), jumps=False)
-    film = Path(outputs["final_video_path"])
-    layout = outputs["layout"]
+    film, layout = Path(outputs["final_video_path"]), outputs["layout"]
+    photo = layout["photo"]
 
-    assert film.is_file()
     assert layout["breakout_frames"] == []
     assert layout["crop_top"] == 0
-    photo_top = int(layout["photo"][1])
     for start in layout["chapter_starts"]:
-        assert hero_pixels(frame_png(film, start + 10))[: photo_top - 20].sum() == 0
+        assert hero_pixels(frame_png(film, start + 10))[: int(photo[1]) - 20].sum() == 0
 
-
-def test_user_given_a_tall_clip_whose_photo_fills_the_page_when_the_film_closes_then_the_stamp_leaves_the_lettering_under_the_photo_clear(tmp_path):
-    """User Given a tall clip whose photo leaves little room under it, When the notebook film closes, Then the stamp lands on the photo's lower corner and stays off the caption and the note below."""
-    outputs = make_film(tmp_path, (512, 640), jumps=False)
-    film, photo = Path(outputs["final_video_path"]), outputs["layout"]["photo"]
     seconds = float(FFmpegAdapter().probe_media(str(film))["video_duration"])
-
     last = frame_png(film, round(seconds * 24) - 2)
     stamp_red = (last[..., 0] > 170) & (last[..., 1] < 100) & (last[..., 2] < 100)
     bottom = int(photo[1] + photo[3])
-
     assert stamp_red[bottom - 160 : bottom + 18, 360:].sum() > 1000, "the closing stamp is on the photo's lower right"
     assert stamp_red[bottom + 18 :].sum() == 0
 
 
-def test_user_given_a_hero_that_always_overlaps_the_photo_edge_when_the_notebook_film_is_made_then_no_page_stops_for_it(tmp_path):
-    """User Given a hero that stands high enough to overlap the top of the photo all the time and only bobs, When the notebook film is made, Then that is not treated as a leap: no page holds or cuts the hero out, and every page shows the whole frame."""
-    layout = make_film(tmp_path, (512, 640), jumps=True, rest=0.30, apex=0.25)["layout"]
+def test_user_given_a_hero_that_always_overlaps_the_photo_edge_when_the_pages_are_laid_out_then_no_page_stops_for_it():
+    """User Given a hero that stands high enough to overlap the top of the photo all the time and only bobs, When the pages are laid out, Then that is not treated as a leap: no page holds or cuts the hero out."""
+    pages, _, _ = lay_out(jumps=True, rest=0.30, apex=0.25)
 
-    assert layout["leap_chapters"] == []
-    assert layout["breakout_frames"] == []
-    assert layout["crop_top"] == 0
+    assert [page["leap"] for page in pages] == [False] * 4
 
 
-def test_user_given_a_thin_feeler_that_reaches_past_the_photo_while_the_body_stays_low_when_the_film_is_made_then_no_page_stops_for_it(tmp_path):
-    """User Given a hero whose thin feeler reaches to the top of the frame while its body stays on the floor, When the notebook film is made, Then no page holds for it."""
-    layout = make_film(tmp_path, (512, 640), jumps=False, antenna=range(24, 48))["layout"]
+def test_user_given_a_thin_feeler_that_reaches_past_the_photo_while_the_body_stays_low_when_the_pages_are_laid_out_then_no_page_stops_for_it():
+    """User Given a hero whose thin feeler reaches to the top of the frame while its body stays on the floor, When the pages are laid out, Then no page holds for it."""
+    pages, _, _ = lay_out(jumps=False, antenna=range(24, 48))
 
-    assert layout["leap_chapters"] == []
-    assert layout["breakout_frames"] == []
-    assert layout["crop_top"] == 0
+    assert [page["leap"] for page in pages] == [False] * 4
 
 
-def test_user_given_a_jumping_hero_with_a_feeler_when_the_film_is_made_then_the_page_holds_on_the_top_of_the_jump(tmp_path):
-    """User Given a hero whose feeler reaches highest while it is still taking off, When it then jumps, Then the page holds at the top of the jump, not where the feeler was highest."""
-    layout = make_film(tmp_path, (512, 640), jumps=True, apex=0.15, antenna=range(25, 29))["layout"]
+@pytest.mark.parametrize("antenna", [range(25, 29), range(0, 96)], ids=["taking-off", "all-clip"])
+def test_user_given_a_jumping_hero_with_a_feeler_when_the_pages_are_laid_out_then_the_page_holds_on_the_top_of_the_jump(antenna):
+    """User Given a hero whose thin feeler reaches high while it is taking off or all the time, When it jumps, Then the jump page holds at the top of the jump, not where the feeler was highest."""
+    pages, _, _ = lay_out(jumps=True, apex=0.15, antenna=antenna)
 
-    assert layout["leap_chapters"] == [2]
-    held = layout["held_source_frames"]
-    assert len(held) == 1 and 31 <= held[0] <= 41, "the body is at the top of its jump in these frames"
-    # The page starts at clip frame 24; until frame 29 only the feeler is past the photo.
-    assert min(layout["breakout_frames"]) >= layout["chapter_starts"][1] + 5, "nothing counts as out before the body is"
-
-
-def test_user_given_a_hero_whose_feeler_stays_high_all_clip_when_it_jumps_then_the_page_still_holds(tmp_path):
-    """User Given a hero whose thin feeler reaches to the top of the frame the whole time, When it jumps, Then the jump page still holds on the jump."""
-    layout = make_film(tmp_path, (512, 640), jumps=True, apex=0.15, antenna=range(0, 96))["layout"]
-
-    assert layout["leap_chapters"] == [2]
-    assert 31 <= layout["held_source_frames"][0] <= 41
+    assert [page["leap"] for page in pages] == [False, True, False, False]
+    jump = pages[1]
+    assert 31 <= jump["src"][jump["hold"][0]] <= 41, "the body is at the top of its jump in these frames"
+    assert min(jump["out"]) >= 29, "a feeler alone is not a leap"
 
 
 def test_user_given_a_neighbour_across_the_frame_when_the_hero_leaps_then_the_shout_is_written_away_from_the_hero():

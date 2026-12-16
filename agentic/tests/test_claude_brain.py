@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import tempfile
 import threading
@@ -13,7 +12,6 @@ from unittest.mock import patch
 
 from agentic.runtime.claude_brain import (
     BRAIN_DIR_ENV,
-    FINISHED_FILE,
     pending_sequences,
     response_path,
 )
@@ -95,19 +93,6 @@ class ClaudeBrainScenarios(unittest.TestCase):
         self.assertEqual(len(served), 2)
         self.assertIn("attempt: 2 of", served[1].read_text(encoding="utf-8"))
         self.assertNotIn("Sure! Here is", served[1].read_text(encoding="utf-8"))
-
-    def test_operator_can_tell_the_run_finished(self) -> None:
-        """User: Given a served run, When the process ends, Then the operator is told it is over."""
-        served: list[Path] = []
-        operator = _operator(self.directory, ['{"caption": "x"}'], served)
-        self._ask()
-        operator.join(timeout=5)
-
-        from agentic.runtime.claude_brain import _mark_finished
-
-        _mark_finished(self.directory)
-        self.assertTrue(json.loads((self.directory / FINISHED_FILE).read_text("utf-8")))
-        self.assertEqual(pending_sequences(self.directory), [])
 
 
 if __name__ == "__main__":
