@@ -36,6 +36,25 @@ def _unavailable_manager(backend):
     raise ValueError("OpenRouter API key missing; KeyError: gemini_api_token")
 
 
+def _sticker_goal(media_type: str) -> GoalRequest:
+    return GoalRequest(
+        prompt="a long scene about a parking lot",
+        media_type=media_type,
+        style="gouache picture-book",
+        constraints={
+            "subject_context": {"subjects": [
+                {"name": "Magolor", "profile": {"role_description": "Magolor is a hooded alien with yellow eyes"}},
+                {"name": "Silver arowana", "profile": {"role_description": "a freshwater fish"}},
+            ]},
+            "visual_style_profile": {
+                "label": "gouache picture-book",
+                "prompt": "soft gouache picture-book painting with chalky matte pigment",
+                "composition": "a wide meadow scene with the character tiny at the horizon",
+            },
+        },
+    )
+
+
 class LLMEngineTests(unittest.TestCase):
 
     def test_run_recorder_sanitizes_run_id_before_creating_paths(self) -> None:
@@ -382,61 +401,48 @@ class LLMEngineTests(unittest.TestCase):
             with self.assertRaises(PromptGenerationError):
                 engine.sticker_expressions(goal, "ramen shop", "Kirby", 2)
 
-    def test_user_given_sticker_expressions_when_the_prompt_set_is_built_then_each_prompt_leads_with_its_pose_and_is_one_isolated_subject(self) -> None:
-        """User Given a pack with two cast members and a list of expressions When the sticker prompts are built Then each prompt starts with its own pose, names only the lead character, is one isolated subject on a plain backdrop, and is sent to the renderer as written."""
+    def test_user_given_a_sticker_pack_when_its_count_fits_a_grid_then_one_sheet_holds_every_reaction(self) -> None:
+        """User Given a pack of four reactions for a lead with a second cast member When the sticker prompts are built Then one sheet prompt with a four-cell grid holds every reaction and the lead's identity, without the other cast member or the news scene."""
         engine = LLMPromptEngine(mode="llm", manager=_FakeManager([]))
-        goal = GoalRequest(
-            prompt="a long scene about a parking lot",
-            media_type="sticker_pack",
-            style="sticker",
-            constraints={"subject_context": {"subjects": [
-                {"name": "Magolor", "profile": {"role_description": "Magolor is a hooded alien with yellow eyes"}},
-                {"name": "Silver arowana", "profile": {"role_description": "a freshwater fish"}},
-            ]}},
-        )
+        poses = ["flopped flat", "leaping tall", "curled tight", "tipped sideways"]
 
-        result = engine.build_sticker_prompt_set(goal, ["flopped flat, eyes as closed arcs", "leaping tall, eyes as saucers"])
+        result = engine.build_sticker_prompt_set(_sticker_goal("sticker_pack"), poses)
 
-        self.assertEqual(result["prompt_count"], 2)
-        for item, pose in zip(result["prompt_sets"], ("flopped flat", "leaping tall")):
+        [sheet] = result["prompt_sets"]
+        self.assertEqual(result["sheet_grid"]["rows"] * result["sheet_grid"]["cols"], len(poses))
+        for text in (*poses, "hooded alien"):
+            self.assertIn(text, sheet["prompt"])
+        self.assertNotIn("arowana", sheet["prompt"])
+        self.assertNotIn("parking lot", sheet["prompt"])
+        self.assertTrue(sheet["self_contained"])
+
+    def test_user_given_a_sticker_pack_when_its_count_has_no_grid_then_each_reaction_is_drawn_on_its_own(self) -> None:
+        """User Given a pack of five reactions, which fills no grid When the sticker prompts are built Then each reaction gets its own prompt with the lead's identity and nothing about sheet cells."""
+        engine = LLMPromptEngine(mode="llm", manager=_FakeManager([]))
+        poses = ["flopped flat", "leaping tall", "curled tight", "tipped sideways", "puffed up"]
+
+        result = engine.build_sticker_prompt_set(_sticker_goal("sticker_pack"), poses)
+
+        self.assertEqual(len(result["prompt_sets"]), len(poses))
+        for item, pose in zip(result["prompt_sets"], poses):
+            self.assertIn(pose, item["prompt"])
+            self.assertIn("hooded alien", item["prompt"])
+            self.assertNotIn("cell", item["prompt"])
+
+    def test_user_given_an_animated_sticker_when_the_prompts_are_built_then_each_picture_is_one_subject_that_can_move(self) -> None:
+        """User Given an animated sticker with a drawn visual style and a grid-sized list of reactions When the sticker prompts are built Then every reaction stays its own single-subject picture, led by its pose, wearing the style's medium but none of its scenery rules."""
+        engine = LLMPromptEngine(mode="llm", manager=_FakeManager([]))
+        poses = ["flopped flat", "leaping tall", "curled tight", "tipped sideways"]
+
+        result = engine.build_sticker_prompt_set(_sticker_goal("animated_sticker"), poses)
+
+        self.assertEqual(len(result["prompt_sets"]), len(poses))
+        for item, pose in zip(result["prompt_sets"], poses):
             prompt = item["prompt"]
             self.assertTrue(prompt.startswith(pose))
-            self.assertIn("hooded alien", prompt)
-            self.assertNotIn("arowana", prompt)
-            self.assertNotIn("parking lot", prompt)
             self.assertIn("one isolated subject", prompt)
-            self.assertIn("white die-cut outline", prompt)
-            self.assertIn("whole character from head to feet", prompt)
-            self.assertIn("empty space on every side", prompt)
-            self.assertNotIn("close-up", prompt.casefold())
-            self.assertTrue(item["self_contained"])
-            self.assertLess(len(prompt.split()), 90)
-
-    def test_user_given_a_selected_style_when_the_sticker_prompts_are_built_then_each_sticker_wears_the_style_and_stays_a_die_cut_subject(self) -> None:
-        """User Given a drawn visual style and a list of expressions When the sticker prompts are built Then every prompt still leads with its own pose and stays one die-cut subject on a plain backdrop, and also carries the selected style's medium but none of its scenery rules."""
-        engine = LLMPromptEngine(mode="llm", manager=_FakeManager([]))
-        goal = GoalRequest(
-            prompt="a long scene about a parking lot",
-            media_type="sticker_pack",
-            style="gouache picture-book",
-            constraints={"visual_style_profile": {
-                "label": "gouache picture-book",
-                "prompt": "soft gouache picture-book painting with chalky matte pigment",
-                "composition": "a wide meadow scene with the character tiny at the horizon",
-                "avoid": "plain backgrounds",
-            }},
-        )
-
-        result = engine.build_sticker_prompt_set(goal, ["flopped flat, eyes as closed arcs", "leaping tall, eyes as saucers"])
-
-        for item, pose in zip(result["prompt_sets"], ("flopped flat", "leaping tall")):
-            prompt = item["prompt"]
-            self.assertTrue(prompt.startswith(pose))
             self.assertIn("chalky matte pigment", prompt)
             self.assertNotIn("meadow", prompt)
-            self.assertNotIn("plain backgrounds", prompt)
-            self.assertIn("one isolated subject", prompt)
-            self.assertIn("white die-cut outline", prompt)
             self.assertTrue(item["self_contained"])
 
     def test_user_given_video_segment_has_directing_fields_when_prepared_then_camera_and_result_reach_render_prompt(self) -> None:

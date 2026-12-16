@@ -32,12 +32,27 @@ STICKER_ACTING = (
     "drawn at its most adorable, with soft round shapes, big shining eyes, and a feeling that reads at thumbnail size."
 )
 
-STICKER_FRAMING = (
+STICKER_PACK_LOOK = (
+    "Clean cel-shaded chat sticker style, thick white die-cut outline following the silhouette, plain flat pale "
+    "backdrop, no scenery, ground, crowd, or writing."
+)
+
+STICKER_SHEET_CROPS = (
+    "The character fills most of its cell; crops rotate between face close-up, diagonal dynamic, edge peek, and "
+    "squash close-up instead of always small and centered."
+)
+
+# An animated sticker needs the whole body and room around it to move in.
+ANIMATED_STICKER_FRAMING = (
     "Cute chat sticker: one isolated subject, the whole character from head to feet, small and centered, with a thick "
     "white die-cut outline and wide empty space on every side of that outline, on a plain, flat, pale backdrop with "
     "no scenery, ground, crowd, or writing."
 )
 
+# A pack rendered one sticker at a time drifts in style, proportions, and
+# identity between cells. Rendering the whole pack as one sheet keeps one
+# character in one visual language; slicing is a postprocess step.
+STICKER_SHEET_GRID = {4: (2, 2), 6: (2, 3), 8: (2, 4), 9: (3, 3), 12: (3, 4)}
 
 
 # Typographic quotes and dashes are ordinary English; anything still outside
@@ -150,32 +165,63 @@ def sticker_expressions(
 
 
 def build_sticker_prompt_set(goal: GoalRequest, expressions: list[str]) -> dict[str, Any]:
-    """One short prompt per expression: the pose leads, then identity, then the sticker look.
+    """One sheet prompt for a sticker pack, one prompt per expression otherwise.
 
-    The renderer follows the start of a short prompt and ignores a pose buried
-    in a long one, so nothing else is appended to these at render time.
+    Separate renders re-roll style and identity, so a pack whose count has a
+    grid is drawn as one sheet. An animated sticker is animated from a single
+    picture, so it is never drawn as a sheet.
     """
     identity = include_role_description("", goal).rstrip(".")
-    style = style_profile_direction(goal, include_motion=False)
-    prompt_sets = [
-        {
-            "label": f"sticker_{index:02d}",
-            "expression": expression,
-            "prompt": " ".join(
-                part
-                for part in (
-                    f"{expression.rstrip('.')}.",
-                    STICKER_FRAMING,
-                    f"The character is {identity}." if identity else "",
-                    f"{style.rstrip('.')}." if style else "",
-                )
-                if part
-            ),
-            "self_contained": True,
-        }
+    who = f"The character is {identity}." if identity else ""
+    animated = goal.media_type == "animated_sticker"
+    grid = None if animated else STICKER_SHEET_GRID.get(len(expressions))
+    if grid is None:
+        style = style_profile_direction(goal, include_motion=False) if animated else ""
+        style = f"{style.rstrip('.')}." if style else ""
+        prompt_sets = []
+        for index, expression in enumerate(expressions, start=1):
+            pose = f"{expression.rstrip('.')}."
+            parts = (pose, ANIMATED_STICKER_FRAMING, who, style) if animated else (who, pose, STICKER_PACK_LOOK)
+            prompt_sets.append(
+                {
+                    "label": f"sticker_{index:02d}",
+                    "expression": expression,
+                    "prompt": " ".join(part for part in parts if part),
+                    "self_contained": True,
+                }
+            )
+        return {"prompt_sets": prompt_sets, "prompt_count": len(prompt_sets)}
+    rows, cols = grid
+    cells = "; ".join(
+        f"cell {index}: {expression.rstrip('.')}"
         for index, expression in enumerate(expressions, start=1)
-    ]
-    return {"prompt_sets": prompt_sets, "prompt_count": len(prompt_sets)}
+    )
+    sheet_prompt = " ".join(
+        part
+        for part in (
+            f"One sticker sheet image, {rows} rows by {cols} columns grid, "
+            f"{len(expressions)} separate stickers of the same character, identical style, "
+            "proportions, and identity in every cell.",
+            who,
+            cells + ".",
+            STICKER_PACK_LOOK,
+            STICKER_SHEET_CROPS,
+            "Each cell is one sticker with clear empty gutters between cells so the sheet can be sliced.",
+        )
+        if part
+    )
+    return {
+        "prompt_sets": [
+            {
+                "label": "sticker_sheet",
+                "expression": "; ".join(expressions),
+                "prompt": sheet_prompt,
+                "self_contained": True,
+            }
+        ],
+        "prompt_count": 1,
+        "sheet_grid": {"rows": rows, "cols": cols},
+    }
 
 
 def build_sticker_motion_prompt(
