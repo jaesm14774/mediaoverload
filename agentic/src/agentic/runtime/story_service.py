@@ -80,4 +80,9 @@ class NativeH3StoryService:
             reference_analysis=dict(reference_analysis or {}),
             replayable_loop=replayable_loop,
         )
-        return self.storyboard_merger(resolved_base_storyboard, payload["story"]), payload
+        storyboard = self.storyboard_merger(resolved_base_storyboard, payload["story"])
+        # The merge keeps only template fields; a loop's news anchors travel on with the story.
+        for key in ("source_anchors", "inspiration", "loop_reason"):
+            if payload["story"].get(key):
+                storyboard[key] = payload["story"][key]
+        return storyboard, payload

@@ -19,6 +19,7 @@ from typing import Any
 from dotenv import load_dotenv
 from agentic.runtime.contracts import DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS
 from agentic.runtime.news_grounding import (
+    is_light_news,
     is_usable_news_selection,
 )
 from agentic.runtime.news_selection import (
@@ -181,6 +182,7 @@ class NewsContextService:
         lookback_days: int = 7,
         limit: int = 5000,
         exclude_categories: list[str] | None = None,
+        include_categories: list[str] | None = None,
         random_inspiration: bool = False,
         random_source: Any | None = None,
     ) -> NewsSelection | None:
@@ -206,6 +208,7 @@ class NewsContextService:
             FROM news_ch.news
             WHERE category IS NOT NULL
               AND category NOT REGEXP %s
+              AND category REGEXP %s
               AND created_at >= %s
               AND created_at <= %s
             ORDER BY created_at DESC, id DESC
@@ -213,6 +216,7 @@ class NewsContextService:
         """
         params: list[Any] = [
             excluded_category_pattern,
+            self._category_pattern(include_categories) if include_categories else ".",
             date_filter,
             current_time,
             max(1, int(limit)),
@@ -271,6 +275,7 @@ class NewsContextService:
                 for row in rows
                 if is_usable_news_selection(row.get("title", ""), row.get("keyword", ""))
                 and is_traceable_news(row)
+                and (not random_inspiration or is_light_news(row.get("title", ""), row.get("keyword", "")))
             ]
             if not rows:
                 _logger().info("news.fetch.empty | reason=no_traceable_usable_news_rows")

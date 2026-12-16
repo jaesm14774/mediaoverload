@@ -391,6 +391,26 @@ OPENING_FRAME_VARIANT_GUIDANCE = (
     "Preserve all explicit framing and layout constraints from the user's request."
 )
 
+# A replayable loop reads like a looping sticker: the whole cast and prop centred on a plain ground.
+LOOP_OPENING_FRAME_VARIANT_GUIDANCE = (
+    "These are still-image prompts for alternate compositions of one exact opening frame of a replayable loop, like a "
+    "looping animated sticker. Keep the same frozen story state and initial pose in every variant. Every variant shows "
+    "every named character and the whole prop near the centre, fully inside the frame with clear empty space on every "
+    "side, on a plain or very simple background such as one flat colour, paper, or a single soft ground line; no "
+    "scenery, buildings, crowd, foliage frame, or clutter, and nothing cut by the frame edge. The main character is "
+    "about one third of the frame height and the prop about the same size or a little larger. Vary only the viewing "
+    "angle onto the prop (front, three-quarter, slightly above), which side the character stands on, the prop's resting "
+    "position, and the background colour. Every item a character carries in its description stays in its hands, "
+    "fully visible, in every variant."
+)
+LOOP_IMAGE_VARIANT_RESPONSE_CONTRACT = (
+    "Return exactly the requested number of image prompt variants. Each prompt must be a complete, standalone scene "
+    "description. All variants must preserve the exact same requested and selected subject identities, their defining "
+    "physical traits, action, prop, visual medium, and style. Name every required subject in every prompt; never "
+    "substitute a generic person or mascot. Do not change the story or invent props, characters, crowds, or actions. "
+    "Give each item a short unique label and a presentation description that names its viewing angle and background."
+)
+
 IMAGE_FALLBACK_PRESENTATIONS = (
     (
         "tiny_in_vast_world",
@@ -477,13 +497,13 @@ NEWS_PREMISE_CONTRACT = _news_premise_contract(pair=False)
 NEWS_PAIR_PREMISE_CONTRACT = _news_premise_contract(pair=True)
 
 def _image_moment_set_contract(*, pair: bool) -> str:
-    """Six different pictures that all carry one key fact of the source, made like a fan-art collection."""
+    """Six different pictures that all carry one key fact of the source, composition first."""
 
     cast = "the two characters" if pair else "the character"
     return (
         "Return exactly the requested number of image prompts. Together they are six different pictures that all carry the one "
         "key fact the goal scene takes from the source (its key word, number, or object), each made like a piece from a collection "
-        "of hand-drawn fan illustrations: one clever idea, rich small detail, and "
+        "of hand-drawn fan illustrations: one clever idea and "
         f"{'two characters' if pair else 'a character'} that is instantly cute. Each picture turns that key fact into a different "
         "physical thing that can be touched, packed, worn, ridden, held, or lived in, takes the thing from the key fact's own "
         "meaning, shape, size, softness, openings, weight, and temperature, and shows "
@@ -502,10 +522,16 @@ def _image_moment_set_contract(*, pair: bool) -> str:
             "painted out of it. "
         )
         + "When the key fact is abstract, such as a price, an index, or a rule, use the plainest everyday object people associate with it, never a landscape or architecture standing for the idea. No two pictures share a thing or a relation. The goal scene fixes the key fact only; its framing and "
-        "scale do not bind the pictures. Make the sizes differ too: at least two pictures are close and large, with "
+        "scale do not bind the pictures. "
+        # --- composition first: this is the whole change ---
+        "Before anything else, give each picture one composition type, and no two pictures share a type: a diagonal path the eye "
+        "travels along, a circle the subjects ring around, an extreme viewpoint from directly above or far below, a scale "
+        "contrast between one huge shape and one small figure, a frame inside the frame, or a squashed close-up cropped by the "
+        "edges. The environment itself is that line, ring, or frame, and "
+        f"{cast} {'sit' if pair else 'sits'} on its turning point, where the eye lands. "
+        "Make the sizes differ too: at least two pictures are close and large, with "
         f"{cast} filling more than half of the frame height so the face and cheeks carry the cuteness, and at least two are "
-        f"wide, with {cast} no smaller than one third of the frame height inside a world rich in detail, because a tiny figure "
-        "reads as pasted on. "
+        f"wide, with {cast} no smaller than one third of the frame height, because a tiny figure reads as pasted on. "
         "Fill two fields for each item: feeling, one or two words that no other item shares, and pose, "
         + (
             "fourteen to twenty-six words on what each of the two bodies is doing and where they touch each other and the object, "
@@ -515,12 +541,16 @@ def _image_moment_set_contract(*, pair: bool) -> str:
             "solid black could be told apart. "
         )
         + "Each feeling reads from the silhouette and face alone at thumbnail size. Write each prompt in this order: one "
-        "sentence naming the selected medium with two or three observable surface cues and three named colours of its palette; "
-        f"one sentence stating the thing, the relation, and how large {cast} {'are' if pair else 'is'} in the frame; the pose field word "
-        f"for word, then the {'faces' if pair else 'face'}; then the thing and the world around it, with four to six concrete "
-        "small details that belong to that thing, spread over a foreground, a midground, and a background; then one light "
-        "source and what it visibly does. The picture fills the canvas shape it is given edge to edge, composed for that shape, "
-        "and leaves no empty margin unless the picture is one sticker-like figure. "
+        "sentence of pure layout, naming the composition type, the direction the eye travels, the viewpoint, what is cropped "
+        f"out of the frame, and how large {cast} {'are' if pair else 'is'} in it; one sentence stating the thing and the relation; "
+        f"the pose field word for word, then the {'faces' if pair else 'face'}; then at most two concrete small details, both "
+        "next to the gag, one of which is the identity anchor that keeps the thing recognisable, such as its face, hat, or "
+        "signature shape, and nothing else in the scene; then one light source and what it visibly does; last, one sentence "
+        "naming the selected medium with two or three observable surface cues and three named colours of its palette, one "
+        "colour family covering most of the picture and one contrasting colour on the anchor. "
+        "State where the empty space is and roughly how much of the frame it takes, such as the top third left as flat sky; a "
+        "picture may instead be full edge to edge only when the composition type itself carries the fullness, never by adding "
+        "detail. "
         + (
             "The picture holds exactly the two named characters, one figure for each of the two cast slots, and that thing; "
             if pair
@@ -531,7 +561,6 @@ def _image_moment_set_contract(*, pair: bool) -> str:
         "prompt without repeating a look its description already gives, because the renderer adds that appearance once, and keep "
         "the same medium and style in all of them. Give each item a short unique label and a presentation that names its thing, relation, size, and feeling."
     )
-
 
 IMAGE_MOMENT_SET_CONTRACT = _image_moment_set_contract(pair=False)
 IMAGE_PAIR_MOMENT_SET_CONTRACT = _image_moment_set_contract(pair=True)
@@ -1343,6 +1372,10 @@ def expand_image_prompt_variants(
             "additionalProperties": False,
         }
         required_subject_names = _required_image_subject_names(goal)
+        replayable_loop = str(goal.media_type or "").strip() == "native_h3_loop_story"
+        variant_contract = (
+            LOOP_IMAGE_VARIANT_RESPONSE_CONTRACT if replayable_loop else IMAGE_VARIANT_RESPONSE_CONTRACT
+        )
 
         def validate_response(payload: Any) -> dict[str, Any]:
             return _validate_image_prompt_set(
@@ -1363,9 +1396,11 @@ def expand_image_prompt_variants(
                 _goal_subject_instruction(goal),
                 f"Review guidance for these still compositions: {review_guidance}",
                 f"Return exactly {count} complete, standalone image prompts in prompt_sets.",
-                IMAGE_VARIANT_RESPONSE_CONTRACT,
+                variant_contract,
                 (
-                    OPENING_FRAME_VARIANT_GUIDANCE.replace(
+                    LOOP_OPENING_FRAME_VARIANT_GUIDANCE
+                    if replayable_loop
+                    else OPENING_FRAME_VARIANT_GUIDANCE.replace(
                         "keeping the character small in a larger world",
                         "keeping the protagonist prominent (roughly 35-45% of frame height) with vivid readable eyes and repeating EVERY core story prop from Base still prompt clearly exposed in ALL variants (never omit the main object in any variant), in a full-bleed frame with zero blank margins or bystanders",
                     )
@@ -1382,7 +1417,7 @@ def expand_image_prompt_variants(
             user_prompt,
             schema_name="opening_frame_prompt_variants",
             output_contract=(
-                IMAGE_VARIANT_RESPONSE_CONTRACT
+                variant_contract
                 + " Each prompt describes one frozen image, never video movement."
             ),
             validate_response=validate_response,

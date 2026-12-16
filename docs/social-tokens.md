@@ -28,4 +28,8 @@ Meta 只續「產生超過 24 小時且尚未過期」的 token。續期被拒�
 - 改了帳號密碼，或 Meta 基於安全原因重置登入：token 立即失效（訊息是 `session has been invalidated`），續期擋不住，要重新授權。
 - 平台停用或超過 60 天沒有發布：沒有機會續期，同樣要重新授權。
 
+## 看起來像 token、其實不是的錯誤
+
+Threads 的 `OAuthException` 不一定是 token 問題。`code 24`、`error_subcode 4279009`（「找不到編號為 … 的影音素材」）是容器剛變成 `FINISHED`、`threads_publish` 卻暫時找不到它，輪播最常見。發布時遇到這個錯誤會每 30 秒重試，最多 5 次；回「找不到」代表沒有發出去，重試不會重複發文。
+
 官方契約：[Instagram](https://developers.facebook.com/docs/instagram-platform/reference/refresh_access_token)、[Threads](https://developers.facebook.com/docs/threads/get-started/long-lived-tokens)。

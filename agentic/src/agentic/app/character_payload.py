@@ -12,7 +12,7 @@ from agentic.assets.registry import resolve_models_root
 from agentic.app.creative_profiles import resolve_creative_profile
 from agentic.runtime.contracts import (
     DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS,
-    MIN_VIDEO_DURATION_SECONDS,
+    minimum_video_duration,
     normalize_video_duration,
 )
 from agentic.runtime.observability import RunRecorder
@@ -765,7 +765,7 @@ def build_goal_payload_from_character_config(
             ),
             "native_h3_duration_seconds": int(
                 max(
-                    MIN_VIDEO_DURATION_SECONDS,
+                    minimum_video_duration(config_generation_type),
                     int(native_recipe.get("duration_seconds") or duration_seconds),
                 )
             ),

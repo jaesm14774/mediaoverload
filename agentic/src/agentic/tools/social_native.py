@@ -1195,6 +1195,8 @@ class ThreadsPlatform(BaseConfigPlatform):
     CAPTION_MAX = THREADS_TEXT_MAX
     CONTAINER_POLL_SECONDS = 2
     CONTAINER_TIMEOUT_SECONDS = 300
+    PUBLISH_ATTEMPTS = 5
+    PUBLISH_RETRY_SECONDS = 30
     CAROUSEL_MIN_ITEMS = 2
     CAROUSEL_MAX_ITEMS = 20
     VIDEO_EXTENSIONS = {".mp4"}
@@ -1480,17 +1482,35 @@ class ThreadsPlatform(BaseConfigPlatform):
         return False
 
     def _publish_container(self, container_id: str) -> str:
-        response = requests.post(
-            f"{self.GRAPH_API_BASE}/{self.GRAPH_API_VERSION}/{self.user_id}/threads_publish",
-            data={"creation_id": container_id},
-            headers={"Authorization": f"Bearer {self.access_token}"},
-            timeout=60,
-        )
+        # Threads can report a container FINISHED and still answer threads_publish
+        # with "resource does not exist" (subcode 4279009) for a short while,
+        # notably for carousels. Meta suggests waiting ~30 s before publishing.
+        # A not-found answer means nothing was published, so retrying is safe.
+        for attempt in range(self.PUBLISH_ATTEMPTS):
+            response = requests.post(
+                f"{self.GRAPH_API_BASE}/{self.GRAPH_API_VERSION}/{self.user_id}/threads_publish",
+                data={"creation_id": container_id},
+                headers={"Authorization": f"Bearer {self.access_token}"},
+                timeout=60,
+            )
+            if not self._is_container_not_found(response) or attempt == self.PUBLISH_ATTEMPTS - 1:
+                break
+            time.sleep(self.PUBLISH_RETRY_SECONDS)
         response.raise_for_status()
         media_id = str(response.json().get("id") or "").strip()
         if not media_id:
             raise RuntimeError("Threads publish request did not return a post id")
         return media_id
+
+    @staticmethod
+    def _is_container_not_found(response: requests.Response) -> bool:
+        if response.status_code != 400:
+            return False
+        try:
+            error = response.json().get("error") or {}
+        except ValueError:
+            return False
+        return isinstance(error, dict) and error.get("error_subcode") == 4279009
 
     def _fetch_published_permalink(self, media_id: str) -> str | None:
         response = requests.get(

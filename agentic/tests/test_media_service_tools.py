@@ -625,6 +625,82 @@ class ThreadsPlatformTests(unittest.TestCase):
             server.server_close()
             worker.join(timeout=2)
 
+    def test_user_given_threads_briefly_missing_a_finished_container_when_publishing_then_the_post_still_goes_public(self) -> None:
+        """User Given Threads reports a FINISHED container as missing on the first publish call When publishing Then the post is retried and verified public."""
+        publish_calls: list[int] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, _format: str, *_args: object) -> None:
+                return
+
+            def _write_json(self, body: dict[str, object], status: int = 200) -> None:
+                encoded = json.dumps(body).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(encoded)))
+                self.end_headers()
+                self.wfile.write(encoded)
+
+            def do_GET(self) -> None:
+                parsed = urlsplit(self.path)
+                if parsed.path.endswith("/me"):
+                    self._write_json({"id": "threads-user-1", "username": "kirby"})
+                elif parsed.path.endswith("/container-1"):
+                    self._write_json({"id": "container-1", "status": "FINISHED"})
+                elif parsed.path.endswith("/post-1"):
+                    self._write_json({"id": "post-1", "permalink": "https://www.threads.net/@kirby/post/late"})
+                else:
+                    self.send_error(404)
+
+            def do_POST(self) -> None:
+                parsed = urlsplit(self.path)
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                if parsed.path.endswith("/threads"):
+                    self._write_json({"id": "container-1"})
+                elif parsed.path.endswith("/threads_publish"):
+                    publish_calls.append(1)
+                    if len(publish_calls) == 1:
+                        self._write_json(
+                            {
+                                "error": {
+                                    "message": "The requested resource does not exist",
+                                    "code": 24,
+                                    "error_subcode": 4279009,
+                                    "is_transient": False,
+                                }
+                            },
+                            status=400,
+                        )
+                    else:
+                        self._write_json({"id": "post-1"})
+                else:
+                    self.send_error(404)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            base_url = f"http://127.0.0.1:{server.server_address[1]}"
+
+            class LocalThreadsPlatform(ThreadsPlatform):
+                GRAPH_API_BASE = base_url
+                CONTAINER_POLL_SECONDS = 0
+                PUBLISH_RETRY_SECONDS = 0
+
+            with tempfile.TemporaryDirectory() as directory:
+                _write_fresh_threads_credentials(directory)
+                platform = LocalThreadsPlatform(directory)
+                result = platform.upload_post(MediaPost(media_paths=[], caption="late container"))
+
+            self.assertTrue(result)
+            receipt = platform.last_publish_receipt or {}
+            self.assertEqual(receipt["visibility"], "public")
+            self.assertTrue(receipt["verified"])
+        finally:
+            server.shutdown()
+            server.server_close()
+            worker.join(timeout=2)
+
     def test_user_given_safe_poc_when_threads_container_is_ready_then_post_is_staged_without_publication(self) -> None:
         """User Given safe_poc mode and a ready Threads container When uploading media Then the result stays staged and no public post is created."""
 
