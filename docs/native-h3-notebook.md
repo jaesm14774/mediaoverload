@@ -42,4 +42,4 @@ H3 → 畫布 → 剪輯節奏 → NVIDIA VFX → **`native-h3-notebook`** → Q
 
 ## 驗收
 
-`agentic/tests/test_native_h3_notebook.py`：真 Chrome、真 ffmpeg 在合成片上跑完整成片步驟（三種畫布），LLM 與去背在公開邊界注入。設定 `MEDIAOVERLOAD_REAL_COMFY=1` 會用真的 ComfyUI 驗證去背工具與假件的相同契約。
+`agentic/tests/test_native_h3_notebook.py`：真 Chrome、真 ffmpeg 在合成片上跑完整成片步驟（主角跳起、主角不跳各一支），跳躍判定與版面規則直接用遮罩驗證，LLM 與去背在公開邊界注入。設定 `MEDIAOVERLOAD_REAL_COMFY=1` 會用真的 ComfyUI 驗證去背工具與假件的相同契約。

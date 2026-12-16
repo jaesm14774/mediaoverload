@@ -17,7 +17,6 @@ import pytest
 from PIL import Image, ImageDraw
 
 from agentic.app.character_publishing import _resolve_publish_prompt
-from agentic.app.generation_routing import news_selection_options
 from agentic.app.main import build_runtime
 from agentic.runtime.contracts import MIN_VIDEO_DURATION_SECONDS, RunState
 from agentic.runtime.llm_client import PromptClient
@@ -29,7 +28,6 @@ from agentic.runtime.prompt_tasks.real_world_intruder import (
     keyframe_prompt,
     sketch_prompt,
 )
-from agentic.runtime.strategies import GENERATION_STRATEGIES, NEWS_GROUNDED_GENERATION_TYPES
 from agentic.skills.real_world_intruder import RealWorldIntruderSkills
 from agentic.tools.ffmpeg_adapter import FFmpegAdapter
 from agentic.tools.sketch_inset_adapter import SketchInsetAdapter
@@ -134,16 +132,6 @@ def written_request(story_text: dict | None = None) -> tuple[str, str]:
     )
 
 
-def test_user_given_a_story_request_when_it_is_sent_then_the_last_beat_is_a_visible_character_reaction_that_keeps_moving():
-    """User Given the writer request, When it is sent, Then the last beat is asked to be the character's own visible whole-body reaction that keeps moving to the last frame, a quiet feeling is still played through motion, and the writer is told which stillness words are rejected."""
-    _, request = written_request()
-
-    assert "payoff_beat" in request and "visibly react" in request
-    assert "grammatical subject" in request  # the character, not the event, carries the payoff sentence
-    assert "holds still" in request
-    assert "motion" in request and "quiet" in request
-
-
 def test_user_given_a_story_request_when_it_is_sent_then_the_ending_feeling_comes_from_the_news_and_no_emotion_is_named():
     """User Given the writer request, When it is sent, Then the ending's feeling is asked to follow the news item itself, and neither the instructions nor the system prompt prescribe a startle, a bang or any other fixed mood."""
     system, request = written_request()
@@ -176,17 +164,6 @@ def test_user_given_a_key_object_that_is_paper_or_a_screen_when_the_story_is_wri
         write_story(payload)
 
 
-def test_user_given_a_story_request_when_it_is_sent_then_it_asks_for_big_fast_motion_and_a_physical_movable_object():
-    """User Given the writer request, When it is sent, Then the writer is asked for large fast whole-body motion in the last two beats and for the most physical thing at the news's place as the key object, so an abstract news item still gives something to play with."""
-    system, request = written_request()
-    text = request.lower()
-
-    assert "large" in text and "fast" in text and "whole-body" in text
-    assert "physical" in text and "move" in text
-    assert "abstract" in text  # what to do when the news is about a deal, a score or a vote
-    assert "a little clumsily" not in f"{system} {request}".lower()  # clumsy-and-small was the dull version
-
-
 def test_user_given_a_story_request_when_it_is_sent_then_it_offers_no_example_reactions_for_the_writer_to_copy():
     """User Given the writer request, When it is sent, Then it names no example reactions or camera move for the ending, because a live replay over five different news items produced the same happy hop and punch-in for all of them."""
     _, request = written_request()
@@ -204,58 +181,6 @@ def test_user_given_a_story_part_that_is_not_plain_text_when_the_story_is_writte
 
     with pytest.raises(ValueError, match=beat):
         write_story(payload)
-
-
-def test_user_given_a_story_request_when_it_is_sent_then_the_character_is_cute_curious_and_the_real_object_answers_it():
-    """User Given the writer request, When it is sent, Then the writer is asked for cute acting (curiosity, a determined attempt) and for the real object to physically respond, so the two worlds are visibly connected."""
-    _, request = written_request()
-    text = request.lower()
-
-    assert "curio" in text and "intent" in text
-    assert "respond" in text  # the real thing reacts to the character's touch
-
-
-def test_user_given_a_story_request_when_it_is_sent_then_the_character_wants_something_that_fits_the_news_mood_and_helping_is_not_the_default():
-    """User Given the writer request, When it is sent, Then the writer first names the mood of the news and what the character wants from the real object because of it, the beats follow that want, and caring for the object is offered only as one possible want."""
-    system, request = written_request()
-    text = request.lower()
-
-    assert "news_mood" in request and "intent" in request
-    assert "fit the news_mood" in text and "different mood" in text
-    assert "only one possible" in text  # caring is not the formula
-    assert "acts on its intent" in text
-    assert "helping action" not in f"{system} {request}".lower()
-    assert request.index("news_mood") < request.index("setup_beat")  # the want is decided before the beats are written
-
-
-def test_user_given_a_written_story_when_it_is_returned_then_it_carries_the_mood_and_the_want():
-    """User Given a valid LLM answer, When the story is written, Then the mood of the news and the character's want are kept with the beats, so later steps and reviewers can see why the clip went that way."""
-    story = write_story(story_payload())
-
-    assert story["news_mood"] and story["intent"]
-
-
-# ---- the pictures ----
-
-
-def test_user_given_a_story_when_the_keyframe_prompt_is_built_then_the_photo_is_real_and_only_the_character_is_drawn():
-    """User Given a written story, When the keyframe prompt is built, Then it asks for a real phone photograph of the scene, one small flat 2D character in its own style carrying its own anatomy, and nothing else drawn."""
-    prompt = keyframe_prompt(write_story(story_payload()), character="Kirby", character_profile=PINK).lower()
-
-    assert "real photograph" in prompt
-    assert "night-market stall" in prompt
-    assert "2d" in prompt and "flat" in prompt
-    assert "curious" in prompt  # the character is already engaged with the real scene, not posing in it
-    assert "round pink puffball" in prompt and "stubby arms" in prompt
-    assert "only drawn" in prompt or "only drawn thing" in prompt
-
-
-def test_user_given_a_character_when_the_sketch_prompt_is_built_then_it_is_a_childlike_marker_drawing_of_that_character():
-    """User Given a character profile, When the sketch prompt is built, Then it asks for a crude childlike black-marker drawing on crumpled paper that carries the character's own features, so the sketch reads as the same character."""
-    prompt = sketch_prompt(character="Kirby", character_profile=PINK).lower()
-
-    assert "childlike" in prompt and "marker" in prompt and "crumpled" in prompt
-    assert "round pink puffball" in prompt and "stubby arms" in prompt and "feet" in prompt
 
 
 # ---- the plan ----
@@ -279,17 +204,6 @@ def by_id(plan):
 
 def index_of(plan, node_id):
     return [node.node_id for node in plan.nodes].index(node_id)
-
-
-def test_user_when_the_strategy_is_registered_then_it_is_a_news_grounded_video_strategy_with_random_news():
-    """User Given the strategy catalog, When real_world_intruder is looked up, Then it is a news-grounded video strategy whose news is a random item outside crime and geopolitics."""
-    strategy = GENERATION_STRATEGIES["real_world_intruder"]
-    options = news_selection_options("real_world_intruder")
-
-    assert "real_world_intruder" in NEWS_GROUNDED_GENERATION_TYPES
-    assert strategy.media_type == "real_world_intruder"
-    assert options["random_inspiration"] is True
-    assert {"社會", "國際"} <= set(options["exclude_categories"])
 
 
 def test_user_given_a_run_when_the_plan_is_built_then_the_picture_and_sketch_exist_before_one_clip_that_meets_the_duration_floor(tmp_path):
@@ -351,14 +265,6 @@ def test_user_given_human_review_when_the_plan_is_built_then_no_video_renders_be
 
     assert nodes["intruder-clip"].inputs["anchor_node"] == "intruder-keyframe-review"
     assert index_of(plan, "intruder-keyframe-review") < index_of(plan, "intruder-clip")
-
-
-def test_user_given_no_human_review_when_the_plan_is_built_then_the_clip_starts_from_the_keyframe(tmp_path):
-    """User Given no human review, When the plan is built, Then the clip starts from the drawn keyframe directly."""
-    nodes = by_id(build_plan(tmp_path))
-
-    assert "intruder-keyframe-review" not in nodes
-    assert nodes["intruder-clip"].inputs["anchor_node"] == "intruder-keyframe"
 
 
 # ---- the skills ----

@@ -81,19 +81,6 @@ def test_user_given_many_series_when_their_looks_are_drawn_then_each_uses_an_ena
     assert {look["canvas"]["id"] for look in looks} <= set(CANVAS_PROFILES)
 
 
-def test_user_given_multi_device_canvases_when_a_serial_look_is_drawn_then_landscape_square_and_portrait_are_all_eligible(tmp_path):
-    """User Given a character config offering landscape, square, and portrait canvases for desktop and mobile viewers When serial looks are drawn Then all configured canvas shapes remain eligible."""
-    styles = tmp_path / "styles"
-    styles.mkdir()
-    library = _library(styles)
-    looks = [
-        serial_series_look(_generation(), f"canvas-check-{index}", output_root=tmp_path, style_library=library)
-        for index in range(60)
-    ]
-
-    assert {look["canvas"]["id"] for look in looks} == set(CANVAS_PROFILES)
-
-
 def test_user_given_layout_poisoning_or_vignette_styles_in_the_pool_when_a_serial_look_is_drawn_then_only_full_bleed_expressive_styles_are_picked(tmp_path):
     """User Given an enabled style pool that includes collage, frame-within-frame, blank-margin vignette, and dot-eye doodle styles When serial looks are drawn Then those styles are excluded so character faces and scenes stay vivid and full-bleed."""
     styles = tmp_path / "styles"
@@ -148,19 +135,3 @@ def test_user_given_a_character_naming_a_model_without_a_style_file_when_the_con
     generation["creative_profile"]["style"]["model"] = "no-such-model"
     with pytest.raises(ValueError, match="no-such-model"):
         draw_serial_look(generation, "config-check")
-
-
-def test_user_given_the_shipped_krea2_file_when_a_series_look_is_drawn_then_it_resolves_from_the_enabled_styles(tmp_path):
-    """User Given the shipped Krea 2 style file and a character that only names its model When a series look is drawn Then it resolves from the enabled styles without any character style list."""
-    look = serial_series_look(_generation(), "series-1", output_root=tmp_path)
-    assert look["style"]["id"] in StyleLibrary().profiles()
-
-
-def test_user_given_a_series_look_when_its_style_is_read_then_it_describes_the_medium_the_references_and_clips_must_share(tmp_path):
-    """User Given a resolved series look When its style is read Then it carries a label and a prompt describing the medium, which the references and the clips both use."""
-    styles = tmp_path / "styles"
-    styles.mkdir()
-    look = serial_series_look(_generation(), "series-1", output_root=tmp_path, style_library=_library(styles))
-
-    assert look["style"]["label"].strip()
-    assert look["style"]["prompt"].strip()

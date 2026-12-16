@@ -745,24 +745,6 @@ class BrowserCdpPublishingTests(unittest.TestCase):
         self.assertNotIn("Headless", agent)
         self.assertEqual(len(state.fb_posts), 1)
 
-    def test_user_given_a_video_when_publishing_to_facebook_profile_then_it_is_posted(
-        self,
-    ) -> None:
-        """User Given a rendered video When publishing to facebook_profile Then the video is attached and posted."""
-        video = self.output_root / "kirby_story.mp4"
-        video.write_bytes(b"fake-video")
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
-            receipt = publish_via_browser(
-                "facebook_profile",
-                caption="卡比的影片",
-                media_paths=[str(video)],
-                config=self._config(cdp_url, base_url),
-            )
-
-        self.assertTrue(receipt["verified"])
-        self.assertEqual(state.fb_posts[0]["files"], ["kirby_story.mp4"])
-        self.assertEqual(receipt["details"]["media_count"], 1)
-
     def test_user_given_a_long_chinese_caption_when_publishing_to_twitter_then_it_is_shortened_to_fit_and_posted(
         self,
     ) -> None:

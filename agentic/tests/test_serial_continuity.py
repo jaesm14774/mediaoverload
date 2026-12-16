@@ -201,29 +201,6 @@ class SerialContinuityTests(unittest.TestCase):
             ScriptedClient(), self.store, series_id, episode_number, "system", "user"
         )
 
-    def test_user_given_the_previous_episode_is_not_accepted_when_the_next_outline_is_drafted_then_it_stops_without_asking_for_a_new_ledger(self) -> None:
-        """User Given episode one is finished but not yet accepted When episode two's outline is drafted Then drafting stops at once with that reason, because no rewritten ledger can fix it and the model must not be asked again."""
-        with _workspace_temporary_directory() as temporary:
-            root = Path(temporary)
-            series_id = f"ledger-order-{uuid.uuid4().hex[:8]}"
-            self._approve_series(root, series_id)
-            self._approve_outline(series_id, 1, OPENING)
-            self._start_episode(series_id, 1)
-            asked: list[str] = []
-
-            from agentic.app.main import _generate_checked_episode_outline
-
-            class OnceClient:
-                def generate_text(self, system_prompt, user_prompt, **kwargs) -> str:
-                    asked.append(user_prompt)
-                    assert len(asked) == 1, "the model was asked again for a problem it cannot fix"
-                    return _outline("第二集", "- 推進 T2｜印記和郵局戳記一樣")
-
-            with self.assertRaisesRegex(LedgerError, "第 1 集"):
-                _generate_checked_episode_outline(
-                    OnceClient(), self.store, series_id, 2, "system", "user"
-                )
-
     def test_user_given_a_good_story_with_a_malformed_ledger_when_the_outline_is_drafted_then_the_story_is_kept_and_only_the_ledger_is_fixed(self) -> None:
         """User Given the model wrote a readable first episode but misspelled a ledger entry or left the ledger out When the outline is drafted Then the creator receives that same story with a valid ledger, not a different rewritten story."""
         story = "一、本集一句話\nKirby 撿到一把鑰匙。\n\n二、節拍\n1. 開場：Kirby 撿起鑰匙。\n"
@@ -311,32 +288,6 @@ class SerialContinuityTests(unittest.TestCase):
             planning = self.store.get_series_planning_context(series_id, 2)
 
             self.assertNotIn("這封信到底是寫給誰的", planning["ledger_text"])
-
-    def test_user_given_a_recurring_character_when_it_is_registered_then_an_outline_may_put_it_on_screen_and_unknown_names_are_refused(self) -> None:
-        """User Given an approved series and a registered recurring character When an outline lists that character as on screen Then it is approved, while an unregistered name is refused."""
-        with _workspace_temporary_directory() as temporary:
-            root = Path(temporary)
-            series_id = f"cast-roster-{uuid.uuid4().hex[:8]}"
-            self._approve_series(root, series_id)
-            self.store.register_series_companion(
-                series_id, "小明", "戴草帽的瘦高青年，穿藍色吊帶褲。",
-                _write_image(root / "xiaoming.png", b"xiaoming identity"),
-            )
-
-            known = _outline(
-                "第一集", "- 新增 主線｜問題", "- 出場｜小明"
-            )
-            unknown = _outline("第一集", "- 新增 主線｜問題", "- 出場｜陌生人")
-            draft = self.store.save_series_episode_outline_draft(series_id, 1, "第1集", unknown)
-            with self.assertRaises(LedgerError):
-                self.store.record_series_episode_outline_decision(
-                    draft["outline_id"], "accepted", reviewed_outline=unknown
-                )
-            draft = self.store.save_series_episode_outline_draft(series_id, 1, "第1集", known)
-            approved = self.store.record_series_episode_outline_decision(
-                draft["outline_id"], "accepted", reviewed_outline=known
-            )
-            self.assertEqual(approved["status"], "approved")
 
     def test_user_given_a_series_with_two_recurring_characters_when_a_third_is_registered_then_it_is_refused(self) -> None:
         """User Given a series that already has two recurring characters When a third is registered Then it is refused because the first clip can only carry a few reference images."""

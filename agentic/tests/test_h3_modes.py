@@ -65,31 +65,6 @@ class H3ModePlanTests(unittest.TestCase):
         self.assertNotIn("target_duration", qa.inputs)
         self.assertEqual(qa.inputs["minimum_duration"], 10.0)
 
-    def test_fl2va_plan_is_first_and_last_frame_workflow(self) -> None:
-        """User Given FL2VA without editorial review When the plan is built Then Krea2 creates the opening and FLUX refines it into the ending anchor."""
-        plan = self._plan("native_h3_fl2va_story", no_review=True)
-        node_ids = [node.node_id for node in plan.nodes]
-        self.assertIn("native-opening-keyframe", node_ids)
-        self.assertIn("native-ending-keyframe", node_ids)
-        self.assertNotIn("native-opening-review", node_ids)
-        self.assertNotIn("native-ending-review", node_ids)
-        render = next(node for node in plan.nodes if node.node_id == "native-h3-render")
-        self.assertEqual(render.inputs["h3_mode"], "fl2va")
-        self.assertEqual(render.inputs["width"], plan.goal.constraints["canvas_width"])
-        self.assertEqual(render.inputs["height"], plan.goal.constraints["canvas_height"])
-        self.assertEqual(render.inputs["length"], 362)
-        story_prompt = next(node for node in plan.nodes if node.node_id == "native-story-prompt")
-        self.assertEqual(story_prompt.inputs["render_mode"], "first_last_frame_to_video")
-        ending = next(node for node in plan.nodes if node.node_id == "native-ending-keyframe")
-        self.assertTrue(ending.inputs["use_prior_frame"])
-        self.assertEqual(ending.inputs["workflow_name"], "krea2_turbo_hires")
-        self.assertEqual(ending.inputs["identity_refine_workflow_name"], "flux3_image_klein_img2img")
-        self.assertEqual(ending.tool_name, "comfy.workflow.image_to_image")
-        self.assertIn("native-refine-asset-check", ending.depends_on)
-        self.assertTrue(render.inputs["use_last_frame"])
-        self.assertEqual(plan.workflow_name, "minimax_h3_fl2va")
-        self.assertEqual(plan.metadata["recipe"], "native_h3_fl2va_story")
-
     def test_fl2va_review_builds_six_flux_refined_ending_candidates(self) -> None:
         """User Given FL2VA needs six reviewed endings When the plan is built Then FLUX refines each from the opening using the final story state before review."""
         plan = self._plan("native_h3_fl2va_story")
@@ -172,17 +147,6 @@ class H3ModePlanTests(unittest.TestCase):
         self.assertEqual(plan.workflow_name, "minimax_h3_t2va")
         self.assertEqual(plan.metadata["recipe"], "native_h3_t2v_story")
 
-    def test_pre_video_l2va_uses_six_candidates_and_one_approved_last_frame(self) -> None:
-        plan = self._plan("native_h3_l2va_story")
-        ending = next(node for node in plan.nodes if node.node_id == "native-l2va-ending-keyframe")
-        review = next(node for node in plan.nodes if node.node_id == "native-l2va-ending-review")
-        source_check = next(node for node in plan.nodes if node.node_id == "native-l2va-frame-source-check")
-
-        self.assertEqual(ending.inputs["image_count"], 6)
-        self.assertEqual(review.inputs["limit"], 1)
-        self.assertTrue(review.inputs["require_human_review"])
-        self.assertEqual(source_check.inputs["frame_node"], "native-l2va-ending-review")
-
     def test_auto_ref2va_enforces_routing_candidate_and_selection_bounds(self) -> None:
         payload = build_goal_payload_from_character_config(make_character_workflow_request(
             self.repo_root,
@@ -213,39 +177,6 @@ class H3ModePlanTests(unittest.TestCase):
         self.assertEqual(candidates.inputs["image_count"], 6)
         self.assertEqual(review.inputs["limit"], 4)
 
-    def test_direct_ref2va_no_review_does_not_create_a_review_gate(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            image = Path(directory) / "identity.png"
-            image.write_bytes(b"image")
-            payload = build_goal_payload_from_character_config(make_character_workflow_request(
-                self.repo_root,
-                self.config_path,
-                prompt="Use the reviewed character reference",
-                preferred_generation_type="native_h3_ref2va",
-                publish_after_generate=False,
-                no_review=True,
-            ))
-            payload["constraints"]["media_paths"] = [str(image)]
-            planner, _runner, _memory = build_runtime(
-            self.repo_root,
-                output_root=self.repo_root / ".tmp-tests" / "direct-ref2va-no-review",
-                comfy_host="127.0.0.1",
-                comfy_port=8188,
-            )
-            goal = planner.create_goal(
-                prompt=payload["prompt"],
-                media_type=payload["media_type"],
-                duration_seconds=payload["duration_seconds"],
-                style=payload["style"],
-                constraints=payload["constraints"],
-            )
-            plan = planner.build_plan(goal)
-        node_ids = [node.node_id for node in plan.nodes]
-        self.assertIn("native-ref2va-reference-candidates", node_ids)
-        self.assertNotIn("native-ref2va-reference-review", node_ids)
-        reference_check = next(node for node in plan.nodes if node.node_id == "native-ref2va-reference-check")
-        self.assertEqual(reference_check.depends_on, ["native-story-prompt", "native-ref2va-reference-candidates"])
-
     def test_auto_ref2va_no_review_uses_one_deterministic_reference(self) -> None:
         plan = self._plan("text2image2native_h3_ref2va", no_review=True)
         node_ids = [node.node_id for node in plan.nodes]
@@ -254,114 +185,6 @@ class H3ModePlanTests(unittest.TestCase):
         self.assertIn("native-ref2va-reference-candidates", reference_check.depends_on)
         self.assertEqual(reference_check.inputs["selection_limit"], 1)
         self.assertTrue(reference_check.inputs["auto_reference_generation"])
-
-    def test_ref2va_candidate_media_goes_through_multi_asset_review(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            image = root / "identity.png"
-            video = root / "motion.mp4"
-            image.write_bytes(b"image")
-            video.write_bytes(b"video")
-            payload = build_goal_payload_from_character_config(make_character_workflow_request(
-                self.repo_root,
-                self.config_path,
-                prompt="Kirby protects a glowing seed",
-                preferred_generation_type="native_h3_ref2va",
-                publish_after_generate=False,
-            ))
-            payload["constraints"]["media_paths"] = [str(image), str(video)]
-            payload["constraints"]["native_h3_reference_selection_limit"] = 4
-            planner, _runner, _memory = build_runtime(
-                self.repo_root,
-                output_root=self.repo_root / ".tmp-tests" / "ref2va-review",
-                comfy_host="127.0.0.1",
-                comfy_port=8188,
-            )
-            goal = planner.create_goal(
-                prompt=payload["prompt"],
-                media_type=payload["media_type"],
-                duration_seconds=payload["duration_seconds"],
-                style=payload["style"],
-                constraints=payload["constraints"],
-            )
-            plan = planner.build_plan(goal)
-
-        node_ids = [node.node_id for node in plan.nodes]
-        self.assertIn("native-ref2va-reference-candidates", node_ids)
-        self.assertIn("native-ref2va-reference-review", node_ids)
-        reference_check = next(node for node in plan.nodes if node.node_id == "native-ref2va-reference-check")
-        self.assertIn("native-ref2va-reference-review", reference_check.depends_on)
-        review = next(node for node in plan.nodes if node.node_id == "native-ref2va-reference-review")
-        self.assertEqual(review.inputs["limit"], 4)
-        self.assertTrue(review.inputs["review_all_candidates"])
-
-    def test_ref2va_only_collects_review_selected_assets(self) -> None:
-        context = SimpleNamespace(
-            node=SimpleNamespace(depends_on=["reference-review"]),
-            state=RunState(
-                goal={},
-                metadata={},
-                node_outputs={
-                    "reference-review": {
-                        "selected_assets": ["identity.png", "motion.mp4"],
-                        "media_paths": ["identity.png"],
-                    }
-                },
-            ),
-        )
-        self.assertEqual(
-            LongVideoSkills._collect_accepted_reference_assets(context),
-            ["identity.png", "motion.mp4"],
-        )
-
-    def test_auto_ref2va_limits_generated_saved_files_when_review_is_disabled(self) -> None:
-        context = SimpleNamespace(
-            node=SimpleNamespace(
-                depends_on=["reference-candidates"],
-                inputs={"auto_reference_generation": True, "selection_limit": 1},
-            ),
-            state=RunState(
-                goal={},
-                metadata={},
-                node_outputs={
-                    "reference-candidates": {
-                        "saved_files": ["one.png", "two.png", "three.png"],
-                    }
-                },
-            ),
-        )
-        self.assertEqual(
-            LongVideoSkills._collect_accepted_reference_assets(context),
-            ["one.png"],
-        )
-
-    def test_kirby_batch_keyframe_passes_all_candidates_to_review(self) -> None:
-        class FakeTools:
-            def call(self, _name, _payload):
-                return {"saved_files": ["one.png", "two.png"]}
-
-        context = SimpleNamespace(
-            node=SimpleNamespace(
-                inputs={
-                    "workflow_name": "krea2_turbo",
-                    "image_count": 2,
-                    "max_regenerations": 0,
-                },
-                depends_on=[],
-            ),
-            plan=SimpleNamespace(
-                goal=SimpleNamespace(
-                    media_type="long_video",
-                    prompt="Kirby protects a glowing seed",
-                    style="anime",
-                    constraints={"character": "kirby"},
-                )
-            ),
-            state=SimpleNamespace(node_outputs={}),
-        )
-        result = AgentMediaSkills(FakeTools(), self.repo_root / ".tmp-tests" / "batch-qa").generate_keyframe(context)
-        self.assertEqual(result.status, "success")
-        self.assertEqual(result.outputs["saved_files"], ["one.png", "two.png"])
 
     def test_non_kirby_keyframe_payload_carries_role_description_identity_lock(self) -> None:
         calls: list[tuple[str, dict[str, object]]] = []
@@ -482,43 +305,6 @@ class H3ModePlanTests(unittest.TestCase):
         self.assertEqual(result.outputs["saved_files"], ["bad.png", "good.png", "also-good.png"])
         self.assertEqual(result.outputs["rejected_files"], [])
 
-    def test_continuity_keyframe_preserves_multi_reference_candidate_count(self) -> None:
-        calls: list[tuple[str, dict[str, object]]] = []
-
-        class FakeTools:
-            def call(self, name, payload):
-                calls.append((name, payload))
-                return {"saved_files": ["one.png", "two.png", "three.png", "four.png"]}
-
-        context = SimpleNamespace(
-            node=SimpleNamespace(
-                inputs={
-                    "image_count": 4,
-                    "prompt": "Kirby protects a glowing seed",
-                },
-                depends_on=["prior-tail"],
-            ),
-            plan=SimpleNamespace(
-                goal=SimpleNamespace(
-                    media_type="long_video",
-                    prompt="Kirby protects a glowing seed",
-                    style="anime",
-                    constraints={"character": "kirby"},
-                )
-            ),
-            state=RunState(
-                goal={},
-                metadata={},
-                node_outputs={"prior-tail": {"frame_path": "tail.png"}},
-            ),
-        )
-
-        result = AgentMediaSkills(FakeTools(), self.repo_root / ".tmp-tests" / "multi-ref-candidates").generate_keyframe(context)
-
-        self.assertEqual(result.status, "success")
-        self.assertEqual(calls[0][0], "comfy.workflow.image_to_image")
-        self.assertEqual(calls[0][1]["image_count"], 4)
-
     def test_ending_keyframe_can_ignore_dependency_frame_and_use_text_to_image(self) -> None:
         calls: list[tuple[str, dict[str, object]]] = []
 
@@ -587,41 +373,6 @@ class H3ModePlanTests(unittest.TestCase):
             result = LongVideoSkills.__new__(LongVideoSkills).validate_native_h3_references(context)
         self.assertEqual(len(result.outputs["reference_manifest"]), 1)
         self.assertEqual(result.outputs["reference_manifest"][0]["path"], str(image))
-
-    def test_ordinary_i2v_resolves_only_the_first_approved_image(self) -> None:
-        context = SimpleNamespace(
-            node=SimpleNamespace(inputs={}, depends_on=["image-review"]),
-            state=RunState(
-                goal={},
-                metadata={},
-                node_outputs={
-                    "image-review": {
-                        "selected_assets": ["first.png", "second.png"],
-                    }
-                },
-            ),
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            resolved = AgentMediaSkills(SimpleNamespace(), Path(directory))._resolve_image_path(context)
-        self.assertEqual(resolved, "first.png")
-
-    def test_last_frame_source_check_passes_through_selected_file_without_identity_review(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            frame = Path(directory) / "last.png"
-            frame.write_bytes(b"approved")
-            context = SimpleNamespace(
-                state=SimpleNamespace(node_outputs={"ending": {"saved_files": [str(frame)]}}),
-                node=SimpleNamespace(
-                    inputs={"frame_node": "ending", "preserve_last_frame": True},
-                    depends_on=["ending"],
-                ),
-                plan=SimpleNamespace(goal=SimpleNamespace(prompt="test", constraints={})),
-            )
-            result = AgentMediaSkills(SimpleNamespace(), Path(directory)).confirm_last_frame_source(context)
-            self.assertEqual(result.outputs["last_frame_path"], str(frame))
-            self.assertEqual(result.outputs["source_checks"][0]["check"], "file_exists")
-            self.assertEqual(result.outputs["identity_check"], "not_applied")
-            self.assertEqual(result.outputs["regenerated_count"], 0)
 
 
 

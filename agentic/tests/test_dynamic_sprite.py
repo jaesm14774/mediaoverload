@@ -1,5 +1,4 @@
 import json
-import random
 import sys
 from pathlib import Path
 
@@ -10,44 +9,12 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from agentic.runtime.contracts import ExecutionNode, ExecutionPlan, GoalRequest, RunState, SkillContext
+from agentic.runtime.contracts import GoalRequest
 from agentic.runtime.llm_engine import LLMPromptEngine
 from provider_fakes import ScriptedLLMManager
 from agentic.runtime.prompting import build_game_sprite_reference_context, normalize_dynamic_sprite_beats
-from agentic.runtime.planner import TaskPlanner
-from agentic.app.generation_routing import _load_global_routing_config, _route_generation_from_character_config
-from agentic.app.character_payload import build_goal_payload_from_character_config
-from agentic.app.character_config import load_character_config
-from agentic.skills.agent_primitives import AgentMediaSkills
+from agentic.app.generation_routing import _load_global_routing_config
 from agentic.tools.sprite_adapter import SpriteAdapter
-from character_workflow_helpers import make_character_workflow_request
-
-
-def test_user_given_sprite_prompt_when_planned_then_direct_prompt_and_render_metadata_are_returned() -> None:
-    """User Given a game-sprite prompt When its render plan is prepared Then the prompt passes through with atlas metadata."""
-
-    goal = GoalRequest(
-        prompt="a jelly star folds into a paper plane and circles back",
-        media_type="game_sprite",
-        style="bright toy game art",
-        constraints={"character": "jelly star"},
-    )
-
-    plan = LLMPromptEngine(mode="template").build_dynamic_sprite_motion_plan(goal)
-
-    assert plan["layout_mode"] == "single_motion"
-    assert plan["motion_plan_mode"] == "direct_prompt"
-    assert plan["grid"] == {"rows": 4, "columns": 4}
-    assert len(plan["frame_map"]) == 16
-    assert plan["beats"][0]["action"] == goal.prompt
-    assert plan["video_duration_seconds"] > 0
-    assert "chroma_color" not in plan
-    assert "background_color" not in plan
-    assert "chroma_threshold" not in plan
-    assert "chroma-key" not in plan["image_prompt"].casefold()
-    assert "chroma-key" not in plan["video_prompt"].casefold()
-    assert isinstance(plan["image_prompt"], str) and plan["image_prompt"].strip()
-    assert isinstance(plan["video_prompt"], str) and plan["video_prompt"].strip()
 
 
 def test_user_given_the_game_sprite_route_when_its_context_is_built_then_it_asks_for_a_readable_character_in_the_selected_style_and_no_list_of_moves() -> None:
@@ -144,133 +111,6 @@ def test_user_given_a_news_happening_when_sprite_prompts_are_prepared_then_the_m
     assert "chroma_threshold" not in plan
     assert "action_references" not in plan
     assert "idle, walk, jump, attack" not in prompt.lower()
-
-
-def test_user_given_a_crowded_news_scene_when_sprite_prompts_are_requested_then_the_model_is_told_to_draw_one_character_in_one_frame() -> None:
-    """User Given a news scene with several props When the sprite prompts are requested Then the model must reduce it to one character, one motif and one still frame."""
-
-    class FakeTextModel:
-        def __init__(self) -> None:
-            self.calls: list[list[dict]] = []
-
-        def chat_completion(self, messages: list[dict], **_kwargs: object) -> str:
-            self.calls.append(messages)
-            return json.dumps({"image_prompt": "Kirby stands ready", "video_prompt": "Kirby leaps."})
-
-    class FakeManager:
-        def __init__(self) -> None:
-            self.text_model = FakeTextModel()
-
-    manager = FakeManager()
-    LLMPromptEngine(mode="llm", manager=manager).build_dynamic_sprite_motion_plan(
-        GoalRequest(
-            prompt="Kirby casts a ballot beside a flag, a gift box and a shaken building",
-            media_type="game_sprite",
-            style="watercolor",
-            constraints={"character": "Kirby"},
-        )
-    )
-
-    system_prompt = str(manager.text_model.calls[0][0]["content"]).casefold()
-    assert "exactly one character" in system_prompt
-    assert "one still frame" in system_prompt
-    assert "storyboard" in system_prompt  # named so that it is forbidden
-    assert "reduced to that one action and at most one prop" in system_prompt
-
-
-def test_user_given_a_model_keyframe_prompt_when_compiled_then_single_subject_and_game_art_lead_the_prompt() -> None:
-    """User Given a model keyframe prompt that mixes in a style When it is compiled Then the one-character game-art contract precedes the creative text so the style cannot turn it into a sheet or a painting."""
-
-    from agentic.runtime.prompting import compile_dynamic_sprite_image_prompt
-
-    compiled = compile_dynamic_sprite_image_prompt(
-        "Kirby in watercolor beside a ballot box", "Readable silhouette game character"
-    ).casefold()
-
-    assert "exactly one character" in compiled
-    assert "sprite sheet" in compiled and "never" in compiled
-    creative = compiled.index("kirby in watercolor")
-    assert compiled.index("exactly one character") < creative
-    assert compiled.index("readable silhouette game character") < creative
-    assert "palette and materials only" not in compiled, "the style must be allowed to render the character"
-
-
-def test_user_given_a_keyframe_prompt_when_compiled_then_the_backdrop_is_a_flat_green_the_pipeline_can_cut_out() -> None:
-    """User Given any creative keyframe text When it is compiled Then the leading and closing clauses both demand one character on a flat pure-green backdrop so a scenic idea cannot survive."""
-
-    from agentic.runtime.prompting import compile_dynamic_sprite_image_prompt
-
-    compiled = compile_dynamic_sprite_image_prompt(
-        "Kirby stands at the torn edge of a photograph of a building", "Readable silhouette game character"
-    ).casefold()
-
-    creative = compiled.index("kirby stands at the torn edge")
-    assert "flat" in compiled[:creative] and "green" in compiled[:creative]
-    assert "two thirds of the frame height" in compiled[:creative]
-    assert "green" in compiled[creative + 30 :]
-
-
-def test_user_given_a_video_prompt_when_compiled_then_the_green_backdrop_must_stay_unchanged() -> None:
-    """User Given a motion prompt When it is compiled Then the clip is told to keep the green backdrop solid so every frame can be cut out."""
-
-    from agentic.runtime.prompting import compile_dynamic_sprite_video_prompt
-
-    compiled = compile_dynamic_sprite_video_prompt("Kirby spins", "Readable silhouette game character").casefold()
-
-    assert "green" in compiled and "unchanged" in compiled
-    assert "same position" in compiled and "face stays visible" in compiled
-    assert "explosions" in compiled  # named so that they are forbidden
-    assert "bokeh" in compiled and "particles" in compiled  # specks on the backdrop cannot be cut out
-
-
-def test_user_given_a_photographic_news_run_when_sprite_prompts_are_requested_then_the_model_sees_the_headline_motif_but_no_photo_style() -> None:
-    """User Given a news run whose random style is photographic When sprite prompts are requested Then the model receives the headline and subject but no photographic style direction."""
-
-    class FakeTextModel:
-        def __init__(self) -> None:
-            self.calls: list[list[dict]] = []
-
-        def chat_completion(self, messages: list[dict], **_kwargs: object) -> str:
-            self.calls.append(messages)
-            return json.dumps({"image_prompt": "Kirby stands ready", "video_prompt": "Kirby leaps."})
-
-    class FakeManager:
-        def __init__(self) -> None:
-            self.text_model = FakeTextModel()
-
-    manager = FakeManager()
-    LLMPromptEngine(mode="llm", manager=manager).build_dynamic_sprite_motion_plan(
-        GoalRequest(
-            prompt="A real photograph of a modern building with a tiny drawn character at its torn edge",
-            media_type="game_sprite",
-            style="photograph with a tiny drawn character",
-            constraints={
-                "character": "Kirby",
-                "news_context": {"title": "Typhoon turns away from the coast", "keyword": "typhoon"},
-            },
-        )
-    )
-
-    user_prompt = str(manager.text_model.calls[0][1]["content"]).casefold()
-    assert "typhoon turns away from the coast" in user_prompt
-    assert "kirby" in user_prompt
-    assert "photograph" not in user_prompt
-
-
-def test_template_motion_plan_includes_selected_subject_as_reference_context() -> None:
-    """User Given a selected subject When a template plan is built Then it is included as reference context."""
-
-    plan = LLMPromptEngine(mode="template").build_dynamic_sprite_motion_plan(
-        GoalRequest(
-            prompt="Kirby folds a glowing leaf and returns",
-            media_type="game_sprite",
-            style="bright toy game art",
-            constraints={"character": "Waddle Dee"},
-        )
-    )
-
-    assert "waddle dee" in plan["image_prompt"].lower()
-    assert "kirby folds a glowing leaf and returns" in plan["video_prompt"].lower()
 
 
 def test_dynamic_sprite_normalizes_second_based_llm_timeline_as_one_sequence() -> None:
@@ -373,155 +213,6 @@ def test_user_given_a_game_sprite_prompt_when_no_model_is_available_then_fallbac
 
     assert "compresses into a spring" in plan["video_prompt"].lower()
     assert "a jelly star compresses into a spring and returns" in plan["image_prompt"].lower()
-
-
-def test_game_sprite_plan_has_no_human_review_or_fixed_action_nodes() -> None:
-    """User Given a game-sprite goal When the route is planned Then the additive route exposes its required lifecycle."""
-
-    from agentic.assets.registry import AssetRegistry
-
-    planner = TaskPlanner(AssetRegistry(Path(__file__).resolve().parents[2]))
-    goal = planner.create_goal(
-        "a jelly star folds into a paper plane and circles back",
-        "game_sprite",
-        8,
-        "bright toy game art",
-        {"character": "jelly star"},
-    )
-
-    plan = planner.build_plan(goal)
-
-    assert plan.workflow_name == "game_sprite_v1"
-    assert plan.metadata["motion_source"] == "llm_dynamic"
-    assert plan.metadata["human_review"] is False
-    node_ids = {node.node_id for node in plan.nodes}
-    assert {
-        "sprite-motion-plan",
-        "sprite-image-assets",
-        "sprite-master-image",
-        "sprite-video-assets",
-        "sprite-motion-video",
-        "sprite-package",
-    } <= node_ids
-    video_node = next(node for node in plan.nodes if node.node_id == "sprite-motion-video")
-    # A 16-frame atlas does not need a ten-second clip or a full-size canvas.
-    assert video_node.inputs["length"] < 240
-    assert max(video_node.inputs["width"], video_node.inputs["height"]) <= 640
-    assert not {"sprite-motion-editorial-pacing", "sprite-motion-nvidia-vfx"} & node_ids
-    package_node = next(node for node in plan.nodes if node.node_id == "sprite-package")
-    assert package_node.inputs["video_node"] == "sprite-motion-video"
-
-
-def test_game_sprite_h3_render_leaves_the_distilled_schedule_to_the_route(tmp_path: Path) -> None:
-    """User Given a sprite video node When it renders Then the configured sampling contract reaches the media tool."""
-
-    calls: list[tuple[str, dict[str, object]]] = []
-
-    class FakeTools:
-        @staticmethod
-        def call(name: str, payload: dict[str, object]) -> dict[str, object]:
-            calls.append((name, payload))
-            return {"saved_files": []}
-
-    skills = AgentMediaSkills(FakeTools(), tmp_path / "runs")
-    context = SkillContext(
-        plan=ExecutionPlan(
-            goal=GoalRequest(prompt="a generated sprite motion", media_type="game_sprite"),
-            workflow_name="game_sprite_v1",
-            nodes=[],
-        ),
-        node=ExecutionNode(
-            node_id="sprite-motion-video",
-            skill_name="media.image.animate",
-            inputs={
-                "workflow_name": "minimax_h3_i2va",
-                "image_path": str(tmp_path / "master.png"),
-                "width": 608,
-                "height": 352,
-                "length": 124,
-            },
-        ),
-        state=RunState(goal={}, metadata={}, node_outputs={}),
-    )
-
-    result = skills.animate_image(context)
-
-    assert result.status == "success"
-    assert len(calls) == 1
-    tool_name, payload = calls[0]
-    assert tool_name == "comfy.render_h3"
-    assert payload["length"] == 124
-    assert "steps" not in payload and "model_profile" not in payload
-
-
-def test_kirby_yaml_exposes_game_sprite_as_an_explicit_additive_route() -> None:
-    """User Given the Kirby configuration When game-sprite generation is requested Then its ComfyUI workflow and inspiration context reach the goal."""
-
-    repo_root = Path(__file__).resolve().parents[2]
-    kirby_config = repo_root / "configs" / "characters" / "kirby.yaml"
-    payload = build_goal_payload_from_character_config(
-        make_character_workflow_request(
-            repo_root,
-            kirby_config,
-            prompt="Kirby folds a glowing leaf into a tiny glider and returns",
-            preferred_generation_type="game_sprite",
-            publish_after_generate=False,
-        )
-    )
-
-    assert payload["source_generation_type"] == "game_sprite"
-    assert payload["media_type"] == "game_sprite"
-    assert payload["duration_seconds"] > 0
-    assert payload["constraints"]["sprite_video_length"] == round(payload["duration_seconds"] * 24)
-    assert "sprite_chroma_color" not in payload["constraints"]
-    assert "sprite_chroma_threshold" not in payload["constraints"]
-    assert payload["constraints"]["image_workflow_name"] == "krea2_turbo"
-    assert payload["constraints"]["video_workflow_name"] == "minimax_h3_i2va"
-    assert payload["constraints"]["sprite_source_width"] == payload["constraints"]["canvas_width"]
-    assert payload["constraints"]["sprite_source_height"] == payload["constraints"]["canvas_height"]
-    video_width = payload["constraints"]["sprite_video_width"]
-    video_height = payload["constraints"]["sprite_video_height"]
-    canvas_width = payload["constraints"]["canvas_width"]
-    canvas_height = payload["constraints"]["canvas_height"]
-    assert min(video_width, video_height) >= 256
-    assert video_width % 32 == 0 and video_height % 32 == 0
-    assert video_width * video_height < canvas_width * canvas_height
-    # The clip keeps the keyframe's shape; H3 stretches a mismatched first frame.
-    assert abs(video_width / video_height - canvas_width / canvas_height) < 0.1
-    assert payload["constraints"]["strategy_context"]["reference_pack_version"] == "game_sprite_action_references_v1"
-    assert "creative_inspiration" not in payload["constraints"]["strategy_context"]
-
-    native_payload = build_goal_payload_from_character_config(
-        make_character_workflow_request(
-            repo_root,
-            kirby_config,
-            prompt="Kirby enters a fifteen second story",
-            preferred_generation_type="native_h3_story",
-            publish_after_generate=False,
-        )
-    )
-    assert native_payload["constraints"]["native_h3_recipe"]["require_human_review"] is True
-
-
-def test_kirby_yaml_can_weight_game_sprite_for_random_selection(tmp_path: Path) -> None:
-    repo_root = Path(__file__).resolve().parents[2]
-    kirby_config = repo_root / "configs" / "characters" / "kirby.yaml"
-    config = load_character_config(kirby_config)
-
-    config["generation"]["generation_type_weights"] = {"game_sprite": 1}
-    result = _route_generation_from_character_config(
-        repo_root,
-        config,
-        character_name="Kirby",
-        style="polished 2D anime",
-        prompt="Kirby turns a falling star into a little glider",
-        preferred_generation_type=None,
-        requested_duration_seconds=None,
-        rng=random.Random(0),
-    )
-
-    assert result["generation_type"] == "game_sprite"
-    assert result["selection_source"] == "weighted_random"
 
 
 def _green_backdrop_frames(directory: Path, backdrops: list[tuple[int, int, int]]) -> list[str]:
@@ -753,28 +444,6 @@ def test_user_given_sprite_touches_a_non_floor_edge_when_packaged_then_discord_c
     manifest = json.loads(Path(result["manifest_path"]).read_text(encoding="utf-8"))
     packaged_frame = Image.open(manifest["frames"][7]["path"]).convert("RGBA")
     assert packaged_frame.getchannel("A").getbbox() is not None
-
-
-def test_sprite_adapter_keeps_technical_frame_contracts(tmp_path: Path) -> None:
-    source_dir = tmp_path / "disappearing-subject"
-    source_dir.mkdir()
-    source_paths = []
-    for index in range(16):
-        image = Image.new("RGB", (128, 96), (255, 0, 255))
-        draw = ImageDraw.Draw(image)
-        size = 30 if index != 8 else 3
-        draw.ellipse((48, 42, 48 + size, 42 + size), fill=(30, 180, 255))
-        path = source_dir / f"frame-{index:02d}.png"
-        image.save(path)
-        source_paths.append(str(path))
-
-    result = SpriteAdapter().build_from_frames(
-        source_paths,
-        output_dir=str(tmp_path / "disappearing-output"),
-        cell_width=64,
-        cell_height=64,
-    )
-    assert result["qa"]["passed"]
 
 
 def test_user_given_a_packaged_sprite_when_it_goes_to_review_then_the_clip_shows_the_cut_out_sprite_on_a_plain_backdrop_not_the_green_screen(

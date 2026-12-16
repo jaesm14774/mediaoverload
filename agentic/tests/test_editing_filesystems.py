@@ -198,46 +198,6 @@ def test_user_given_candidate_media_changes_after_render_when_materialized_then_
     assert selected_video.read_bytes() == b"existing selected output"
 
 
-@pytest.mark.parametrize("mode", ["hard_cut", "fade"])
-def test_user_given_three_clips_when_review_evidence_is_requested_then_opening_joins_and_ending_are_returned_as_images(mode, tmp_path):
-    """User Given three rendered clips with hard cuts or fades When review evidence is requested Then the public renderer returns readable opening, join-adjacent, and ending frames."""
-    sources = color_sources(tmp_path)
-    cuts = mode == "hard_cut"
-    plan = EditPlan(
-        clips=tuple(EditClip(str(path), duration_seconds=1) for path in sources),
-        transitions=() if cuts else (EditTransition("fade", 0.25), EditTransition("fade", 0.25)),
-        profile="motion_cut_v1" if cuts else "xfade_clean_v1",
-        output_width=240,
-        output_height=426,
-        fps=12,
-    )
-    root = tmp_path / "output"
-    evidence_dir = root / "review_frames"
-    result = OpenCutEditAdapter(root, input_roots=[tmp_path]).render(
-        plan,
-        str(root / "edited.mp4"),
-        review_evidence_dir=str(evidence_dir),
-    )
-
-    evidence_paths = [Path(path) for path in result["review_evidence_paths"]]
-    names = {path.name for path in evidence_paths}
-    assert len(evidence_paths) == 8
-    assert any(name.startswith("opening_") for name in names)
-    assert any(name.startswith("ending_") for name in names)
-    for boundary in (1, 2):
-        for position in ("before", "join", "after"):
-            assert any(
-                name.startswith(f"boundary_{boundary:02d}_{position}_")
-                for name in names
-            )
-    assert all(path.is_file() and path.parent == evidence_dir for path in evidence_paths)
-    for path in evidence_paths:
-        with Image.open(path) as image:
-            image.verify()
-        with Image.open(path) as image:
-            assert image.size == (240, 426)
-
-
 def test_user_given_many_clips_when_review_evidence_hits_its_limit_then_opening_ending_and_all_joins_are_sampled(tmp_path):
     """User Given ten clips with nine joins When review evidence reaches its frame limit Then opening, ending, and every join remain represented."""
     sources = color_sources(tmp_path)

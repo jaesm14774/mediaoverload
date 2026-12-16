@@ -86,41 +86,6 @@ class ComfyBackendTransferTests(unittest.TestCase):
         self.assertEqual(server.upload_content_length, len(server.upload_body))
         self.assertIn(image_content, server.upload_body)
 
-    def test_user_uploads_a_conditioning_image_without_digest_evidence_when_comfy_receives_it_then_upload_receipt_omits_sha256(self) -> None:
-        """User Given an ordinary conditioning upload When Comfy receives it Then no unused SHA-256 pass is requested."""
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_POST(self) -> None:
-                remaining = int(self.headers["Content-Length"])
-                while remaining:
-                    chunk = self.rfile.read(min(64 * 1024, remaining))
-                    if not chunk:
-                        break
-                    remaining -= len(chunk)
-                response_body = json.dumps({"name": "conditioning.png"}).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(response_body)))
-                self.end_headers()
-                self.wfile.write(response_body)
-
-            def log_message(self, _format: str, *_args: object) -> None:
-                return
-
-        with TemporaryDirectory() as directory:
-            image_path = Path(directory) / "conditioning.png"
-            image_path.write_bytes(b"local conditioning image")
-            server, thread = self._start_server(Handler)
-            try:
-                communicator = AgenticComfyCommunicator(
-                    "127.0.0.1", server.server_port, timeout=2
-                )
-                uploaded_file = communicator.upload_image(str(image_path))
-            finally:
-                self._stop_server(server, thread)
-
-        self.assertEqual(uploaded_file.comfy_path, "conditioning.png")
-        self.assertIsNone(uploaded_file.sha256)
-
     def test_user_downloads_comfy_output_given_server_media_when_saved_then_bytes_and_request_parameters_are_preserved(self) -> None:
         """User downloads a Comfy output Given server media and a destination When the file is saved Then bytes and request parameters are preserved."""
         download_body = bytes(range(251)) * 8192

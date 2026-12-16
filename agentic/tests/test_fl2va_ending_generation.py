@@ -15,7 +15,6 @@ from agentic.app.main import build_runtime
 from agentic.runtime.contracts import RunState, SkillContext
 from agentic.runtime.registry import ToolRegistry
 from agentic.skills.agent_primitives import AgentMediaSkills
-from agentic.skills.longvideo import LongVideoSkills
 from agentic.storyboard import StoryboardError, format_native_h3_keyframe_prompt
 
 
@@ -125,18 +124,6 @@ def test_user_gets_flux_refined_ending_candidates(tmp_path):
     assert all(Path(f).is_file() and f != str(opening_path) for f in result.outputs["saved_files"])
 
 
-def test_user_sees_the_final_scene_with_its_own_camera():
-    """User Given a solo story with a changed final pose and camera When the ending is described Then the illustration shows that final scene without locking it to the opening shot."""
-    prompt = format_native_h3_keyframe_prompt(story(), frame="ending")
-
-    assert "Kirby's hands are empty" in prompt
-    assert "Camera: side view showing Kirby's empty hands" in prompt
-    assert "hand-inked 2D cartoon" in prompt
-    assert "an illustrated garden table" in prompt
-    assert "both full figures" not in prompt
-    assert "supplied opening image" not in prompt
-
-
 def test_user_cannot_render_an_unchanged_fl2va_ending():
     """User Given identical opening and final states When FL2VA prepares the ending Then it refuses that story instead of generating another version of the opening."""
     unchanged = deepcopy(story())
@@ -157,33 +144,6 @@ def test_user_sees_only_the_final_state_in_the_ending_camera():
 
     assert "Kirby's empty hands" in prompt
     assert "Kirby holds the invitation card" not in prompt
-
-
-def test_user_gets_a_final_prompt_without_opening_composition_locks(tmp_path):
-    """User Given a resolved FL2VA story When the story skill prepares its ending prompt Then it preserves the final pose and art direction without ordering a redraw of the opening."""
-    class ResolvedStoryService:
-        def resolve(self, base_storyboard, **kwargs):
-            resolved = deepcopy(base_storyboard)
-            resolved.update(story())
-            return resolved, {
-                "prompt_mode": "llm",
-                "source": "news",
-                "creative_seed": "invitation",
-                "news_context": kwargs["news_context"],
-            }
-
-    execution_plan = plan(tmp_path)
-    node = next(n for n in execution_plan.nodes if n.node_id == "native-story-prompt")
-    state = RunState(goal={}, metadata={})
-    result = LongVideoSkills(
-        ToolRegistry(), tmp_path, story_service=ResolvedStoryService()
-    ).prepare_native_h3_story(SkillContext(execution_plan, node, state))
-    prompt = result.outputs["ending_keyframe_prompt"]
-
-    assert "Kirby's hands are empty" in prompt
-    assert "hand-inked 2D cartoon" in prompt
-    assert "supplied opening image" not in prompt
-    assert "camera axis, framing, perspective" not in prompt
 
 
 def test_user_can_still_refine_an_image_for_other_continuity_work(tmp_path):

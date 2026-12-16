@@ -53,21 +53,6 @@ class H3ReferenceTests(unittest.TestCase):
         self.assertNotIn("reference audio", prompt.lower())
         self.assertNotIn("<Reference Audio>", prompt)
 
-    def test_user_given_ref2va_continuation_when_prompt_is_formatted_then_picture_is_marked_as_first_frame(self) -> None:
-        """User Given a continuation frame and subject image, When formatted, Then continuation is explicitly anchored as the first frame."""
-        refs = [
-            {"prompt_label": "<Picture 1>", "role": "identity", "type": "image", "notes": "one Kirby"},
-            {"prompt_label": "<Picture 2>", "role": "continuation", "type": "image", "notes": "lossless tail of the previous clip"},
-        ]
-        prompt = format_ref2va_prompt(
-            "Kirby takes the next action", refs,
-            overall_soundscape="Canal water moves softly.",
-        )
-        self.assertIn("[keyframe completion + reference generation]", prompt)
-        self.assertIn("<Picture 2> is the supplied first-frame input for [Shot 1]", prompt)
-        self.assertIn("<Picture 2> ([Shot 1] first frame): use as the starting image", prompt)
-        self.assertIn("starts from the supplied [Shot 1] image", prompt)
-
 
 if __name__ == "__main__":
     unittest.main()

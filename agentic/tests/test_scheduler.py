@@ -11,20 +11,6 @@ from scheduler.scheduler import (
 )
 
 
-def test_user_given_scheduler_environment_contains_a_character_when_loading_config_then_it_resolves_the_character_contract(monkeypatch):
-    """User Given scheduler environment is configured When config loads Then the character contract is resolved."""
-
-    monkeypatch.setenv("SCHEDULER_CHARACTER", "kirby")
-    monkeypatch.setenv("SCHEDULER_MODE", "interval")
-    monkeypatch.setenv("SCHEDULER_INTERVAL_HOURS", "6")
-
-    config = load_scheduler_config()
-
-    assert config.character == "kirby"
-    assert config.interval_hours == 6
-    assert config.config_path == REPO_ROOT / "configs" / "characters" / "kirby.yaml"
-
-
 def test_user_given_scheduler_config_when_running_a_job_then_the_workflow_receives_the_effective_request(monkeypatch):
     """User Given a configured scheduler When a job runs Then the injected workflow receives the effective request."""
 

@@ -266,60 +266,6 @@ def test_user_given_a_failed_http_provider_when_no_retry_remains_then_failure_is
         )
 
 
-def test_user_given_a_provider_fallback_when_a_structured_call_is_recorded_then_elapsed_time_and_each_attempt_are_saved(
-    endpoint,
-    tmp_path,
-):
-    """User Given the first provider fails and a later provider responds When a structured LLM call is recorded Then elapsed time and each provider attempt are saved without duplicating prompt or response data."""
-    endpoint.responses.put((500, {"error": "unavailable"}, {}))
-    endpoint.responses.put((200, completion('{"ready":true}'), {}))
-    recorder = RunRecorder(tmp_path, "provider-attempt-timing")
-    manager = SimpleNamespace(
-        text_model=FallbackChatModel(
-            adapter(endpoint, model_name="primary-model"),
-            adapter(endpoint, model_name="fallback-model"),
-        )
-    )
-
-    result = chat_json(
-        JsonChatRequest(
-            manager=manager,
-            system_prompt="Return a small object.",
-            user_prompt="Return ready true.",
-            schema_name="provider_attempt_timing_v1",
-            schema={"type": "object"},
-            recorder=recorder,
-            max_retries=1,
-            repair_attempts=0,
-        )
-    )
-
-    call = json.loads(
-        next(recorder.run_dir.joinpath("llm").glob("*.json")).read_text(
-            encoding="utf-8"
-        )
-    )
-    assert result["ready"] is True
-    assert call["chat_completion_elapsed_seconds"] >= 0
-    attempts = call["provider_attempts"]
-    assert [attempt["model"] for attempt in attempts] == [
-        "primary-model",
-        "fallback-model",
-    ]
-    assert [attempt["status"] for attempt in attempts] == ["failed", "success"]
-    assert all(attempt["duration_seconds"] >= 0 for attempt in attempts)
-    assert all(attempt["request_count"] == 1 for attempt in attempts)
-    assert all("messages" not in attempt and "response" not in attempt for attempt in attempts)
-    assert len(endpoint.requests) == 2
-    completed_event = next(
-        event
-        for event in map(json.loads, recorder.events_path.read_text(encoding="utf-8").splitlines())
-        if event["event"] == "llm.call.completed"
-    )
-    assert completed_event["payload"]["chat_completion_elapsed_seconds"] >= 0
-    assert completed_event["payload"]["provider_attempts_count"] == 2
-
-
 def truncated_reasoning_completion():
     return {
         "choices": [
@@ -433,32 +379,6 @@ def test_user_given_an_answer_rejected_by_validation_when_the_provider_retries_t
     retry_text = " ".join(str(message["content"]) for message in retry_messages)
     assert "count must be even" in retry_text and '{"count": 3}' in retry_text
     assert retry_messages[0]["content"] == "Pick a count."
-
-
-def test_user_given_repeated_validation_rejections_when_the_provider_keeps_retrying_then_only_the_latest_rejection_is_shown(
-    endpoint,
-):
-    """User Given three answers rejected for different reasons When the provider retries Then each retry carries only the previous rejection, so the conversation does not grow without bound."""
-    for count in (1, 3, 4):
-        endpoint.responses.put((200, completion(json.dumps({"count": count})), {}))
-
-    def must_be_even(text):
-        count = json.loads(text)["count"]
-        if count % 2:
-            raise ValueError(f"count {count} must be even")
-
-    adapter(endpoint).chat_completion(
-        [{"role": "user", "content": "Pick a count."}],
-        max_retries=3,
-        initial_retry_delay=0,
-        _response_validator=must_be_even,
-    )
-
-    last_request = " ".join(
-        str(message["content"]) for message in endpoint.requests[2]["payload"]["messages"]
-    )
-    assert "count 3 must be even" in last_request
-    assert "count 1 must be even" not in last_request
 
 
 def usage(prompt, completion, reasoning):

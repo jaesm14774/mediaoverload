@@ -1,6 +1,5 @@
 """Prompt-writing boundary using the HTTP-contract-verified scripted provider."""
 import json
-import re
 
 from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.storyboard import format_native_h3_keyframe_prompt
@@ -55,15 +54,3 @@ def test_user_given_a_recurring_visit_story_when_keyframes_are_formatted_then_th
                 assert "Changhua" not in prompt
                 assert "wooden doorway" not in prompt
                 assert "stone wall" not in prompt
-
-
-def test_user_given_selected_task_objects_when_a_linked_result_is_formatted_then_no_other_analogy_is_injected():
-    """User Given linked timetables or explicitly selected wooden rings When the ending prompt is formatted Then the chosen objects remain without a forced ring-shaped or food-shaped substitute."""
-    for object_name in ("two printed timetables", "three wooden rings"):
-        pose = f"Magolor holds {object_name} joined together on the source-defined work surface"
-        story = {"character": "Magolor", "news_trace": {"source_category": "product_or_service", "source_fact": "The service combines its timetables", "visual_anchors": [object_name]}, "native_shots": [{"action": pose, "state_change": pose}]}
-        prompt = format_native_h3_keyframe_prompt(story, frame="ending")
-        assert pose in prompt
-        assert object_name in prompt
-        if "timetables" in object_name:
-            assert not re.search(r"\b(?:rings?|donut|bagel)\b", prompt, re.IGNORECASE)

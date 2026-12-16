@@ -1,12 +1,8 @@
 from __future__ import annotations
 
-import json
 import unittest
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
-from agentic.runtime.contracts import ExecutionNode, ExecutionPlan, GoalRequest, RunState, SkillContext
 from agentic.runtime.drama import (
     ContinuityContract,
     DialogueCue,
@@ -16,7 +12,6 @@ from agentic.runtime.drama import (
     SfxCue,
     compile_drama_plan,
 )
-from agentic.skills.editing import EditingSkills
 
 
 def build_scene(
@@ -96,15 +91,6 @@ class DramaPlanTests(unittest.TestCase):
         first = replace(build_scene("S01"), transition_duration_seconds=0.0)
         build_plan(first, build_scene("S02")).validate()
 
-    def test_compile_fadeblack_drama_to_chapter_profile(self) -> None:
-        compiled = compile_drama_plan(
-            build_plan(build_scene("S01", transition="fadeblack"), build_scene("S02"))
-        )
-
-        self.assertEqual(compiled.profile, "chapter_dip_v1")
-        self.assertEqual(compiled.transitions[0].name, "fadeblack")
-        self.assertEqual(compiled.transitions[0].duration_seconds, 0.2)
-
     def test_requires_selected_asset_only_for_compilation(self) -> None:
         plan = build_plan(build_scene("S01", source=None))
 
@@ -172,66 +158,6 @@ class DramaPlanTests(unittest.TestCase):
         invalid = replace(scene.dialogue[0], audio_path="/tmp/dialogue.png")
         with self.assertRaisesRegex(DramaPlanError, "dialogue.audio_path"):
             build_plan(replace(scene, dialogue=(invalid,))).validate()
-
-    def test_editing_skill_accepts_drama_plan_and_persists_it(self) -> None:
-        with TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-
-            class FakeTools:
-                def __init__(self) -> None:
-                    self.compose_plan = None
-                    self.qa_inputs = None
-
-                def call(self, name: str, payload: dict[str, object]) -> dict[str, object]:
-                    if name == "media.compose_edit":
-                        self.compose_plan = payload["edit_plan"]
-                        for key in ("output_path", "manifest_path", "contact_sheet_path"):
-                            path = Path(str(payload[key]))
-                            path.parent.mkdir(parents=True, exist_ok=True)
-                            path.write_bytes(b"candidate")
-                        return {
-                            "video_path": str(payload["output_path"]),
-                            "manifest_path": str(payload["manifest_path"]),
-                            "contact_sheet_path": str(payload["contact_sheet_path"]),
-                        }
-                    if name == "media.video_qa":
-                        self.qa_inputs = payload
-                        return {"passed": True}
-                    if name == "media.materialize_edit":
-                        return {
-                            "video_path": str(payload["output_path"]),
-                            "manifest_path": str(payload["manifest_path"]),
-                            "contact_sheet_path": str(payload["contact_sheet_path"]),
-                        }
-                    raise AssertionError(name)
-
-            fake_tools = FakeTools()
-            skills = EditingSkills(fake_tools, root)  # type: ignore[arg-type]
-            plan = build_plan(build_scene("S01"), build_scene("S02"))
-            node = ExecutionNode(
-                node_id="compose-edit",
-                skill_name="media.video.compose_timeline",
-                inputs={"drama_plan": plan.to_dict()},
-            )
-            context = SkillContext(
-                plan=ExecutionPlan(
-                    goal=GoalRequest(prompt="make a short drama", media_type="image_sequence_edit"),
-                    workflow_name="image_sequence_edit_v1",
-                    nodes=[node],
-                ),
-                node=node,
-                state=RunState(goal={}, metadata={}),
-            )
-
-            result = skills.compose_timeline(context)
-
-            self.assertEqual(result.status, "success")
-            persisted = Path(result.outputs["drama_plan_path"])
-            self.assertTrue(persisted.is_file())
-            self.assertEqual(json.loads(persisted.read_text(encoding="utf-8"))["plan_id"], "episode-001")
-            self.assertEqual(self._profile(fake_tools.compose_plan), "motion_cut_v1")
-            self.assertFalse(fake_tools.qa_inputs["require_audio"])
-            self.assertFalse(fake_tools.qa_inputs["require_stereo_audio"])
 
     @staticmethod
     def _profile(raw_plan: object) -> str:

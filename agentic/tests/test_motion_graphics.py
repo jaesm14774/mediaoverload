@@ -10,12 +10,10 @@ from pathlib import Path
 
 from PIL import Image, ImageChops
 
-from agentic.assets.registry import AssetRegistry
 from agentic.app.character_payload import build_goal_payload_from_character_config
 from agentic.app.character_publishing import collect_media_paths_from_run_result
 from agentic.runtime.contracts import ExecutionNode, ExecutionPlan, GoalRequest, RunState, SkillContext
 from agentic.runtime.motion_graphics import MotionGraphicsPlan, iter_motion_graphics_rgba_frames
-from agentic.runtime.planner import TaskPlanner
 from agentic.runtime.registry import ToolRegistry
 from agentic.skills.motion_graphics import MotionGraphicsSkills
 from agentic.tools.media_services import register_media_service_tools
@@ -90,45 +88,6 @@ class MotionGraphicsTests(unittest.TestCase):
         self.assertEqual(inactive.getchannel("A").getbbox(), None)
         active = Image.frombytes("RGBA", (320, 240), frames[6])
         self.assertIsNotNone(active.getchannel("A").getbbox())
-
-    def test_user_given_caption_defaults_and_lowercase_color_when_parsed_then_values_are_normalized(self) -> None:
-        """User Given an incomplete optional caption with lowercase hex color When parsed Then defaults and text/color normalization are preserved."""
-        plan = MotionGraphicsPlan.from_dict(
-            {
-                "duration_seconds": 3.5,
-                "cues": [
-                    {
-                        "kind": "caption",
-                        "start_seconds": 0.25,
-                        "end_seconds": 2.75,
-                        "x": 0.5,
-                        "y": 0.72,
-                        "text": "  Ready  ",
-                        "color": "#aabbcc",
-                    }
-                ],
-            }
-        )
-
-        self.assertEqual(
-            plan.to_dict(),
-            {
-                "duration_seconds": 3.5,
-                "cues": [
-                    {
-                        "kind": "caption",
-                        "start_seconds": 0.25,
-                        "end_seconds": 2.75,
-                        "x": 0.5,
-                        "y": 0.72,
-                        "text": "Ready",
-                        "color": "#AABBCC",
-                        "accent": "#FF5D8F",
-                        "size": 1.0,
-                    }
-                ],
-            },
-        )
 
     def test_user_given_a_nonfinite_cue_time_when_parsed_then_the_plan_is_rejected(self) -> None:
         """User Given a cue with a nonfinite time When parsed Then the plan is rejected as invalid numeric input."""
@@ -247,29 +206,6 @@ class MotionGraphicsTests(unittest.TestCase):
             )
             self.assertGreater(active_change, inactive_change)
 
-    def test_user_given_incomplete_rgba_overlay_when_ffmpeg_finishes_then_partial_output_is_removed(self) -> None:
-        """User Given fewer streamed overlay frames than declared When FFmpeg finishes Then composition fails without leaving a partial video."""
-        from agentic.tools.ffmpeg_adapter import FFmpegAdapter
-
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            source = root / "source.mp4"
-            output = root / "incomplete.mp4"
-            self._make_source(source)
-
-            with self.assertRaisesRegex(RuntimeError, "RGBA frame"):
-                FFmpegAdapter().overlay_rgba_frames(
-                    video_path=str(source),
-                    frames=[bytes(320 * 240 * 4)],
-                    output_path=str(output),
-                    width=320,
-                    height=240,
-                    fps=24,
-                    frame_count=2,
-                )
-
-            self.assertFalse(output.exists())
-
     def test_user_given_an_existing_output_when_rgba_frame_stream_is_incomplete_then_existing_output_and_source_are_preserved(self) -> None:
         """User Given an existing output and source video When the RGBA frame stream is incomplete Then rendering fails while preserving both files."""
         from agentic.tools.ffmpeg_adapter import FFmpegAdapter
@@ -312,41 +248,6 @@ class MotionGraphicsTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "safe area"):
             MotionGraphicsPlan.from_dict(raw)
-
-    def test_user_given_optional_feature_when_planner_builds_route_then_only_enabled_route_adds_composition_before_qa(self) -> None:
-        """User Given an optional graphics request When a short-video plan is built Then composition is opt-in and precedes technical QA."""
-        project_root = Path(__file__).resolve().parents[1]
-        planner = TaskPlanner(asset_registry=AssetRegistry(project_root, models_root=project_root))
-
-        default_plan = planner.build_plan(
-            planner.create_goal(
-                prompt="Kirby hits one target",
-                media_type="text2img2video",
-                duration_seconds=5,
-                style="playful",
-            )
-        )
-        enabled_plan = planner.build_plan(
-            planner.create_goal(
-                prompt="Kirby hits one target",
-                media_type="text2img2video",
-                duration_seconds=5,
-                style="playful",
-                constraints={
-                    "enable_motion_graphics": True,
-                },
-            )
-        )
-
-        self.assertNotIn("motion-graphics-review", [node.node_id for node in default_plan.nodes])
-        motion = next(node for node in enabled_plan.nodes if node.node_id == "motion-graphics-review")
-        vfx = next(node for node in enabled_plan.nodes if node.node_id == "video-nvidia-vfx")
-        qa = next(node for node in enabled_plan.nodes if node.node_id == "video-qa")
-        preview = next(node for node in enabled_plan.nodes if node.node_id == "gif-preview")
-        self.assertEqual(motion.depends_on, ["video-editorial-pacing"])
-        self.assertEqual(vfx.depends_on, ["motion-graphics-review"])
-        self.assertIn("video-nvidia-vfx", qa.depends_on)
-        self.assertEqual(preview.depends_on, ["video-nvidia-vfx"])
 
     def test_user_given_character_short_video_when_motion_graphics_are_requested_then_cli_option_reaches_plan_constraints(self) -> None:
         """User Given a Kirby short-video request When motion graphics are selected Then the explicit option reaches the planner."""

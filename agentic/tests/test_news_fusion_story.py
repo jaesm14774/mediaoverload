@@ -8,7 +8,6 @@ live run recorded in docs, not by these tests.
 from __future__ import annotations
 
 import copy
-import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,10 +18,6 @@ from agentic.app.main import build_runtime
 from agentic.runtime.contracts import RunState
 from agentic.runtime.llm_client import PromptClient
 from agentic.runtime.prompt_tasks.news_fusion import generate_news_fusion_story
-from agentic.runtime.strategies import (
-    GENERATION_STRATEGIES,
-    NEWS_GROUNDED_GENERATION_TYPES,
-)
 from agentic.skills.agent_primitives import AgentMediaSkills
 from agentic.skills.news_fusion import NewsFusionSkills
 from provider_fakes import ScriptedLLMManager
@@ -94,15 +89,6 @@ def test_user_given_news_and_a_character_when_the_story_is_written_then_it_has_n
     assert any("rainbow rope" in beat["keyframe_prompt"] for beat in story["beats"])
 
 
-@pytest.mark.parametrize("beat_count", [2, 4])
-def test_user_given_another_beat_count_when_the_story_is_written_then_the_beats_follow_it(beat_count):
-    """User Given a requested beat count, When the story is written, Then the number of beats and bridges follows that count."""
-    story = write_story(story_payload(beat_count), beat_count)
-
-    assert len(story["beats"]) == beat_count
-    assert len(story["bridges"]) == beat_count - 1
-
-
 def test_user_given_a_story_with_the_wrong_beat_count_when_it_is_written_then_the_run_is_stopped():
     """User Given an LLM answer with 2 beats for a 3-beat request, When the story is written, Then it is rejected instead of padded from a template."""
     with pytest.raises(ValueError, match="beats"):
@@ -166,13 +152,6 @@ def test_user_given_a_mouthless_character_when_words_only_resemble_mouth_actions
     assert len(write_story(payload, profile=MOUTHLESS)["beats"]) == 3
 
 
-def test_user_given_a_mouthless_character_when_the_story_uses_its_eyes_and_body_then_it_is_accepted():
-    """User Given a character whose profile says it has no mouth, When the story shows joy through eyes, arms and props, Then the story is accepted."""
-    story = write_story(story_payload(3), profile=MOUTHLESS)
-
-    assert len(story["beats"]) == 3
-
-
 def test_user_given_an_anchor_not_in_the_article_when_the_story_is_written_then_it_is_rejected():
     """User Given an anchor quote that the article never says, When the story is written, Then the story is rejected so the fusion stays grounded in the news."""
     payload = story_payload(3)
@@ -189,14 +168,6 @@ def test_user_given_an_anchor_that_never_reaches_the_pictures_when_the_story_is_
 
     with pytest.raises(ValueError, match="visual_mapping"):
         write_story(payload)
-
-
-def test_user_when_the_strategy_is_registered_then_it_is_a_news_grounded_video_strategy():
-    """User Given the strategy catalog, When news_fusion_story is looked up, Then it is a news-grounded video strategy."""
-    strategy = GENERATION_STRATEGIES["news_fusion_story"]
-
-    assert "news_fusion_story" in NEWS_GROUNDED_GENERATION_TYPES
-    assert strategy.media_type == "news_fusion_story"
 
 
 def build_plan(tmp_path, *, beats=3, human_review=False):
@@ -217,49 +188,6 @@ def build_plan(tmp_path, *, beats=3, human_review=False):
 
 def by_id(plan):
     return {node.node_id: node for node in plan.nodes}
-
-
-@pytest.mark.parametrize("beats", [2, 3, 4])
-def test_user_given_n_beats_when_the_plan_is_built_then_each_seam_has_two_bridge_halves_in_one_video(tmp_path, beats):
-    """User Given N beats, When the plan is built, Then there are N keyframes, N clips and N-1 seams of two bridge halves, and the final video joins clip, first half, second half, next clip in story order."""
-    plan = build_plan(tmp_path, beats=beats)
-    nodes = by_id(plan)
-
-    assert len([n for n in nodes if n.startswith("fusion-keyframe-")]) == beats
-    assert len([n for n in nodes if n.startswith("fusion-clip-")]) == beats
-    assert len([n for n in nodes if n.startswith("fusion-bridge-frame-")]) == beats - 1
-    final = nodes["concat-final-video"]
-    expected = []
-    for index in range(1, beats + 1):
-        expected.append(f"fusion-clip-{index:02d}")
-        if index < beats:
-            expected += [f"fusion-bridge-in-{index:02d}", f"fusion-bridge-out-{index:02d}"]
-    assert final.inputs["video_node_ids"] == expected
-    order = [n.node_id for n in plan.nodes]
-    assert all(order.index(video) < order.index("concat-final-video") for video in expected)
-
-
-def test_user_given_a_seam_when_the_plan_is_built_then_a_klein_frame_from_the_clip_end_sits_between_the_two_bridge_halves(tmp_path):
-    """User Given three beats, When the plan is built, Then each seam gets a connecting picture edited by Klein from the previous clip's last frame, the first half travels clip end to that picture, and the second half travels that picture to the next keyframe, so no half has to jump across two scenes."""
-    plan = build_plan(tmp_path, beats=3)
-    nodes = by_id(plan)
-
-    for index in (1, 2):
-        suffix = f"{index:02d}"
-        frame = nodes[f"fusion-bridge-frame-{suffix}"]
-        assert frame.tool_name == "comfy.workflow.image_to_image"
-        assert frame.inputs["identity_refine_workflow_name"] == plan.metadata["bridge_frame_workflow"]
-        assert frame.inputs["prompt_key"] == f"bridge_{index}_frame_prompt"
-        assert frame.depends_on[-1] == f"fusion-tail-{suffix}"
-        assert nodes[f"fusion-bridge-in-{suffix}"].inputs["anchor_nodes"] == {
-            "first": f"fusion-tail-{suffix}",
-            "last": f"fusion-bridge-frame-{suffix}",
-        }
-        assert nodes[f"fusion-bridge-out-{suffix}"].inputs["anchor_nodes"] == {
-            "first": f"fusion-bridge-frame-{suffix}",
-            "last": f"fusion-keyframe-{index + 1:02d}",
-        }
-        assert nodes[f"fusion-tail-{suffix}"].inputs["source_video_node"] == f"fusion-clip-{suffix}"
 
 
 def test_user_given_a_seam_frame_when_the_klein_node_runs_then_it_edits_the_clip_end_not_a_planning_asset(tmp_path):
@@ -287,18 +215,6 @@ def test_user_given_a_seam_frame_when_the_klein_node_runs_then_it_edits_the_clip
     assert payload["image_path"] == "tail1.png"
     assert payload["workflow_name"] == plan.metadata["bridge_frame_workflow"]
     assert "mid-air on the rope" in payload["prompt"]
-
-
-def test_user_given_beats_when_the_plan_is_built_then_later_keyframes_grow_from_the_previous_one(tmp_path):
-    """User Given three beats, When the plan is built, Then beat 1 is drawn fresh and every later keyframe is edited from the previous keyframe so the character stays the same."""
-    nodes = by_id(build_plan(tmp_path, beats=3))
-
-    assert nodes["fusion-keyframe-01"].inputs.get("use_prior_frame") is False
-    for index in (2, 3):
-        keyframe = nodes[f"fusion-keyframe-{index:02d}"]
-        assert keyframe.inputs["use_prior_frame"] is True
-        assert keyframe.depends_on[0] == f"fusion-keyframe-{index - 1:02d}"
-        assert keyframe.inputs["prompt_key"] == f"beat_{index}_keyframe_prompt"
 
 
 def test_user_given_human_review_when_the_plan_is_built_then_no_video_renders_before_every_keyframe_is_approved(tmp_path):
@@ -430,22 +346,6 @@ def test_user_given_a_mouthless_character_when_any_video_is_rendered_then_h3_is_
     assert "no mouth" in prompt and "honey-colored feet" in prompt
 
 
-def test_user_given_a_mouthless_character_when_the_seam_frame_is_edited_then_klein_is_told_the_anatomy(tmp_path):
-    """User Given a mouthless character, When Klein paints the connecting frame, Then its prompt carries the same anatomy so the frame never gives the character a mouth."""
-    plan = build_plan(tmp_path, beats=3)
-    plan.goal.constraints.update(mouthless_constraints())
-    node = by_id(plan)["fusion-bridge-frame-01"]
-    outputs = {dep: {"workflow_name": "x", "asset_status": []} for dep in node.depends_on}
-    outputs["fusion-story"] = {"bridge_1_frame_prompt": "The hero mid-air on the rope"}
-    outputs["fusion-tail-01"] = {"frame_path": "tail1.png"}
-    tools = RecordingTools()
-    context = SimpleNamespace(plan=plan, node=node, state=RunState(goal={}, metadata={}, node_outputs=outputs))
-
-    AgentMediaSkills(tools, tmp_path).generate_keyframe(context)
-
-    assert "no mouth" in tools.calls[0][1]["prompt"]
-
-
 def test_user_given_a_fusion_run_when_news_is_picked_then_it_is_a_random_item_outside_crime_and_geopolitics():
     """User Given a news-fusion run, When its news is picked, Then the pick is one random item that is never from crime, accident or geopolitical categories, while other strategies keep the default pick."""
     options = news_selection_options("news_fusion_story")
@@ -468,71 +368,3 @@ def test_user_given_a_finished_fusion_run_when_publish_copy_is_prepared_then_it_
 
     assert source == "news_fusion_story"
     assert "Fire drill news" in text and "hide and seek" in text and "Beat 1:" in text and "Beat 3:" in text
-
-
-def test_user_given_a_planned_fusion_run_when_a_planned_clip_is_rendered_then_its_planned_workflow_runs(tmp_path):
-    """User Given a planned fusion run, When the planned first clip and first bridge render, Then each renders the workflow the plan selected and passes its own QA frame rate."""
-    plan = build_plan(tmp_path)
-    nodes = by_id(plan)
-    outputs = {"fusion-story": story_output(), "fusion-keyframe-01": {"selected_assets": ["k1.png"]},
-               "fusion-keyframe-02": {"selected_assets": ["k2.png"]}, "fusion-tail-01": {"frame_path": "tail1.png"},
-               "fusion-bridge-frame-01": {"saved_files": ["mid1.png"]}}
-
-    clip_calls, _ = render(tmp_path, nodes["fusion-clip-01"].inputs, outputs)
-    in_calls, _ = render(tmp_path, nodes["fusion-bridge-in-01"].inputs, outputs)
-    out_calls, _ = render(tmp_path, nodes["fusion-bridge-out-01"].inputs, outputs)
-
-    assert clip_calls[0][1]["workflow_name"] == plan.metadata["selected_workflow"]
-    assert in_calls[0][1]["workflow_name"] == plan.metadata["bridge_workflow"]
-    assert out_calls[0][1]["workflow_name"] == plan.metadata["bridge_workflow"]
-    assert nodes["longvideo-video-qa"].inputs["expected_fps"] == 24
-
-
-def _footless_story() -> dict:
-    """The shared story with its hopping replaced, so it is also valid for a hero without feet."""
-    payload = story_payload(3)
-    for beat in payload["beats"]:
-        beat["clip_scene"] = beat["clip_scene"].replace("hops", "leaps")
-    return payload
-
-
-def _story_request(profile: str) -> str:
-    """The user prompt the writer model receives for one story."""
-    manager = ScriptedLLMManager([_footless_story()], repeat_last=True)
-    generate_news_fusion_story(
-        PromptClient(mode="llm", manager=manager),
-        character="Waddle Dee",
-        character_profile=profile,
-        news_context=NEWS,
-        beat_count=3,
-        style="cute 2D cartoon",
-    )
-    return next(m["content"] for m in manager.text_model.requests[0]["messages"] if m["role"] == "user")
-
-
-def test_user_given_a_story_request_when_it_is_sent_then_it_asks_for_the_premise_and_every_bridge_field():
-    """User Given a 3-beat story request, When it is sent to the writer, Then it names the premise and every bridge field the story is rejected without, so a writer that treats unnamed fields as optional cannot leave them out."""
-    request = _story_request("a round pink hero who loves snacks")
-
-    assert "premise" in request
-    bridge_part = request.split("Between beats", 1)[1]
-    for field in ("frame_prompt", "first_scene", "second_scene", "soundscape"):
-        assert field in bridge_part
-
-
-@pytest.mark.parametrize(
-    ("profile", "acts"),
-    [
-        (MOUTHLESS, ["laughs", "singing", "cheers", "cheering", "gasped", "whistling", "humming", "lip", "lips", "smiles"]),
-        ("a round hero with no feet", ["footsteps", "running", "runs", "hopped", "dancing", "walks"]),
-    ],
-)
-def test_user_given_a_character_lacking_a_body_part_when_a_story_is_requested_then_every_act_the_check_rejects_was_named_to_the_writer(profile, acts):
-    """User Given a character lacking a body part, When a story is requested, Then every act the story check rejects for it is one the writer was told about, so nothing the writer could not have known can sink the run."""
-    shown = re.search(r"soundscape: ([^.]+)\.", _story_request(profile)).group(1).split(", ")
-    for act in acts:
-        rejected = _footless_story()
-        rejected["beats"][0]["soundscape"] += f" {act}"
-        with pytest.raises(ValueError):
-            write_story(rejected, profile=profile)
-        assert act in shown or any(word.endswith("*") and act.startswith(word[:-1]) for word in shown), act

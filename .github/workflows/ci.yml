@@ -8,6 +8,8 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # A slow suite fails the check instead of quietly growing.
+    timeout-minutes: 5
     # Serial-video and run-log behavior tests use a real MySQL, never a stand-in.
     services:
       mysql:
@@ -40,4 +42,4 @@ jobs:
             echo mysql_password=ci-root-password
           } > media_overload.env
       - run: python -m ruff check agentic/src agentic/tests scripts scheduler run_media_interface.py --config agentic/pyproject.toml
-      - run: python -m pytest agentic/tests -m "not integration" -q
+      - run: python -m pytest agentic/tests -m "not integration" -q -n auto --dist worksteal --durations=15
