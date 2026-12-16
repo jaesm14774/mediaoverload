@@ -365,7 +365,7 @@ explicitly required.
 - 新聞驅動、沒有使用者自訂場景的 text2img 改走「六個不同的點子」（`IMAGE_MOMENT_SET_CONTRACT`）：第一個 LLM 呼叫只寫出文章的關鍵事實（關鍵字、數字或物件）和它變成的一個可觸摸的東西（`NEWS_IMAGE_THING_CONTRACT`，不寫構圖與尺度）；第二個呼叫為同一個關鍵事實寫六張圖，每張把它變成不同的東西（被它抱著、裝在裡面、穿戴、騎乘、疊成一排、或在它畫成的世界裡縮成一點），不得重複東西或關係，至少兩張角色大於畫面高度一半（臉與腮紅負責可愛）、至少兩張是細節豐富的廣角，每張依實際畫布形狀（呼叫端把 `Canvas: WxH (aspect)` 傳給寫手）填滿整個畫面；抽象事實（價格、指數、規則）改用人們最常聯想到的日常物件。每張 prompt 依序寫：媒材與三個色名、東西與關係與尺寸、姿勢與表情、前中後景各自屬於那個東西的細節、單一光源。這條路線沒有模板 fallback，LLM 不可用時直接報錯。
 - Text2Image2Video、啟用首幀審核的 Text2Video，以及 Native H3 Story／FL2VA 在產生多張首幀候選時，會用同一個 `agent.image.prompt_variants` 為候選各寫一份構圖 prompt，再交給 `media.image.render_batch`。變體維持相同角色、場景與凍結起始狀態；既有影片 prompt 繼續單獨描述後續動作。審核重試會沿用這個首幀流程並套用審核意見。
 - Native H3 L2VA 的文字生圖圖像是末幀生成的身份來源，Ref2VA 的自動生圖圖像是參考素材；兩者不當成影片首幀候選處理。
-- `sticker_pack` 的張數是 4、6、8、9、12 時只生成一張整表圖，讓同一包貼圖維持同一個角色與畫風；畫布依格數調整（例如 8 張是 2×4 的橫圖），每格是正方形，總像素維持不變；目前沒有切格，成品就是整張表。其他張數逐張生成。`animated_sticker` 要拿單張圖做動畫，一律逐張生成。
+- `sticker_pack` 的張數是 4、6、8、9、12 時只生成一張整表圖，讓同一包貼圖維持同一個角色與畫風；畫布依格數調整（例如 8 張是 2×4 的橫圖），每格是正方形，總像素約維持原本的預算；目前沒有切格，成品就是整張表。其他張數逐張生成。`animated_sticker` 要拿單張圖做動畫，一律逐張生成。
 - `agentic/src/agentic/skills/comfy_image.py`、與 `agentic/src/agentic/skills/agent_primitives.py`
   - 所有 runtime 的文字生圖入口（含影片首幀、原生 H3 keyframe 與 story-card 小插畫）會把精簡品質要求附在實際靜態圖 prompt；品質要求不強迫三層景深或單一光源，`sticker_pack`、`animated_sticker`、`game_sprite` 保留各自的素材規格，影片 motion prompt 維持獨立。
 - `agentic/src/agentic/runtime/illustration_style.py`
