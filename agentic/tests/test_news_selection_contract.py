@@ -6,6 +6,8 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from agentic.app.generation_routing import news_selection_options
+from agentic.runtime.news_grounding import is_light_news
 from agentic.runtime.news_selection import (
     select_news_candidate,
     select_random_news_inspiration,
@@ -453,3 +455,35 @@ def test_user_given_related_articles_with_stale_and_invalid_timestamps_when_sele
     assert decision.selected in fresh_rows
     assert decision.evidence["news_6h"] == len(fresh_rows)
     assert decision.evidence["news_supported"] is True
+
+
+def test_user_given_a_loop_run_when_news_is_picked_then_it_is_a_light_random_item():
+    """User Given a replayable loop run, When its news is picked, Then the pick is a random tone-fit item outside crime and geopolitics, and a headline about harm, crime, scandal, disaster, fortune-telling, drugs or a roundup is not light material."""
+    options = news_selection_options("native_h3_loop_story")
+
+    assert options["random_inspiration"] is True
+    assert {"社會", "國際"} <= set(options["exclude_categories"])
+    assert "生活" in options["include_categories"]
+    assert not {"財經", "政治", "娛樂", "股市"} & set(options["include_categories"])
+    assert not is_light_news("愛打扮被造謠私生活混亂 還原日本世紀性騷案", "")
+    assert not is_light_news("板橋公寓火災 住戶逃生", "")
+    assert not is_light_news("今年最後天赦日！命理師曝3大禁忌", "")
+    assert not is_light_news("瘦瘦針健保給付放寬", "")
+    assert not is_light_news("頭條新聞》今日各大報頭版一覽", "")
+    assert is_light_news("騎YouBike注意！台北1.7萬輛車將暫停服務", "YouBike;系統維護")
+
+
+def test_user_given_the_configured_news_store_when_a_loop_run_picks_news_then_it_is_everyday_news():
+    """User Given the configured news store, When a loop run picks its article, Then the article comes from an everyday category such as life, local, sport or travel, never business, markets, politics or celebrity news."""
+    service = NewsContextService()
+    if not service.is_configured():
+        pytest.skip("MySQL news credentials are not configured.")
+    options = news_selection_options("native_h3_loop_story")
+
+    # Random(0) rolls past the season-theme share, so this is the ordinary everyday pick.
+    pick = service.select_news(**options, random_source=random.Random(0))
+
+    assert pick is not None and pick.selection_reason != "season_theme"
+    categories = {part.strip() for part in str(pick.category).replace("；", ";").split(";")}
+    assert categories & set(options["include_categories"])
+    assert is_light_news(pick.title, pick.keyword)

@@ -16,7 +16,7 @@ from agentic.minimax_prompting import (
     require_h3_prompt,
 )
 from agentic.runtime.contracts import (
-    MIN_VIDEO_DURATION_SECONDS,
+    minimum_video_duration,
     SkillContext,
     SkillResult,
 )
@@ -963,7 +963,7 @@ class LongVideoSkills:
                 "video_path": video_path,
                 "target_duration": target_duration,
                 "minimum_duration": context.node.inputs.get(
-                    "minimum_duration", MIN_VIDEO_DURATION_SECONDS
+                    "minimum_duration", minimum_video_duration(getattr(context.plan.goal, "media_type", ""))
                 ),
                 "duration_tolerance": duration_tolerance,
                 "warn_if_no_audio": True,

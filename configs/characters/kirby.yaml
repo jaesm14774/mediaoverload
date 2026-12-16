@@ -148,16 +148,16 @@ generation:
     require_stereo_audio: true
     analyze_audio: true
   # Seamless gag loop: one reviewed keyframe is both the first and last frame
-  # of a ~10 s FL2VA clip (243 frames = 5 + 17 * 14, the first valid length
-  # above the 10 s floor), so no ending frame or refine step is needed.
+  # of an 8 s FL2VA clip (192 frames = 5 + 17 * 11, a valid length; the loop
+  # alone may go below the 10 s floor), so no ending frame or refine step is needed.
   native_h3_loop_story:
     storyboard_path: configs/storyboards/native_h3_15s.yaml
-    duration_seconds: 10
+    duration_seconds: 8
     workflow_name: minimax_h3_fl2va
     keyframe_workflow_name: krea2_turbo_hires
     keyframe_candidate_count: 6
     require_human_review: true
-    length: 243
+    length: 192
     frame_rate: 24
     require_audio: true
     require_stereo_audio: true
@@ -217,7 +217,7 @@ generation:
   # Random pool. Check how often people accept each route with
   # `python scripts/strategy_acceptance.py`.
   generation_type_weights:
-    serial_video: 1
+    # serial_video: 1
     text2img: 1
     # text2image2video: 0.5
     native_h3_story: 0.7
@@ -227,7 +227,7 @@ generation:
     # native_h3_l2va_story: 0.1
     # native_h3_ref2va: 0.1
     # text2image2native_h3_ref2va: 0.1
-    sticker_pack: 0.1
+    sticker_pack: 1
     story_card: 1
     series_carousel: 0.5
     game_sprite: 0.5

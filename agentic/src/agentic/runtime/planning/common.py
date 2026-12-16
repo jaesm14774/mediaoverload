@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from agentic.runtime.contracts import (
     MIN_VIDEO_DURATION_SECONDS,
+    minimum_video_duration,
     NOTEBOOK_FPS,
     ExecutionNode,
     GoalRequest,
@@ -98,7 +99,7 @@ class PlanningContext:
         goal: GoalRequest, manifest: WorkflowManifest
     ) -> dict[str, int]:
         defaults = dict(manifest.recommended_defaults or {})
-        minimum_length = round(MIN_VIDEO_DURATION_SECONDS * 24)
+        minimum_length = round(minimum_video_duration(goal.media_type) * 24)
         configured_length = int(
             goal.constraints.get("native_h3_length")
             or max(
@@ -158,7 +159,7 @@ class PlanningContext:
             target_duration = float(length) / fps
         if target_duration not in {None, ""}:
             target_duration = max(
-                MIN_VIDEO_DURATION_SECONDS, float(target_duration)
+                minimum_video_duration(goal.media_type), float(target_duration)
             )
         return {
             "expected_fps": fps,

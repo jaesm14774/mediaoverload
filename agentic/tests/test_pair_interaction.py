@@ -146,10 +146,11 @@ class _StoryModel:
             {
                 "story": {
                     "native_shots": [
-                        {"time": "0-5s", "action": "KingDedede eyes the map as Lesser Slow Loris clings on."},
-                        {"time": "5-10s", "action": "Lesser Slow Loris tugs the map as KingDedede steadies it."},
-                        {"time": "10-15s", "action": "KingDedede and Lesser Slow Loris look at the map together."},
-                    ]
+                        {"time": "0-5s", "action": "KingDedede eyes the map as Lesser Slow Loris clings on.", "motive": "KingDedede wants the map."},
+                        {"time": "5-10s", "action": "Lesser Slow Loris tugs the map as KingDedede steadies it.", "motive": "The loris wants it too."},
+                        {"time": "10-15s", "action": "KingDedede and Lesser Slow Loris look at the map together.", "motive": "Both still want it."},
+                    ],
+                    "loop_reason": "Each keeps reaching for the map the other holds.",
                 }
             }
         )
@@ -164,7 +165,7 @@ def _native_prompts(context: dict, character: str, *, loop: bool, news: dict | N
         character=character,
         subject_context=context,
         style="polished 2D anime",
-        duration_seconds=15,
+        duration_seconds=8 if loop else 15,
         base_storyboard=load_storyboard(REPO_ROOT / "configs/storyboards/native_h3_15s.yaml"),
         news_context=news or {},
         replayable_loop=loop,

@@ -26,6 +26,7 @@ from agentic.runtime.strategies import (
 from agentic.runtime.yaml_config import safe_yaml_load
 from agentic.runtime.contracts import (
     MIN_VIDEO_DURATION_SECONDS,
+    minimum_video_duration,
     normalize_video_duration,
 )
 from agentic.runtime.news_grounding import (
@@ -886,7 +887,7 @@ def _resolve_duration_seconds(
             dict(generation or {}), config_generation_type
         )
         native_duration = max(
-            MIN_VIDEO_DURATION_SECONDS,
+            minimum_video_duration(config_generation_type),
             int(native_recipe.get("duration_seconds", 15)),
         )
         if requested is not None and requested != native_duration:
@@ -992,10 +993,13 @@ def news_selection_options(generation_type: str) -> dict[str, Any]:
     """How a strategy wants its news picked; most take the default hot-event pick."""
     strategy = GENERATION_STRATEGIES.get(generation_type)
     if strategy is not None and strategy.news_random_inspiration:
-        return {
+        options: dict[str, Any] = {
             "random_inspiration": True,
             "exclude_categories": list(NewsContextService.TONE_FIT_EXCLUDE_CATEGORIES),
         }
+        if strategy.news_categories:
+            options["include_categories"] = list(strategy.news_categories)
+        return options
     return {}
 
 

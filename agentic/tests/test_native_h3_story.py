@@ -115,8 +115,8 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         self.assertFalse(plan.metadata["native_h3"]["use_last_frame"])
         self.assertIn("native_h3", plan.metadata)
 
-    def test_user_given_a_loop_story_when_it_is_planned_then_one_approved_frame_opens_and_closes_a_ten_second_clip(self) -> None:
-        """User Given a character whose only enabled strategy is the loop story, When the plan is built, Then one reviewed keyframe is both the first and last frame of a ten second FL2VA clip and no second ending frame is made."""
+    def test_user_given_a_loop_story_when_it_is_planned_then_one_approved_frame_opens_and_closes_an_eight_second_clip(self) -> None:
+        """User Given a character whose only enabled strategy is the loop story, When the plan is built, Then one reviewed keyframe is both the first and last frame of an eight second FL2VA clip and no second ending frame is made."""
         import random
 
         import yaml
@@ -158,7 +158,7 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         nodes = {node.node_id: node for node in plan.nodes}
 
         self.assertEqual(payload["source_generation_type"], "native_h3_loop_story")
-        self.assertGreaterEqual(goal.duration_seconds, 10)
+        self.assertEqual(goal.duration_seconds, 8)
         self.assertEqual(plan.workflow_name, "minimax_h3_fl2va")
         self.assertNotIn("native-ending-keyframe", nodes)
         self.assertNotIn("native-ending-review", nodes)
@@ -169,7 +169,9 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         render = nodes["native-h3-render"]
         self.assertEqual(render.inputs["h3_mode"], "fl2va")
         self.assertTrue(render.inputs["use_last_frame"])
-        self.assertGreaterEqual(render.inputs["length"], 10 * 24)
+        self.assertGreaterEqual(render.inputs["length"], 8 * 24)
+        self.assertLess(render.inputs["length"], 10 * 24)
+        self.assertEqual(nodes["native-h3-qa"].inputs["minimum_duration"], 8.0)
         self.assertEqual(nodes["native-story-prompt"].inputs["render_mode"], "image_to_video")
 
     def test_user_given_a_news_article_and_the_loop_story_when_the_goal_is_built_then_the_article_is_inspiration_not_a_fidelity_requirement(self) -> None:
@@ -359,41 +361,66 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         result = engine.generate_native_h3_storyboard(character='Kirby', style='polished 2D anime', duration_seconds=15, base_storyboard=storyboard, news_context={'title': 'city lantern outage', 'keyword': 'canal safety'})
         self.assertIn('document', result['story']['base_prompt'])
 
-    def test_user_given_a_loop_story_when_it_is_prepared_then_a_selected_article_inspires_a_ten_second_gag(self) -> None:
-        """User Given a loop story run with no pinned article and a news service that has one, When the story is prepared, Then that article is selected for the writer and a ten second gag is produced, and its keyframe prompts do not demand a distinct ending."""
-        selected_titles: list[str] = []
+    LOOP_ARTICLE = {
+        "title": "Harbor lighthouse reopens after a long repair",
+        "keyword": "lighthouse",
+        "content": "The lamp turns again and boats line up to watch.",
+    }
+    GOOD_LOOP = {
+        "story": {
+            "title": "The Turning Lamp",
+            "native_shots": [
+                {
+                    "action": "Kirby squeezes through the lighthouse lamp shutter to the bright side, and the shutter swings shut behind it.",
+                    "motive": "Kirby wants to stand in the light.",
+                },
+                {
+                    "action": "The lamp turns its beam to the other side, so Kirby squeezes back through the lighthouse lamp shutter after it.",
+                    "motive": "The light moved, so Kirby follows it.",
+                },
+                {
+                    "action": "The beam swings round again and Kirby squeezes through once more, back in the opening pose.",
+                    "motive": "Kirby still wants the light.",
+                },
+            ],
+            "loop_reason": "The lamp keeps turning, so the light is always on the other side of the shutter.",
+        },
+        "source_anchors": [
+            {"source_excerpt": "The lamp turns again", "visual_mapping": "lighthouse lamp shutter"}
+        ],
+        "inspiration": "The turning lamp became a shutter that swings Kirby back and forth.",
+    }
+
+    def _prepare_loop(self, answers: list[dict], *, character: str = "Kirby", role: str = "") -> tuple[object, list[str]]:
+        """Prepare a loop story whose writer answers in turn; returns the result and the prompts it was given."""
+        article = self.LOOP_ARTICLE
+        prompts: list[str] = []
+        queue = list(answers)
 
         class OneArticle:
             def select_news(self) -> SimpleNamespace:
-                selected_titles.append("Harbor lighthouse reopens after a long repair")
-                return SimpleNamespace(
-                    to_dict=lambda: {
-                        "title": "Harbor lighthouse reopens after a long repair",
-                        "keyword": "lighthouse",
-                        "content": "The lamp turns again and boats line up to watch.",
-                    }
-                )
+                return SimpleNamespace(to_dict=lambda: dict(article))
 
-        class ContractChatModel:
+        class ScriptedChatModel:
+            """Like the real provider: an answer its validator rejects is answered again, up to three times."""
+
             last_success_model = "local-contract-model"
 
-            def chat_completion(self, *, messages: list[dict[str, object]], **_options: object) -> str:
-                return json.dumps(
-                    {
-                        "story": {
-                            "native_shots": [
-                                {"time": "0-5s", "action": "Kirby eyes a cherry on the pudding."},
-                                {"time": "5-10s", "action": "The pudding wobbles and Kirby lands back in the starting spot."},
-                            ],
-                        }
-                    }
-                )
+            def chat_completion(self, *, messages: list[dict[str, object]], **options: object) -> str:
+                prompts.append(str(messages[-1]["content"]))
+                validate = options.get("_response_validator")
+                for _attempt in range(3):
+                    text = json.dumps(queue.pop(0) if len(queue) > 1 else queue[0])
+                    try:
+                        if callable(validate):
+                            validate(text)
+                        return text
+                    except ValueError as error:
+                        last_error = error
+                raise last_error
 
-        model = ContractChatModel()
-        engine = LLMPromptEngine(
-            mode="llm",
-            manager=SimpleNamespace(text_model=model, vision_model=model),
-        )
+        model = ScriptedChatModel()
+        engine = LLMPromptEngine(mode="llm", manager=SimpleNamespace(text_model=model, vision_model=model))
         from agentic.runtime.story_service import NativeH3StoryService
 
         skills = LongVideoSkills(
@@ -401,110 +428,92 @@ class NativeH3StoryPlanTests(unittest.TestCase):
             self.repo_root / ".tmp-tests" / "loop-story-prepare",
             story_service=NativeH3StoryService(llm_engine=engine, news_service=OneArticle()),
         )
+        constraints: dict = {"character": character, "news_context": {}}
+        if role:
+            constraints["subject_context"] = {
+                "mode": "single",
+                "subjects": [{"role": "primary", "name": character, "profile": {"role_description": role}}],
+            }
         context = SimpleNamespace(
             plan=SimpleNamespace(
                 goal=SimpleNamespace(
                     prompt="",
                     media_type="native_h3_loop_story",
-                    duration_seconds=10,
+                    duration_seconds=8,
                     style="hand-drawn paper storybook animation",
-                    constraints={"character": "Kirby", "news_context": {}},
+                    constraints=constraints,
                 )
             ),
             node=SimpleNamespace(
                 inputs={
                     "storyboard_path": str(self.repo_root / "configs/storyboards/native_h3_15s.yaml"),
-                    "duration_seconds": 10,
+                    "duration_seconds": 8,
                     "style": "hand-drawn paper storybook animation",
                     "render_mode": "image_to_video",
                 }
             ),
             state=RunState(goal={}, metadata={}, node_outputs={}),
         )
+        return skills.prepare_native_h3_story(context), prompts
 
-        result = skills.prepare_native_h3_story(context)
-
-        self.assertEqual(result.status, "success")
-        self.assertEqual(result.outputs["duration_seconds"], 10)
-        self.assertTrue(selected_titles)
-        self.assertEqual(
-            result.outputs["news_context"]["title"],
-            "Harbor lighthouse reopens after a long repair",
-        )
-
-    def test_user_given_a_ten_second_loop_when_it_is_prepared_then_every_beat_lands_inside_the_clip(self) -> None:
-        """User Given a ten second loop story with four beats, When the story is prepared, Then the beats are timed across the ten seconds so the last beat starts before the clip ends."""
+    def test_user_given_a_loop_story_when_it_is_prepared_then_a_thing_from_the_article_drives_an_eight_second_loop(self) -> None:
+        """User Given a loop story run and a news service with one article, When the story is prepared, Then the article is selected, the loop is eight seconds with three beats, and its prop is quoted from the article."""
         import re
 
-        class OneArticle:
-            def select_news(self) -> SimpleNamespace:
-                return SimpleNamespace(
-                    to_dict=lambda: {
-                        "title": "Harbor lighthouse reopens after a long repair",
-                        "keyword": "lighthouse",
-                        "content": "The lamp turns again and boats line up to watch.",
-                    }
-                )
+        result, _prompts = self._prepare_loop([self.GOOD_LOOP])
 
-        class ContractChatModel:
-            last_success_model = "local-contract-model"
+        self.assertEqual(result.status, "success")
+        self.assertEqual(result.outputs["duration_seconds"], 8)
+        self.assertEqual(result.outputs["news_context"]["title"], self.LOOP_ARTICLE["title"])
+        story = result.outputs["generated_storyboard"]
+        self.assertEqual(story["source_anchors"][0]["source_excerpt"], "The lamp turns again")
+        windows = [tuple(float(v) for v in re.findall(r"[\d.]+", shot["time"])) for shot in story["native_shots"]]
+        self.assertEqual(len(windows), 3)
+        self.assertLessEqual(windows[-1][0], 8.0 - 1.0)
+        self.assertEqual(windows[-1][1], 8.0)
 
-            def chat_completion(self, *, messages: list[dict[str, object]], **_options: object) -> str:
-                return json.dumps(
-                    {
-                        "story": {
-                            "native_shots": [
-                                {"action": "Kirby eyes the lamp."},
-                                {"action": "Kirby winds up."},
-                                {"action": "Kirby swings at the beam."},
-                                {"action": "Kirby lands back in the starting spot."},
-                            ],
-                        }
-                    }
-                )
+    def test_user_given_a_loop_when_the_prop_carries_the_character_back_then_that_story_is_rewritten(self) -> None:
+        """User Given a loop story run, When the writer first lets the prop carry the character back with no reason of its own, Then that answer is refused and the story used has the character walk back for a reason."""
+        bad = json.loads(json.dumps(self.GOOD_LOOP))
+        bad["story"]["native_shots"][1]["action"] = "The lighthouse lamp shutter swings and carries Kirby back to the start."
 
-        model = ContractChatModel()
-        engine = LLMPromptEngine(
-            mode="llm",
-            manager=SimpleNamespace(text_model=model, vision_model=model),
+        result, prompts = self._prepare_loop([bad, self.GOOD_LOOP])
+
+        self.assertEqual(result.status, "success")
+        story = result.outputs["generated_storyboard"]
+        actions = " ".join(shot["action"] for shot in story["native_shots"])
+        self.assertNotIn("carries Kirby back", actions)
+        self.assertTrue(story["loop_reason"])
+        self.assertIn("does its own moving", prompts[-1])
+
+    def test_user_given_a_mouthless_character_when_the_loop_writer_gives_it_a_delighted_face_then_that_story_is_rewritten(self) -> None:
+        """User Given a character whose profile says it has no mouth, When the loop writer first answers with a delighted, smiling face, Then that answer is refused and the clean retry is the story used, so no facial change reaches the video."""
+        bad = json.loads(json.dumps(self.GOOD_LOOP))
+        bad["story"]["native_shots"][1]["action"] = (
+            "The lighthouse lamp shutter swings back; Waddle Dee's eyes widen and it smiles, delighted."
         )
-        from agentic.runtime.story_service import NativeH3StoryService
+        good = json.loads(json.dumps(self.GOOD_LOOP).replace("Kirby", "Waddle Dee"))
 
-        skills = LongVideoSkills(
-            SimpleNamespace(),
-            self.repo_root / ".tmp-tests" / "loop-story-timing",
-            story_service=NativeH3StoryService(llm_engine=engine, news_service=OneArticle()),
-        )
-        context = SimpleNamespace(
-            plan=SimpleNamespace(
-                goal=SimpleNamespace(
-                    prompt="",
-                    media_type="native_h3_loop_story",
-                    duration_seconds=10,
-                    style="hand-drawn paper storybook animation",
-                    constraints={"character": "Kirby", "news_context": {}},
-                )
-            ),
-            node=SimpleNamespace(
-                inputs={
-                    "storyboard_path": str(self.repo_root / "configs/storyboards/native_h3_15s.yaml"),
-                    "duration_seconds": 10,
-                    "style": "hand-drawn paper storybook animation",
-                    "render_mode": "image_to_video",
-                }
-            ),
-            state=RunState(goal={}, metadata={}, node_outputs={}),
+        result, prompts = self._prepare_loop(
+            [bad, good],
+            character="Waddle Dee",
+            role="Waddle Dee is an orange creature with tall dark oval eyes, no mouth, and orange-yellow feet.",
         )
 
-        result = skills.prepare_native_h3_story(context)
+        self.assertEqual(result.status, "success")
+        actions = " ".join(shot["action"] for shot in result.outputs["generated_storyboard"]["native_shots"])
+        self.assertNotRegex(actions.casefold(), r"smil|delight|widen|mouth")
+        self.assertIn("no mouth", prompts[0])
 
-        windows = [
-            tuple(float(value) for value in re.findall(r"[\d.]+", shot["time"]))
-            for shot in result.outputs["generated_storyboard"]["native_shots"]
+    def test_user_given_a_loop_story_when_its_prop_is_not_taken_from_the_article_then_the_run_stops(self) -> None:
+        """User Given a loop writer that keeps inventing a generic prop with no quote from the article, When the story is prepared, Then the run stops before any keyframe instead of rendering a loop the news played no part in."""
+        no_anchor = json.loads(json.dumps(self.GOOD_LOOP))
+        no_anchor["source_anchors"] = [
+            {"source_excerpt": "A bouncy spring platform", "visual_mapping": "lighthouse lamp shutter"}
         ]
-        self.assertEqual(len(windows), 4)
-        self.assertLessEqual(windows[-1][0], 10.0 - 1.0)
-        self.assertEqual(windows[-1][1], 10.0)
+
+        with self.assertRaisesRegex(ValueError, "must quote the supplied article"):
+            self._prepare_loop([no_anchor])
 
     def test_user_given_news_when_editorial_rewrite_fails_then_renderable_draft_is_preserved(self) -> None:
         """User Given source planning and a draft missing drawable world details When the optional editorial rewrite fails Then the draft keeps its source, setting, and selected style for the keyframe."""

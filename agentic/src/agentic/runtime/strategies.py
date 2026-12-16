@@ -26,8 +26,15 @@ class GenerationStrategy:
     replayable_loop: bool = False
     # Pick one random tone-fit item as inspiration instead of the hottest event.
     news_random_inspiration: bool = False
+    # Only these news categories, when the strategy needs everyday material (a loop needs a drawable thing).
+    news_categories: tuple[str, ...] = ()
 
 
+# Everyday news with drawable things in it; business, markets, politics and celebrity news gave loop props
+# nobody could connect back to the article (12-16: a server-rack door from an acquisition, a council chair).
+LOOP_NEWS_CATEGORIES = (
+    "生活", "life", "地方", "local", "寶島", "體育", "運動", "旅遊", "文教", "藝文", "時尚", "3C", "3C家電", "科技",
+)
 _IMAGE = ("image_workflow_name",)
 _NATIVE = ("video_workflow_name", "image_workflow_name", "refine_workflow_name")
 GENERATION_STRATEGIES = {
@@ -60,12 +67,15 @@ GENERATION_STRATEGIES = {
     ),
     # One approved keyframe is both the first and last frame, so the clip
     # replays seamlessly. News is only a springboard for the gag, not a fact
-    # contract, so this is deliberately not news_grounded.
+    # contract, so this is deliberately not news_grounded; a cute loop needs a
+    # light article, so it takes the tone-fit random pick.
     "native_h3_loop_story": GenerationStrategy(
         "native_h3_loop_story",
         ("video_workflow_name", "image_workflow_name"),
         native_story=True,
         replayable_loop=True,
+        news_random_inspiration=True,
+        news_categories=LOOP_NEWS_CATEGORIES,
     ),
     "native_h3_l2va_story": GenerationStrategy(
         "native_h3_l2va_story",
