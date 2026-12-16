@@ -8,17 +8,22 @@ from agentic.runtime.contracts import (
     GoalRequest,
 )
 from agentic.runtime.planning.common import PlanningContext
+from agentic.runtime.prompt_tasks.graphics import STICKER_SHEET_GRID
 
 
 
-def square_canvas_side(width: int, height: int) -> int:
-    """Side of the square canvas that holds the same pixel budget as width x height.
+def sticker_canvas(width: int, height: int, expression_count: int) -> tuple[int, int]:
+    """Canvas with a square space per sticker, holding the same pixel budget as width x height.
 
     A chat sticker is a square die-cut subject, so it is not rendered on a
-    poster-shaped canvas, but the run's configured resolution still decides
-    how many pixels it may cost. Rounded to a multiple of 16 for the latent.
+    poster-shaped canvas: a sheet is columns x rows of square cells, and a
+    count without a grid is one square picture per sticker. The run's
+    configured resolution still decides how many pixels a render may cost.
+    Cells are rounded to a multiple of 16 for the latent.
     """
-    return max(16, round((width * height) ** 0.5 / 16) * 16)
+    rows, cols = STICKER_SHEET_GRID.get(expression_count, (1, 1))
+    cell = max(16, round((width * height / (rows * cols)) ** 0.5 / 16) * 16)
+    return cols * cell, rows * cell
 
 
 def build_sticker_pack(context: PlanningContext, goal: GoalRequest) -> ExecutionPlan:
@@ -31,7 +36,9 @@ def build_sticker_pack(context: PlanningContext, goal: GoalRequest) -> Execution
     character = goal.constraints.get("character", "")
     expression_count = context.constraint_int(goal, "sticker_expression_count", 8)
     images_per_prompt = context.constraint_int(goal, "images_per_prompt", 1)
-    canvas_side = square_canvas_side(*context.canvas_dimensions(goal, image_manifest))
+    canvas_width, canvas_height = sticker_canvas(
+        *context.canvas_dimensions(goal, image_manifest), expression_count
+    )
     nodes = [
         ExecutionNode(
             node_id="sticker-expressions",
@@ -67,8 +74,8 @@ def build_sticker_pack(context: PlanningContext, goal: GoalRequest) -> Execution
             skill_name="media.image.render_batch",
             inputs={
                 "workflow_name": image_manifest.name,
-                "width": canvas_side,
-                "height": canvas_side,
+                "width": canvas_width,
+                "height": canvas_height,
                 "images_per_prompt": images_per_prompt,
                 "suffix": "stickers",
             },
