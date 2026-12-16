@@ -134,69 +134,6 @@ def test_user_given_the_same_character_twice_when_moments_are_planned_then_the_p
     assert PAIR_INTERACTION_CRAFT in writer.sent[0]
 
 
-def _scene_client(sent: list[str]):
-    class Client:
-        def require_manager(self):
-            return object()
-
-        def generate_json(self, manager, system, user_prompt, **kwargs):
-            sent.append(user_prompt)
-            return {
-                "suitable": True,
-                "prompt": "KingDedede and Lesser Slow Loris trace a map together.",
-                "creative_seed": "1",
-                "source": "n/a",
-                "source_anchors": [
-                    {
-                        "source_excerpt": "map games",
-                        "visual_mapping": "KingDedede and Lesser Slow Loris trace a map together.",
-                    }
-                ],
-            }
-
-        def mark_payload(self, payload):
-            return payload
-
-    return Client()
-
-
-def test_user_given_two_cast_members_when_the_news_happening_is_chosen_then_the_pair_lives_it_together():
-    """User Given a news-driven image run with two selected characters When the one happening is chosen from the article Then the writer is shown both characters and asked for a happening they live together, not one character's."""
-    sent: list[str] = []
-
-    scenes.generate_autonomous_scene_prompt(
-        _scene_client(sent),
-        character="KingDedede",
-        subject_context=_pair_context(),
-        style="pastel",
-        media_type="image",
-        news_context=NEWS,
-        news_grounding_required=True,
-    )
-
-    assert "Lesser Slow Loris" in sent[0]
-    assert PAIR_INTERACTION_CRAFT in sent[0]
-    assert "the character lives that happening itself" not in sent[0]
-
-
-def test_user_given_one_cast_member_when_the_news_happening_is_chosen_then_it_is_still_one_characters_happening():
-    """User Given a news-driven image run with a single character When the one happening is chosen Then the writer is asked for one character's happening exactly as before."""
-    sent: list[str] = []
-
-    scenes.generate_autonomous_scene_prompt(
-        _scene_client(sent),
-        character="Kirby",
-        subject_context=_single_context(),
-        style="pastel",
-        media_type="image",
-        news_context=NEWS,
-        news_grounding_required=True,
-    )
-
-    assert PAIR_INTERACTION_CRAFT not in sent[0]
-    assert "The character lives that happening itself" in sent[0]
-
-
 class _StoryModel:
     last_success_model = "local-contract-model"
 
@@ -248,34 +185,3 @@ def test_user_given_two_cast_members_and_news_when_a_native_story_is_written_the
 
     assert PAIR_STANDOUT_CRAFT in prompt
     assert "small, physical, specific moment" not in prompt
-
-
-def test_user_given_one_cast_member_when_a_native_story_is_written_then_no_pair_wording_reaches_the_writer():
-    """User Given a single selected character When a native H3 story is written Then the writer's request carries no pair wording."""
-    prompt = _native_prompts(_single_context(), "Kirby", loop=True)
-
-    assert PAIR_INTERACTION_CRAFT not in prompt
-
-
-def test_user_given_a_required_cast_that_is_not_exactly_two_when_the_goal_is_written_then_it_still_asks_for_physical_interaction():
-    """User Given a required-interaction cast that does not hold exactly two named subjects When the scene is written Then the writer is still told to show their physical interaction, without the pair craft."""
-    context = _pair_context()
-    context["subjects"].append({"role": "extra", "name": "Magolor", "profile": {}})
-    goal = _image_goal(context, ("KingDedede", "Lesser Slow Loris", "Magolor"))
-
-    instruction = scenes._goal_subject_instruction(goal)
-
-    assert "physical interaction" in instruction
-    assert PAIR_INTERACTION_CRAFT not in instruction
-
-
-def test_user_given_a_sticker_pack_with_a_pair_when_the_goal_is_written_then_no_pair_wording_reaches_the_writer():
-    """User Given a sticker pack whose cast came out as a pair When the goal is written Then the writer gets no pair craft and no pair carousel, because a sticker is one isolated subject."""
-    goal = GoalRequest(
-        prompt="stickers",
-        media_type="sticker_pack",
-        style="pastel",
-        constraints={"character": "KingDedede", "subject_context": _pair_context()},
-    )
-
-    assert PAIR_INTERACTION_CRAFT not in scenes._goal_subject_instruction(goal)

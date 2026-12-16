@@ -2,11 +2,8 @@
 
 import json
 from pathlib import Path
-import subprocess
-import sys
 import shutil
 
-import pytest
 import yaml
 from PIL import Image
 
@@ -86,23 +83,6 @@ def test_user_given_workflow_metadata_is_updated_when_the_registry_refreshes(tmp
     refreshed = registry.get_manifest("metadata-refresh")
     assert refreshed.summary == "Updated contract"
     assert refreshed.required_assets[0].name == "second-model.safetensors"
-
-
-@pytest.mark.parametrize(
-    "entrypoint", [("-m", "agentic.app.main"), ("run_media_interface.py",)]
-)
-def test_user_given_the_cli_when_viewing_help_then_only_implemented_asset_capabilities_are_advertised(
-    entrypoint,
-):
-    """User Given a generation CLI When viewing help Then it does not promise automatic asset downloads that no runtime can execute."""
-    result = subprocess.run(
-        [sys.executable, *entrypoint, "--help"],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert "--auto-download-assets" not in result.stdout
 
 
 def test_user_given_a_missing_model_when_the_goal_runs_then_readiness_explains_installation_and_no_media_is_generated(

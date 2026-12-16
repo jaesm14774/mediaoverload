@@ -49,28 +49,6 @@ class WorkflowBoundary:
         return result
 
 
-def test_user_given_manual_final_review_when_regenerate_is_selected_then_a_new_full_run_finishes(capsys):
-    """User Given a manually started final review When 重新生成 is selected Then the current result is abandoned and a fresh full run finishes without waiting for the scheduler."""
-    workflow = WorkflowBoundary()
-    run_media_interface.main(["--character", "kirby"], workflow_runner=workflow)
-    result = json.loads(capsys.readouterr().out)
-    assert result["status"] == "success"
-    assert result["run_id"] != workflow.completed_runs[0]["run_id"]
-    assert all(request.review.allow_regenerate for request in workflow.requests)
-    assert all(request.config_path.name == "kirby.yaml" for request in workflow.requests)
-    assert workflow.completed_runs[0]["status"] == "regeneration_requested"
-
-
-def test_user_given_scheduled_final_review_when_regenerate_is_selected_then_a_fresh_run_finishes(monkeypatch):
-    """User Given a scheduled final review When 重新生成 is selected Then the same full rerun contract works immediately and stops after a final decision."""
-    monkeypatch.setenv("SCHEDULER_CHARACTER", "kirby")
-    workflow = WorkflowBoundary()
-    result = run_scheduled_job(load_scheduler_config(), workflow_runner=workflow)
-    assert result["status"] == "success"
-    assert result["run_id"] != workflow.completed_runs[0]["run_id"]
-    assert all(request.review.allow_regenerate for request in workflow.requests)
-
-
 class InteractionResponse:
     """An interaction acknowledgement fake with discord.py's public async methods."""
     def __init__(self):

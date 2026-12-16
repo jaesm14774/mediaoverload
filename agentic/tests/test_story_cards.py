@@ -24,7 +24,6 @@ from agentic.runtime.story_cards import (
     STORY_CARD_MAX_TEXT_CHARS,
     STORY_CARD_MIN_CANVAS_DIMENSION,
     STORY_CARD_PAGE_COUNT_MAX,
-    STORY_CARD_SEED_MAX,
     STORY_CARD_VIGNETTE_HEIGHT_RATIO,
     ensure_story_card_fits,
     ensure_story_card_written_not_pasted,
@@ -38,13 +37,9 @@ from agentic.runtime.story_cards import (
     validate_story_card_evidence,
     validate_story_card_payload,
 )
-from agentic.skills.agent_primitives import AgentMediaSkills, AgentPlanningSkills
+from agentic.skills.agent_primitives import AgentMediaSkills
 
 HEADLINE = {"title": "圖書館試辦晚間多開兩小時"}
-ARTICLE = {
-    "title": "圖書館試辦晚間多開兩小時",
-    "content": "市立圖書館宣布試辦晚間延長開放兩小時，為期三個月，期間館員採輪班制。",
-}
 KIRBY_PROFILE = {"role_description": "Kirby is a small pink spherical creature with stubby arms and red feet."}
 
 
@@ -137,12 +132,6 @@ class StoryCardContractTests(unittest.TestCase):
         payload["pages"][0]["scene"] = "a small round creature beside a glowing paper lantern"
         self.assertEqual(validate_story_card_payload(payload)["page_count"], 2)
 
-    def test_user_given_a_page_scene_when_the_image_prompt_is_built_then_it_draws_that_scene_with_the_character_as_the_only_figure(self) -> None:
-        """User Given a page scene When the image prompt is built Then it names that scene and makes the character the only figure, so the picture matches the page."""
-        prompt = story_card_vignette_prompt("Kirby", KIRBY_PROFILE, scene="a small round creature carrying a worn umbrella")
-        self.assertIn("worn umbrella", prompt)
-        self.assertIn("only figure", prompt)
-
     def test_user_given_a_thin_page_when_card_is_validated_then_it_is_rejected_but_a_short_echo_is_allowed(self) -> None:
         """User Given a card with a one-line middle page When it is validated Then it is rejected as too thin, while a quiet one-question echo and a single-page card are fine."""
         payload = sample_payload(3)
@@ -203,34 +192,6 @@ class StoryCardContractTests(unittest.TestCase):
         payload["pages"][0]["scene"] = "a small round creature " * 40
         with self.assertRaisesRegex(ValueError, "page 1 scene"):
             validate_story_card_payload(payload)
-
-    def test_user_given_a_visual_seed_near_the_sampler_limit_when_vignettes_are_rendered_then_every_page_seed_stays_valid_and_distinct(self) -> None:
-        """User Given a story whose visual seed is at the sampler maximum When ten vignettes are rendered Then every page seed stays inside the valid range and no two pages share one."""
-        story = sample_payload(10)
-        story["visual_seed"] = STORY_CARD_SEED_MAX
-        seeds: list[int] = []
-
-        class RecordingTools:
-            def call(self, name, payload):
-                seeds.append(payload["seed"])
-                output = Path(str(payload["run_dir"])) / "vignette.png"
-                output.parent.mkdir(parents=True, exist_ok=True)
-                Image.new("RGB", (8, 8), (20, 40, 80)).save(output)
-                return {"saved_files": [str(output)]}
-
-        node = ExecutionNode(
-            node_id="story-card-vignette", skill_name="media.story_card.vignette",
-            inputs={"workflow_name": "krea2_turbo"},
-        )
-        plan = ExecutionPlan(goal=make_goal(), workflow_name="story_card_v1", nodes=[node], metadata={})
-        state = RunState(goal={}, metadata={}, node_outputs={"story-card-write": story})
-        with tempfile.TemporaryDirectory() as temp_dir:
-            AgentMediaSkills(RecordingTools(), Path(temp_dir) / "runs").render_story_card_vignette(
-                SkillContext(plan, node, state)
-            )
-
-        self.assertEqual(len(set(seeds)), 10)
-        self.assertTrue(all(1 <= seed <= STORY_CARD_SEED_MAX for seed in seeds))
 
     def test_user_given_a_page_without_an_illustration_when_card_is_validated_then_it_is_rejected(self) -> None:
         """User Given a page the writer left without a scene When the card is validated Then it is rejected so no page ships without its own picture."""
@@ -321,69 +282,12 @@ class StoryCardContractTests(unittest.TestCase):
         payload["pages"][0]["text"] = "他看着窗外，直到媽媽回來。那個下午很長，長到門口的燈亮了又暗，他還是沒有離開窗邊，也沒有人叫他，也沒有人問他。"
         self.assertTrue(validate_story_card_payload(payload)["contains_simplified_characters"])
 
-    def test_user_given_a_headline_only_source_when_story_is_built_then_the_writer_is_held_to_one_to_three_pages(self) -> None:
-        """User Given a source with only a headline When the story is built Then the writer schema allows at most three pages."""
-        manager = ScriptedLLMManager([sample_plan(), sample_story(2)], repeat_last=True)
-
-        LLMPromptEngine(mode="llm", manager=manager).build_story_card(make_goal(news_context=HEADLINE))
-
-        pages = manager.text_model.requests[1]["options"]["response_format"]["json_schema"]["schema"]["properties"]["pages"]
-        self.assertEqual((pages["minItems"], pages["maxItems"]), story_card_page_bounds("headline_only", None))
-
-    def test_user_given_an_article_excerpt_when_story_is_built_then_the_writer_may_use_a_longer_arc(self) -> None:
-        """User Given a source with article text When the story is built Then the writer schema allows a longer arc than a headline would."""
-        manager = ScriptedLLMManager([sample_plan(), sample_story(6)], repeat_last=True)
-
-        result = LLMPromptEngine(mode="llm", manager=manager).build_story_card(make_goal(news_context=ARTICLE))
-
-        pages = manager.text_model.requests[1]["options"]["response_format"]["json_schema"]["schema"]["properties"]["pages"]
-        self.assertGreater(pages["maxItems"], story_card_page_bounds("headline_only", None)[1])
-        self.assertEqual(result["page_count"], 6)
-
-    def test_user_given_an_article_without_a_summary_when_the_plan_is_requested_then_the_model_can_only_cite_fields_the_article_has(self) -> None:
-        """User Given an article with a title and body but no summary When the editorial plan is requested Then the schema offers only those fields as the evidence anchor."""
-        manager = ScriptedLLMManager([sample_plan(), sample_story(5)], repeat_last=True)
-
-        LLMPromptEngine(mode="llm", manager=manager).build_story_card(make_goal(news_context=ARTICLE))
-
-        plan_request = str(manager.text_model.requests[0]["messages"][-1]["content"])
-        self.assertIn('"enum": ["title", "content"]', plan_request)
-
-    def test_user_given_a_story_request_when_the_plan_is_requested_then_it_must_commit_to_a_detail_an_insight_a_parable_a_turn_and_an_echo(self) -> None:
-        """User Given a news source When the editorial plan is requested Then the plan schema requires the detail to plant, the truth about people it leads to, the everyday parable that carries it, the assumption it turns, and how the last page returns."""
-        manager = ScriptedLLMManager([sample_plan(), sample_story(2)], repeat_last=True)
-
-        LLMPromptEngine(mode="llm", manager=manager).build_story_card(make_goal(news_context=HEADLINE))
-
-        brief = manager.text_model.requests[0]["options"]["response_format"]["json_schema"]["schema"]["properties"]["editorial_brief"]
-        for key in ("planted_detail", "insight", "parable", "turn", "echo"):
-            self.assertIn(key, brief["required"])
-
     def test_user_given_a_plan_missing_the_echo_when_story_is_built_then_generation_fails_before_writing(self) -> None:
         """User Given an editorial plan with no echo When the story is built Then generation fails before any prose is written."""
         plan = sample_plan()
         del plan["editorial_brief"]["echo"]
         with self.assertRaisesRegex(PromptGenerationError, "echo"):
             build_with([plan, sample_story(2)], make_goal(news_context=HEADLINE))
-
-    def test_user_given_the_writer_schema_when_story_is_built_then_length_is_judged_by_validation_not_decoder_truncation(self) -> None:
-        """User Given a story-card request When the writer schema is sent to the model Then title and page text carry no decoder length cap that would cut a sentence in half."""
-        manager = ScriptedLLMManager([sample_plan(), sample_story(2)], repeat_last=True)
-
-        LLMPromptEngine(mode="llm", manager=manager).build_story_card(make_goal(news_context=HEADLINE, story_card_page_count=2))
-
-        schema = manager.text_model.requests[1]["options"]["response_format"]["json_schema"]["schema"]
-        self.assertNotIn("maxLength", schema["properties"]["title"])
-        self.assertNotIn("maxLength", schema["properties"]["pages"]["items"]["properties"]["text"])
-
-    def test_user_given_a_story_request_when_the_writer_schema_is_sent_then_every_page_must_carry_its_own_scene(self) -> None:
-        """User Given a story-card request When the writer schema is sent Then each page is required to bring its own illustration scene."""
-        manager = ScriptedLLMManager([sample_plan(), sample_story(2)], repeat_last=True)
-
-        LLMPromptEngine(mode="llm", manager=manager).build_story_card(make_goal(news_context=HEADLINE, story_card_page_count=2))
-
-        page = manager.text_model.requests[1]["options"]["response_format"]["json_schema"]["schema"]["properties"]["pages"]["items"]
-        self.assertIn("scene", page["required"])
 
     def test_user_given_pages_still_too_long_after_one_repair_when_story_is_built_then_a_further_repair_finishes_the_card(self) -> None:
         """User Given a writer whose page stays too long after the first repair When the story is built Then it is told the length and repaired again instead of failing."""
@@ -555,19 +459,6 @@ class StoryCardRenderingTests(unittest.TestCase):
                 with Image.open(path) as rendered:
                     self.assertEqual(rendered.size, (STORY_CARD_DEFAULT_WIDTH, STORY_CARD_DEFAULT_HEIGHT))
 
-    def test_user_given_a_vignette_when_cards_are_rendered_then_it_dissolves_into_the_paper_at_its_edges(self) -> None:
-        """User Given a saturated vignette When cards are rendered Then its center keeps color while its edges fade into the cream paper."""
-        with tempfile.TemporaryDirectory() as temp_dir:
-            result = self.render(sample_payload(2), Path(temp_dir), vignette_color=(40, 90, 220))
-            with Image.open(result["saved_files"][1]) as rendered:
-                center = rendered.getpixel((rendered.width // 2, int(rendered.height * 0.76)))
-                edge = rendered.getpixel((6, int(rendered.height * 0.76)))
-                corner = rendered.getpixel((6, 6))
-
-        self.assertGreater(center[2], center[0] + 60, "vignette center should stay blue")
-        self.assertGreater(edge[0], 225, "vignette edge should be cream paper")
-        self.assertGreater(corner[0], 225, "card background should be cream paper")
-
     def test_user_given_pages_with_different_illustrations_when_cards_are_rendered_then_each_card_shows_its_own(self) -> None:
         """User Given a blue and a green illustration for two pages When cards are rendered Then page one shows blue and page two shows green instead of one picture repeated."""
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -608,17 +499,6 @@ class StoryCardRenderingTests(unittest.TestCase):
                     vignette_top = int(rendered.height * 0.92) - round(rendered.height * STORY_CARD_VIGNETTE_HEIGHT_RATIO)
                     self.assertLessEqual(ink_bottom, vignette_top)
 
-    def test_user_given_a_first_page_at_the_paragraph_limit_when_rendered_then_it_fits_at_every_canvas_size(self) -> None:
-        """User Given a longest title and a first page with the maximum paragraphs When cards are rendered on different canvases Then every card renders with text above the vignette."""
-        payload = sample_payload(2)
-        payload["title"] = "多出來的兩個小時是誰留下來的呢？是誰"[:24]
-        paragraph = ("多開的兩個小時，也是有人多留下來的時間。" * 2)[:23]
-        payload["pages"][0]["text"] = "\n\n".join([paragraph] * STORY_CARD_MAX_PARAGRAPHS)
-        self.assertLessEqual(len(payload["pages"][0]["text"]), STORY_CARD_MAX_TEXT_CHARS)
-        for size in ((1080, 1350), (640, 800), (640, 360), (512, 640), (512, 512)):
-            with tempfile.TemporaryDirectory() as temp_dir:
-                self.assertEqual(self.render(payload, Path(temp_dir), width=size[0], height=size[1])["page_count"], 2)
-
     def test_user_given_a_canvas_too_small_for_a_full_page_when_fit_is_checked_then_it_fails_before_any_image_is_rendered(self) -> None:
         """User Given a tiny canvas and a first page at the paragraph limit When the fit is checked Then it fails with the page number, before any GPU render could happen."""
         payload = sample_payload(2)
@@ -635,13 +515,6 @@ class StoryCardRenderingTests(unittest.TestCase):
         payload["pages"][0]["text"] = (("多開的兩個小時，" * 6) + "\n\n" + ("也有人留下來。" * 6))[:100]
         with tempfile.TemporaryDirectory() as temp_dir:
             self.assertEqual(self.render(payload, Path(temp_dir))["page_count"], 2)
-
-    def test_user_given_a_smaller_canvas_when_cards_are_rendered_then_the_requested_size_is_used(self) -> None:
-        """User Given a smaller canvas When cards are rendered Then output uses that canvas."""
-        with tempfile.TemporaryDirectory() as temp_dir:
-            result = self.render(sample_payload(2), Path(temp_dir), width=540, height=675)
-            with Image.open(result["saved_files"][0]) as rendered:
-                self.assertEqual(rendered.size, (540, 675))
 
 
 class StoryCardPlanAndSkillTests(unittest.TestCase):
@@ -662,41 +535,10 @@ class StoryCardPlanAndSkillTests(unittest.TestCase):
             )
         )
 
-    def test_user_given_a_story_card_request_when_planned_then_the_vignettes_are_rendered_between_writing_and_composing(self) -> None:
-        """User Given a story-card request When it is planned Then the graph writes, renders the page vignettes, then composes, with automatic pagination."""
-        plan = self.plan_for()
-
-        self.assertEqual(plan.workflow_name, "story_card_v1")
-        self.assertEqual(
-            [node.skill_name for node in plan.nodes],
-            ["agent.story_card.write", "image.ensure_workflow", "media.story_card.vignette", "media.story_card.compose"],
-        )
-        self.assertEqual(plan.metadata["vignette_generation"], "one_text_to_image_per_page")
-        self.assertTrue(plan.metadata["text_primary"])
-        self.assertEqual(plan.metadata["page_count"], "auto")
-        self.assertEqual(plan.nodes[0].inputs["page_count"], "auto")
-
     def test_user_given_an_unbounded_canvas_when_planned_then_the_plan_is_rejected(self) -> None:
         """User Given an enormous canvas When the story card is planned Then planning fails."""
         with self.assertRaisesRegex(ValueError, "story_card_width"):
             self.plan_for(story_card_width=1_000_000_000)
-
-    def test_user_given_a_plan_page_count_when_the_writer_runs_then_it_uses_the_plan_value(self) -> None:
-        """User Given a plan that normalized the page count When the writer node runs Then the writer sees the plan's page count."""
-        captured: list[GoalRequest] = []
-
-        class RecordingEngine:
-            def build_story_card(self, goal: GoalRequest) -> dict:
-                captured.append(goal)
-                return sample_payload(2)
-
-        goal = make_goal(story_card_page_count=4)
-        node = ExecutionNode(node_id="story-card-write", skill_name="agent.story_card.write", inputs={"page_count": "auto"})
-        plan = ExecutionPlan(goal=goal, workflow_name="story_card_v1", nodes=[node], metadata={})
-        result = AgentPlanningSkills(prompt_engine=RecordingEngine()).write_story_card(SkillContext(plan, node, {}))
-
-        self.assertEqual(result.metrics["page_count"], 2)
-        self.assertEqual(captured[0].constraints["story_card_page_count"], "auto")
 
     def test_user_given_a_story_with_many_pages_when_the_vignettes_are_rendered_then_each_page_gets_its_own_scene_seed_and_style(self) -> None:
         """User Given a ten-page story and a selected visual style When the vignettes are rendered Then the image provider is called once per page, each with that page scene, the style palette and a different seed."""

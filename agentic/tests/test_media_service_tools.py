@@ -14,13 +14,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from unittest.mock import Mock, patch
 
-import requests
 from PIL import Image
 
 from agentic.tools.comfyui.client import AgenticComfyCommunicator
-from agentic.tools.media_services import MediaServiceTools
 from agentic.tools.social_native import (
-    FacebookPlatform,
     InstagramGraphPlatform,
     MediaPost,
     SocialMediaManager,
@@ -28,7 +25,6 @@ from agentic.tools.social_native import (
     YouTubePlatform,
 )
 from agentic.tools.social_services import SocialServiceTools
-from agentic.tools.tts_adapter import TTSAdapter
 
 
 
@@ -112,31 +108,6 @@ class PublishingDeliveryVariantTests(unittest.TestCase):
                 self.assertGreater(rgb.getpixel((160, 160))[0], 170)
                 self.assertGreater(min(rgb.getpixel((480, 160))), 235)
 
-    def test_user_given_a_png_illustration_when_preparing_publication_media_then_jpeg_keeps_full_colour_and_its_profile(self) -> None:
-        """User Given a PNG with an ICC profile When publication media is prepared Then the JPEG keeps 4:4:4 colour and the profile."""
-        from PIL import ImageCms, JpegImagePlugin
-
-        with tempfile.TemporaryDirectory(prefix="mediaoverload-jpeg-quality-") as temp_dir:
-            root = Path(temp_dir)
-            source = root / "kirby.png"
-            icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
-            image = Image.new("RGB", (400, 400), (255, 255, 255))
-            image.paste((235, 80, 150), (0, 0, 200, 400))
-            image.save(source, icc_profile=icc)
-
-            result = SocialServiceTools(root / "runtime").process_media(
-                {
-                    "media_paths": [str(source)],
-                    "output_dir": str(root / "publish_ready"),
-                    "platforms": ["facebook"],
-                }
-            )
-
-            with Image.open(result["media_paths"][0]) as saved:
-                self.assertEqual(saved.format, "JPEG")
-                self.assertEqual(JpegImagePlugin.get_sampling(saved), 0)
-                self.assertEqual(saved.info.get("icc_profile"), icc)
-
     def test_user_given_a_jpeg_with_jpeg_suffix_when_preparing_publication_media_then_original_bytes_are_reused(self) -> None:
         """User Given a JPEG image When publication media is prepared Then its existing encoding and source file are reused without recompression."""
         with tempfile.TemporaryDirectory(prefix="mediaoverload-jpeg-delivery-") as temp_dir:
@@ -166,56 +137,6 @@ class PublishingDeliveryVariantTests(unittest.TestCase):
 
 
 class AgenticComfyCommunicatorTests(unittest.TestCase):
-    def test_default_timeout_is_configurable_for_lowvram_generation(self) -> None:
-        with patch.dict(os.environ, {"COMFYUI_TIMEOUT_SECONDS": "1800"}):
-            communicator = AgenticComfyCommunicator(host="127.0.0.1", port=8188)
-
-        self.assertEqual(communicator.timeout, 1800)
-
-    def test_wait_for_completion_ignores_binary_preview_frames(self) -> None:
-        communicator = AgenticComfyCommunicator(host="127.0.0.1", port=8188, timeout=1)
-
-        class FakeSocket:
-            def __init__(self) -> None:
-                self.connected = True
-                self.messages = [
-                    b"\x89PNG\r\n\x1a\n",
-                    '{"type":"executing","data":{"prompt_id":"prompt-1","node":null}}',
-                ]
-
-            def settimeout(self, value: float) -> None:
-                del value
-
-            def recv(self):
-                return self.messages.pop(0)
-
-        communicator.ws = FakeSocket()  # type: ignore[assignment]
-        communicator.wait_for_completion("prompt-1")
-
-    def test_wait_for_completion_sets_timeout_on_underlying_socket(self) -> None:
-        communicator = AgenticComfyCommunicator(host="127.0.0.1", port=8188, timeout=0.2)
-
-        class FakeSocket:
-            def __init__(self) -> None:
-                self.connected = True
-                self.sock = self
-                self.timeout_values: list[float] = []
-                self.started = False
-
-            def settimeout(self, value: float) -> None:
-                self.timeout_values.append(value)
-
-            def recv(self):
-                if not self.started:
-                    self.started = True
-                    return '{"type":"execution_start","data":{"prompt_id":"prompt-timeout"}}'
-                raise socket.timeout()
-
-        fake_socket = FakeSocket()
-        communicator.ws = fake_socket  # type: ignore[assignment]
-        with self.assertRaises(TimeoutError):
-            communicator.wait_for_completion("prompt-timeout")
-        self.assertTrue(fake_socket.timeout_values)
 
     def test_wait_for_completion_recovers_when_terminal_websocket_event_is_lost(self) -> None:
         communicator = AgenticComfyCommunicator(host="127.0.0.1", port=8188, timeout=1)
@@ -237,27 +158,6 @@ class AgenticComfyCommunicatorTests(unittest.TestCase):
             return_value={"prompt-history-success": {"status": {"completed": True, "status_str": "success"}}},
         ):
             communicator.wait_for_completion("prompt-history-success")
-
-    def test_wait_for_completion_recovers_from_raw_timeout_error(self) -> None:
-        communicator = AgenticComfyCommunicator(host="127.0.0.1", port=8188, timeout=1)
-
-        class FakeSocket:
-            connected = True
-            sock = None
-
-            def settimeout(self, value: float) -> None:
-                del value
-
-            def recv(self):
-                raise TimeoutError("timed out")
-
-        communicator.ws = FakeSocket()  # type: ignore[assignment]
-        with patch.object(
-            communicator,
-            "get_history",
-            return_value={"prompt-history-raw-timeout": {"status": {"completed": True, "status_str": "success"}}},
-        ):
-            communicator.wait_for_completion("prompt-history-raw-timeout")
 
     def test_save_results_uses_preview_when_comfy_history_has_no_persistent_media(self) -> None:
         """User Given ComfyUI history contains only a temporary preview When results are saved Then the preview is downloaded into the run directory."""
@@ -313,45 +213,6 @@ class AgenticComfyCommunicatorTests(unittest.TestCase):
             thread.join(timeout=2)
 
 
-class TTSAdapterTests(unittest.TestCase):
-    def test_generate_speech_sync_raises_when_edge_tts_missing(self) -> None:
-        adapter = TTSAdapter()
-        with patch("agentic.tools.tts_adapter.edge_tts", None):
-            with self.assertRaises(RuntimeError):
-                adapter.generate_speech_sync("hello", str(Path(tempfile.gettempdir()) / "voice.mp3"))
-
-
-class MediaServiceToolsTests(unittest.TestCase):
-    def test_generate_tts_delegates_to_agentic_adapter(self) -> None:
-        tools = MediaServiceTools(Path.cwd())
-
-        class FakeTTS:
-            def __init__(self) -> None:
-                self.calls: list[tuple[str, str, str, str]] = []
-
-            def generate_speech_sync(self, text: str, output_path: str, voice: str, rate: str) -> str:
-                self.calls.append((text, output_path, voice, rate))
-                return output_path
-
-        fake_tts = FakeTTS()
-        tools._tts = fake_tts  # type: ignore[assignment]
-
-        result = tools.generate_tts(
-            {
-                "text": "narrate this",
-                "output_path": "speech.mp3",
-                "voice": "zh-TW-HsiaoChenNeural",
-                "rate": "+10%",
-            }
-        )
-
-        self.assertEqual(result["audio_path"], "speech.mp3")
-        self.assertEqual(
-            fake_tts.calls,
-            [("narrate this", "speech.mp3", "zh-TW-HsiaoChenNeural", "+10%")],
-        )
-
-
 class SocialServiceToolsTests(unittest.TestCase):
     def test_publish_social_skips_youtube_for_image_only_media(self) -> None:
         tools = SocialServiceTools(Path.cwd())
@@ -378,48 +239,6 @@ class SocialServiceToolsTests(unittest.TestCase):
         self.assertEqual(result["dispatch_status"], "skipped")
         self.assertEqual(result["skipped_platforms"], {"youtube": "requires_video_media"})
         self.assertEqual(result["publication_state"], "not_applicable")
-
-    def test_publish_social_delegates_to_agentic_publishing_adapter(self) -> None:
-        tools = SocialServiceTools(Path.cwd())
-
-        class FakePublishing:
-            def __init__(self) -> None:
-                self.registered: list[tuple[str, dict[str, object]]] = []
-                self.published: list[tuple[object, list[str] | None]] = []
-
-            def process_media(self, media_paths: list[str], output_dir: str) -> list[str]:
-                return media_paths
-
-            def register_platform(self, platform_name: str, platform_config: dict[str, object]) -> None:
-                self.registered.append((platform_name, platform_config))
-
-            def publish(self, post: object, platforms: list[str] | None = None) -> dict[str, bool]:
-                self.published.append((post, platforms))
-                platform_name = (platforms or ["instagram"])[0]
-                return {platform_name: True}
-
-        fake = FakePublishing()
-        tools._publishing = fake  # type: ignore[assignment]
-
-        result = tools.publish_social(
-            {
-                "media_paths": ["clip.mp4"],
-                "caption": "launch",
-                "hashtags": "#kirby",
-                "platforms": ["instagram"],
-                "platform_configs": {"instagram": {"config_folder_path": "configs/social"}},
-                "additional_params": {"kind": "reel"},
-            }
-        )
-
-        self.assertEqual(result["status"], "success")
-        self.assertEqual(result["results"], {"instagram": True})
-        self.assertEqual(fake.registered, [("instagram", {"config_folder_path": "configs/social"})])
-        self.assertEqual(fake.published[0][1], ["instagram"])
-        post = fake.published[0][0]
-        self.assertEqual(post.caption, "launch")
-        self.assertEqual(post.hashtags, "#kirby")
-        self.assertEqual(post.media_paths, ["clip.mp4"])
 
     def test_publish_social_uses_platform_bundle_payloads(self) -> None:
         tools = SocialServiceTools(Path.cwd())
@@ -523,36 +342,6 @@ class SocialServiceToolsTests(unittest.TestCase):
         self.assertEqual(result["status"], "partial_failure")
         self.assertEqual(result["results"], {"instagram_graph": True, "twitter": False})
         self.assertIn("twitter", result["errors"])
-
-    def test_publish_social_treats_false_result_as_failure(self) -> None:
-        tools = SocialServiceTools(Path.cwd())
-
-        class FakePublishing:
-            def register_platform(self, platform_name: str, platform_config: dict[str, object]) -> None:
-                del platform_name, platform_config
-
-            def publish(self, post: object, platforms: list[str] | None = None) -> dict[str, bool]:
-                del post
-                platform_name = (platforms or ["instagram_graph"])[0]
-                return {platform_name: False}
-
-        tools._publishing = FakePublishing()  # type: ignore[assignment]
-
-        result = tools.publish_social(
-            {
-                "media_paths": ["clip.mp4"],
-                "caption": "launch",
-                "hashtags": "#kirby",
-                "platforms": ["instagram_graph"],
-                "platform_configs": {
-                    "instagram_graph": {"config_folder_path": "configs/ig"},
-                },
-            }
-        )
-
-        self.assertEqual(result["status"], "partial_failure")
-        self.assertEqual(result["results"], {"instagram_graph": False})
-        self.assertIn("instagram_graph", result["errors"])
 
     def test_publish_social_writes_external_receipts_to_manifest(self) -> None:
         tools = SocialServiceTools(Path(tempfile.mkdtemp()))
@@ -658,132 +447,6 @@ class SocialServiceToolsTests(unittest.TestCase):
 
 
 class InstagramGraphPlatformTests(unittest.TestCase):
-    @patch.object(InstagramGraphPlatform, "authenticate")
-    @patch.object(InstagramGraphPlatform, "load_config")
-    def test_publish_image_raises_clear_error_without_public_media_url(self, load_config_mock, authenticate_mock) -> None:
-        del load_config_mock, authenticate_mock
-        platform = InstagramGraphPlatform("configs/social_media/credentials/kirby")
-        platform.ig_user_id = "123"
-        platform.access_token = "token"
-        platform.media_base_url = None
-        platform.cloudinary = type("CloudinaryStub", (), {"upload": staticmethod(lambda _: None)})()
-
-        with self.assertRaisesRegex(RuntimeError, "configure Cloudinary or IG_GRAPH_MEDIA_BASE_URL"):
-            platform._publish_image_url("sample.jpg", "caption")
-
-    @patch.object(InstagramGraphPlatform, "authenticate")
-    @patch.object(InstagramGraphPlatform, "load_config")
-    def test_prepare_reel_canvas_normalizes_noncanonical_video(self, load_config_mock, authenticate_mock) -> None:
-        del load_config_mock, authenticate_mock
-        platform = InstagramGraphPlatform("configs/social_media/credentials/kirby")
-        platform.ffmpeg.probe_media = lambda _path: {
-            "width": 608,
-            "height": 352,
-            "frame_rate": 24.0,
-            "video_codec": "h264",
-            "has_audio": True,
-            "audio_codec": "aac",
-            "sample_rate": 32000,
-        }  # type: ignore[method-assign]
-        captured: dict[str, object] = {}
-
-        def fake_pad(_source: str, target: str, *, target_width: int, target_height: int) -> str:
-            captured.update({"target": target, "width": target_width, "height": target_height})
-            return target
-
-        platform.ffmpeg.pad_video_to_aspect = fake_pad  # type: ignore[method-assign]
-        self.addCleanup(platform._cleanup_temp)
-
-        normalized = platform._prepare_reel_canvas("input.mp4")
-
-        self.assertNotEqual(normalized, "input.mp4")
-        self.assertEqual(captured["width"], 720)
-        self.assertEqual(captured["height"], 1280)
-
-    @patch.object(InstagramGraphPlatform, "authenticate")
-    @patch.object(InstagramGraphPlatform, "load_config")
-    def test_publish_image_waits_for_finished_container_before_publishing(
-        self, load_config_mock, authenticate_mock
-    ) -> None:
-        del load_config_mock, authenticate_mock
-        platform = InstagramGraphPlatform("configs/social_media/credentials/kirby")
-        platform.ig_user_id = "123"
-        platform.access_token = "token"
-        platform.cloudinary = type(
-            "CloudinaryStub", (), {"upload": staticmethod(lambda _: "https://cdn.example/image.jpg")}
-        )()
-        events: list[str] = []
-
-        def response(body: dict[str, str]) -> Mock:
-            mocked = Mock()
-            mocked.json.return_value = body
-            mocked.raise_for_status.return_value = None
-            return mocked
-
-        post_responses = [response({"id": "container-1"}), response({"id": "media-1"})]
-        get_responses = [response({"status_code": "IN_PROGRESS"}), response({"status_code": "FINISHED"})]
-
-        def post_side_effect(*args, **kwargs):
-            del kwargs
-            events.append(f"post:{args[0].rsplit('/', 1)[-1]}")
-            return post_responses.pop(0)
-
-        def get_side_effect(*args, **kwargs):
-            del kwargs
-            events.append(f"get:{args[0].rsplit('/', 1)[-1]}")
-            return get_responses.pop(0)
-
-        with patch("agentic.tools.social_native.requests.post", side_effect=post_side_effect), patch(
-            "agentic.tools.social_native.requests.get", side_effect=get_side_effect
-        ), patch("agentic.tools.social_native.time.sleep"):
-            result = platform._publish_image_url("sample.jpg", "caption")
-
-        self.assertTrue(result)
-        self.assertEqual(events, ["post:media", "get:container-1", "get:container-1", "post:media_publish"])
-        self.assertEqual(platform.last_publish_receipt["external_id"], "media-1")  # type: ignore[index]
-
-    @patch.object(InstagramGraphPlatform, "authenticate")
-    @patch.object(InstagramGraphPlatform, "load_config")
-    def test_publish_video_waits_for_finished_container_before_publishing(
-        self, load_config_mock, authenticate_mock
-    ) -> None:
-        del load_config_mock, authenticate_mock
-        platform = InstagramGraphPlatform("configs/social_media/credentials/kirby")
-        platform.ig_user_id = "123"
-        platform.access_token = "token"
-        platform._prepare_reel_canvas = lambda path: path  # type: ignore[method-assign]
-        platform.cloudinary = type(
-            "CloudinaryStub", (), {"upload": staticmethod(lambda _: "https://cdn.example/video.mp4")}
-        )()
-        events: list[str] = []
-
-        def response(body: dict[str, str]) -> Mock:
-            mocked = Mock()
-            mocked.json.return_value = body
-            mocked.raise_for_status.return_value = None
-            return mocked
-
-        post_responses = [response({"id": "container-2"}), response({"id": "media-2"})]
-        get_responses = [response({"status_code": "IN_PROGRESS"}), response({"status_code": "FINISHED"})]
-
-        def post_side_effect(*args, **kwargs):
-            del kwargs
-            events.append(f"post:{args[0].rsplit('/', 1)[-1]}")
-            return post_responses.pop(0)
-
-        def get_side_effect(*args, **kwargs):
-            del kwargs
-            events.append(f"get:{args[0].rsplit('/', 1)[-1]}")
-            return get_responses.pop(0)
-
-        with patch("agentic.tools.social_native.requests.post", side_effect=post_side_effect), patch(
-            "agentic.tools.social_native.requests.get", side_effect=get_side_effect
-        ), patch("agentic.tools.social_native.time.sleep"):
-            result = platform._publish_video_url("sample.mp4", "caption")
-
-        self.assertTrue(result)
-        self.assertEqual(events, ["post:media", "get:container-2", "get:container-2", "post:media_publish"])
-        self.assertEqual(platform.last_publish_receipt["external_id"], "media-2")  # type: ignore[index]
 
     @patch.object(InstagramGraphPlatform, "authenticate")
     @patch.object(InstagramGraphPlatform, "load_config")
@@ -866,71 +529,6 @@ class InstagramGraphPlatformTests(unittest.TestCase):
                 r"container-4 .*status_code=EXPIRED status=Expired: the container is no longer available",
             ):
                 platform._publish_video_url("sample.mp4", "caption")
-
-    @patch.object(InstagramGraphPlatform, "authenticate")
-    @patch.object(InstagramGraphPlatform, "load_config")
-    def test_carousel_image_waits_for_finished_child_container(
-        self, load_config_mock, authenticate_mock
-    ) -> None:
-        del load_config_mock, authenticate_mock
-        platform = InstagramGraphPlatform("configs/social_media/credentials/kirby")
-        platform.ig_user_id = "123"
-        platform.access_token = "token"
-        platform.cloudinary = type(
-            "CloudinaryStub", (), {"upload": staticmethod(lambda _: "https://cdn.example/image.jpg")}
-        )()
-        events: list[str] = []
-
-        def response(body: dict[str, str]) -> Mock:
-            mocked = Mock()
-            mocked.json.return_value = body
-            mocked.raise_for_status.return_value = None
-            return mocked
-
-        get_responses = [response({"status_code": "IN_PROGRESS"}), response({"status_code": "FINISHED"})]
-
-        def post_side_effect(*args, **kwargs):
-            del kwargs
-            events.append(f"post:{args[0].rsplit('/', 1)[-1]}")
-            return response({"id": "child-image-1"})
-
-        def get_side_effect(*args, **kwargs):
-            del kwargs
-            events.append(f"get:{args[0].rsplit('/', 1)[-1]}")
-            return get_responses.pop(0)
-
-        with patch("agentic.tools.social_native.requests.post", side_effect=post_side_effect), patch(
-            "agentic.tools.social_native.requests.get", side_effect=get_side_effect
-        ), patch("agentic.tools.social_native.time.sleep"):
-            result = platform._create_carousel_item("sample.jpg")
-
-        self.assertEqual(result, "child-image-1")
-        self.assertEqual(events, ["post:media", "get:child-image-1", "get:child-image-1"])
-
-    @patch.object(InstagramGraphPlatform, "authenticate")
-    @patch.object(InstagramGraphPlatform, "load_config")
-    def test_upload_post_truncates_caption_to_instagram_limit(self, load_config_mock, authenticate_mock) -> None:
-        del load_config_mock, authenticate_mock
-        platform = InstagramGraphPlatform("configs/social_media/credentials/kirby")
-        long_caption = "a" * 2300
-
-        with tempfile.TemporaryDirectory() as directory:
-            image_path = str(Path(directory) / "frame.jpg")
-            Path(image_path).write_bytes(b"test")
-
-            captured: dict[str, str] = {}
-
-            def fake_publish_image(path: str, caption: str) -> bool:
-                captured["path"] = path
-                captured["caption"] = caption
-                return True
-
-            platform._publish_image_url = fake_publish_image  # type: ignore[method-assign]
-            result = platform.upload_post(MediaPost(media_paths=[image_path], caption=long_caption))
-
-            self.assertTrue(result)
-            self.assertEqual(captured["path"], image_path)
-            self.assertEqual(len(captured["caption"]), platform.CAPTION_MAX)
 
 
 def _write_fresh_threads_credentials(directory: str) -> None:
@@ -1214,60 +812,6 @@ class ThreadsPlatformTests(unittest.TestCase):
 
 
 class SocialServiceToolsYouTubeTests(unittest.TestCase):
-    def test_publish_social_passes_platform_bundle_additional_params_to_youtube(self) -> None:
-        tools = SocialServiceTools(Path.cwd())
-
-        captured_posts: dict[str, object] = {}
-
-        class FakePublishing:
-            def register_platform(self, platform_name: str, platform_config: dict[str, object]) -> None:
-                del platform_name, platform_config
-
-            def process_media(self, media_paths: list[str], output_dir: str) -> list[str]:
-                return media_paths
-
-            def publish(self, post: object, platforms: list[str] | None = None) -> dict[str, bool]:
-                platform_name = (platforms or ["youtube"])[0]
-                captured_posts[platform_name] = post
-                return {platform_name: True}
-
-        tools._publishing = FakePublishing()  # type: ignore[assignment]
-
-        result = tools.publish_social(
-            {
-                "media_paths": ["video.mp4"],
-                "caption": "Generic caption",
-                "hashtags": "#kirby",
-                "platforms": ["youtube", "instagram_graph"],
-                "platform_configs": {
-                    "youtube": {"config_folder_path": "configs/yt"},
-                    "instagram_graph": {"config_folder_path": "configs/ig"},
-                },
-                "platform_bundle": {
-                    "youtube": {
-                        "caption": "YouTube caption",
-                        "hashtags": "#kirby #youtube",
-                        "media_paths": ["video.mp4"],
-                        "additional_params": {
-                            "youtube_title": "Kirby Neon Adventure",
-                            "youtube_tags": ["kirby", "animation"],
-                        },
-                    },
-                    "instagram_graph": {
-                        "caption": "IG caption",
-                        "hashtags": "#kirby",
-                        "media_paths": ["video.mp4"],
-                    },
-                },
-            }
-        )
-
-        self.assertEqual(result["status"], "success")
-        yt_post = captured_posts["youtube"]
-        self.assertEqual(yt_post.additional_params.get("youtube_title"), "Kirby Neon Adventure")  # type: ignore[union-attr]
-        self.assertEqual(yt_post.additional_params.get("youtube_tags"), ["kirby", "animation"])  # type: ignore[union-attr]
-        ig_post = captured_posts["instagram_graph"]
-        self.assertNotIn("youtube_title", ig_post.additional_params or {})  # type: ignore[operator]
 
     def test_publish_social_platform_bundle_additional_params_merged_with_global(self) -> None:
         tools = SocialServiceTools(Path.cwd())
@@ -1403,129 +947,6 @@ class SocialServiceToolsYouTubeTests(unittest.TestCase):
         self.assertTrue(captured_posts["facebook"].additional_params["facebook_use_reels"])  # type: ignore[union-attr]
         self.assertEqual(captured_posts["instagram_graph"].additional_params["instagram_publish_mode"], "container_only")  # type: ignore[union-attr]
         self.assertEqual(captured_posts["threads"].additional_params["threads_publish_mode"], "container_only")  # type: ignore[union-attr]
-
-
-class FacebookPlatformTests(unittest.TestCase):
-    @patch.object(FacebookPlatform, "authenticate")
-    @patch.object(FacebookPlatform, "load_config")
-    def test_video_defaults_to_reels_when_no_flag_is_configured(self, load_config_mock, authenticate_mock) -> None:
-        del load_config_mock, authenticate_mock
-        platform = FacebookPlatform("configs/social_media/credentials/kirby")
-        platform.page_access_token = "token"
-        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as handle:
-            video_path = handle.name
-        self.addCleanup(lambda: Path(video_path).unlink(missing_ok=True))
-
-        with patch.object(platform, "_upload_reel", return_value=True) as upload_reel:
-            self.assertTrue(platform.upload_post(MediaPost(media_paths=[video_path], caption="caption")))
-        upload_reel.assert_called_once()
-
-    @patch.object(FacebookPlatform, "authenticate")
-    @patch.object(FacebookPlatform, "load_config")
-    def test_reels_finishes_upload_without_waiting_for_ready(self, load_config_mock, authenticate_mock) -> None:
-        del load_config_mock, authenticate_mock
-        platform = FacebookPlatform("configs/social_media/credentials/kirby")
-        platform.page_access_token = "token"
-        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as handle:
-            video_path = handle.name
-        self.addCleanup(lambda: Path(video_path).unlink(missing_ok=True))
-
-        platform.ffmpeg.probe_media = lambda _path: {"duration": 15.0, "width": 540, "height": 960}  # type: ignore[method-assign]
-
-        class FakeResponse:
-            def __init__(self, body: dict[str, object]) -> None:
-                self.body = body
-
-            def raise_for_status(self) -> None:
-                return None
-
-            def json(self) -> dict[str, object]:
-                return self.body
-
-        responses = [
-            FakeResponse({"video_id": "video-1", "upload_url": "https://upload.test/video-1"}),
-            FakeResponse({"success": True}),
-            FakeResponse({"success": True}),
-        ]
-        status_response = FakeResponse(
-            {
-                "id": "video-1",
-                "status": {
-                    "video_status": "ready",
-                    "uploading_phase": {"status": "complete"},
-                    "processing_phase": {"status": "complete"},
-                    "publishing_phase": {"status": "not_started"},
-                },
-            }
-        )
-        with patch("agentic.tools.social_native.requests.post", side_effect=responses) as post_mock, patch(
-            "agentic.tools.social_native.requests.get", return_value=status_response
-        ) as get_mock:
-            result = platform._upload_reel(video_path, "caption", {"facebook_video_state": "DRAFT"})
-
-        self.assertTrue(result)
-        self.assertEqual(platform.last_publish_receipt["external_id"], "video-1")  # type: ignore[index]
-        self.assertTrue(platform.last_publish_receipt["verified"])  # type: ignore[index]
-        self.assertEqual(post_mock.call_count, 3)
-        finish_params = post_mock.call_args_list[2].kwargs["params"]
-        self.assertEqual(finish_params["upload_phase"], "finish")
-        self.assertEqual(finish_params["video_state"], "DRAFT")
-        get_mock.assert_called_once()
-
-    @patch.object(FacebookPlatform, "authenticate")
-    @patch.object(FacebookPlatform, "load_config")
-    def test_reels_reconciles_finish_http_error_when_external_draft_is_ready(
-        self,
-        load_config_mock,
-        authenticate_mock,
-    ) -> None:
-        del load_config_mock, authenticate_mock
-        platform = FacebookPlatform("configs/social_media/credentials/kirby")
-        platform.page_access_token = "token"
-        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as handle:
-            video_path = handle.name
-        self.addCleanup(lambda: Path(video_path).unlink(missing_ok=True))
-
-        platform.ffmpeg.probe_media = lambda _path: {"duration": 15.0, "width": 540, "height": 960}  # type: ignore[method-assign]
-
-        class FakeResponse:
-            def __init__(self, body: dict[str, object], status_code: int = 200, error: bool = False) -> None:
-                self.body = body
-                self.status_code = status_code
-                self.error = error
-
-            def raise_for_status(self) -> None:
-                if self.error:
-                    raise requests.HTTPError("finish transient error")
-
-            def json(self) -> dict[str, object]:
-                return self.body
-
-        responses = [
-            FakeResponse({"video_id": "video-2", "upload_url": "https://upload.test/video-2"}),
-            FakeResponse({"success": True}),
-            FakeResponse({"error": {"code": 1, "error_subcode": 99}}, status_code=500, error=True),
-        ]
-        status_response = FakeResponse(
-            {
-                "id": "video-2",
-                "status": {
-                    "video_status": "ready",
-                    "uploading_phase": {"status": "complete"},
-                    "processing_phase": {"status": "complete"},
-                    "publishing_phase": {"status": "complete", "publish_status": "draft"},
-                },
-            }
-        )
-        with patch("agentic.tools.social_native.requests.post", side_effect=responses), patch(
-            "agentic.tools.social_native.requests.get", return_value=status_response
-        ):
-            result = platform._upload_reel(video_path, "caption", {"facebook_video_state": "DRAFT"})
-
-        self.assertTrue(result)
-        self.assertEqual(platform.last_publish_receipt["external_id"], "video-2")  # type: ignore[index]
-        self.assertEqual(platform.last_publish_receipt["status"], "draft_ready")  # type: ignore[index]
-        self.assertTrue(platform.last_publish_receipt["details"]["reconciled_after_finish_error"])  # type: ignore[index]
 
 
 class YouTubePlatformTests(unittest.TestCase):

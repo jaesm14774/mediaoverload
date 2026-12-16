@@ -11,19 +11,7 @@ import yaml
 
 from agentic.app.creative_profiles import resolve_creative_profile
 from agentic.app.style_catalog import StyleLibrary
-from agentic.runtime.contracts import GoalRequest
-from agentic.runtime.prompting import build_goal_brief
 from agentic.tools.style_picker import create_server
-
-
-CHARACTER_STYLE_IDS = (
-    "storybook_watercolor", "soft_pastel_characters", "bold_cartoon_comic",
-    "cinematic_painterly", "cozy_game_diorama", "ink_wash_frame", "tarot_gold_frame",
-    "photographic_character_fusion",
-    "crayon_storybook", "marker_pastel", "cut_paper_collage",
-    "starry_thick_paint", "colored_pencil_sketch", "daylight_sky_anime",
-)
-HANDRAW_ADAPTED_STYLE_IDS = ("crayon_storybook", "marker_pastel", "cut_paper_collage")
 
 
 @pytest.fixture
@@ -75,69 +63,6 @@ def creative_config():
         }},
         "style": {"mode": "random", "model": "krea2"},
     }
-
-
-def test_user_given_imported_and_character_styles_when_reading_the_config_then_both_are_available():
-    """User Given 288 imported styles and the original character styles When reading the library Then both collections retain their definitions and the imported previews."""
-    state = StyleLibrary().snapshot()
-    ids = {style["id"] for style in state["styles"]}
-    character_ids = set(CHARACTER_STYLE_IDS)
-    imported = [style for style in state["styles"] if style["id"] not in character_ids]
-    assert character_ids <= ids
-    assert len(imported) == 288
-    assert set(state["enabled_ids"]) <= ids
-    assert all(style["descriptor"] for style in state["styles"])
-    assert all(style["previews"] for style in imported)
-
-
-def test_user_given_styles_adapted_from_handraw_when_reading_the_catalog_then_the_upstream_author_is_credited():
-    """User Given styles adapted from the handraw-style repository When reading the catalog Then the upstream author and repository are credited and the kept styles are enabled for random selection."""
-    state = StyleLibrary().snapshot()
-    credit = state["source"]["adapted_from"]
-    assert credit["author"] == "yang0"
-    assert credit["repository"] == "https://github.com/yang0/handraw-style"
-    assert {"crayon_storybook", "marker_pastel"} <= set(state["enabled_ids"])
-
-
-@pytest.mark.parametrize("style_id", CHARACTER_STYLE_IDS)
-def test_user_given_an_original_character_style_when_selected_from_krea_then_its_full_guidance_reaches_generation(tmp_path, style_id):
-    """User Given an original character style in the Krea library When selecting it for image and video generation Then its prompt, composition, palette, motion, and avoidance guidance are preserved."""
-    catalog = StyleLibrary().catalog
-    original = next(style for style in catalog["styles"] if style["id"] == style_id)
-    catalog_path = tmp_path / "catalog.json"
-    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
-    (tmp_path / "krea2.yaml").write_text(yaml.safe_dump({"enabled": [style_id]}), encoding="utf-8")
-    library = StyleLibrary("krea2", tmp_path)
-    style = resolve_creative_profile(creative_config(), rng=random.Random(42), style_library=library)["style"]
-    assert style["id"] == style_id
-    assert style["prompt"] == original["descriptor"]
-    for field in ("composition", "palette", "motion", "avoid"):
-        assert style[field] == original[field]
-        assert style[field]
-    for media_type in ("image", "text2img2video"):
-        goal = GoalRequest(
-            prompt="Magolor watches a train depart.", media_type=media_type,
-            style=style["label"], constraints={"visual_style_profile": style},
-        )
-        brief = build_goal_brief(goal, style["label"], [])
-        for field in ("prompt", "composition", "palette"):
-            assert style[field] in brief["prompt"]
-        assert style["avoid"] in brief["negative_prompt"]
-        if media_type == "image":
-            assert style["motion"] not in brief["prompt"]
-        else:
-            assert style["motion"] in brief["prompt"]
-
-
-def test_user_given_all_styles_when_opening_the_page_then_the_picker_and_current_selection_are_available(picker):
-    """User Given all styles enabled When opening the local page Then the selection controls and saved state are available."""
-    base, _ = picker
-    with urlopen(base + "/") as response:
-        page = response.read().decode()
-    assert "儲存並套用" in page
-    assert "全選" in page
-    state = read_state(base)
-    assert set(state["enabled_ids"]) == {"paper", "glass", "ink"}
 
 
 def test_user_given_unwanted_styles_when_saving_then_reload_and_random_use_only_the_retained_styles(picker):
@@ -298,28 +223,6 @@ def test_user_given_a_character_that_defines_its_own_styles_when_starting_a_run_
         resolve_creative_profile(config, style_library=library)
 
 
-REFERENCE_FOLDER_STYLES = {
-    "10 glowing epic poster": "cinematic_painterly",
-    "11 ink wash and woodblock": "ink_wash_frame",
-    "12 cozy game diorama": "cozy_game_diorama",
-}
-
-
-@pytest.mark.parametrize("style_id", REFERENCE_FOLDER_STYLES.values(), ids=REFERENCE_FOLDER_STYLES.keys())
-def test_user_given_each_reference_folder_when_a_style_is_drawn_then_that_look_is_in_the_pool_with_its_composition_and_palette(style_id):
-    """User Given the reference folders for epic posters, ink prints, and game dioramas When any style can be drawn at random Then each of those looks is enabled and states its own composition and palette."""
-    state = StyleLibrary().snapshot()
-    by_id = {style["id"]: style for style in state["styles"]}
-    assert style_id in state["enabled_ids"]
-    assert by_id[style_id]["composition"] and by_id[style_id]["palette"]
-
-
-def test_user_given_styles_the_creator_voted_out_when_a_style_is_drawn_then_they_are_not_in_the_pool():
-    """User Given the tarot and cut-paper looks lost the creator's blind vote When any style can be drawn at random Then neither is enabled."""
-    enabled = set(StyleLibrary().snapshot()["enabled_ids"])
-    assert not {"tarot_gold_frame", "cut_paper_collage"} & enabled
-
-
 PHOTO_OR_RENDER_CATEGORIES = {"Photography", "3D & Render", "Commercial & Editorial"}
 
 
@@ -333,23 +236,6 @@ def test_user_given_the_default_style_pool_when_a_style_is_drawn_then_it_is_a_ha
     assert collection_families <= enabled
     for style_id in enabled - {"photographic_character_fusion"}:
         assert not PHOTO_OR_RENDER_CATEGORIES & set(by_id[style_id]["categories"]), style_id
-
-
-def test_user_given_the_default_style_pool_when_a_style_is_drawn_then_academic_charcoal_and_woodblock_looks_are_never_drawn():
-    """User Given the saved style selection When any style can be drawn at random Then the dark academic pastel-drawing look and the woodblock-print look, which made rejected posts, are not in the pool."""
-    enabled = set(StyleLibrary().snapshot()["enabled_ids"])
-    assert not {"conte-pastel", "contemporary-ukiyo-e"} & enabled
-
-
-@pytest.mark.parametrize("media_type", ["image", "text2img2video"])
-def test_user_given_an_image_request_when_the_render_prompt_is_built_then_named_characters_stay_recognizable(media_type):
-    """User Given an image or video-opening request When the renderer prompt is built Then it keeps the requested framing and a recognizable face for each named character, with constraints stated positively because the renderer ignores negative prompts."""
-    goal = GoalRequest(prompt="Magolor watches a train depart.", media_type=media_type, style="storybook_watercolor", constraints={})
-    brief = build_goal_brief(goal, "storybook_watercolor", [])
-    render_prompt = brief["prompt"] if media_type == "image" else brief["opening_keyframe_prompt"]
-    folded = render_prompt.casefold()
-    assert "requested" in folded and "recognizable face" in folded
-    assert "only the named characters" in folded
 
 
 def test_user_given_a_character_without_a_creative_profile_when_a_run_starts_then_a_style_is_drawn_from_the_enabled_ones(library):

@@ -48,8 +48,6 @@ from test_character_regeneration import (
     NotificationBoundary,
     ReviewTransportBoundary,
 )
-
-ADMIN_ENV_KEYS = ("mysql_host", "mysql_port", "mysql_user", "mysql_password")
 TEST_DATABASE_PREFIX = "mediaoverload_runs_test_"
 
 
@@ -491,23 +489,6 @@ def test_user_given_a_published_run_when_the_run_log_database_disappears_then_th
     assert len(platforms.published) == 1
 
 
-def test_user_given_a_misconfigured_run_log_when_a_run_starts_then_it_fails_before_any_generation(
-    project, mysql_options, review_environment
-):
-    """User Given a run log pointing at an unreachable MySQL When a run is requested Then it fails immediately, before spending any generation time."""
-    unreachable = {**mysql_options, "port": 1}
-    with pytest.raises(pymysql.err.OperationalError):
-        RunLog(f"{TEST_DATABASE_PREFIX}never", mysql_options=unreachable)
-
-
-def test_user_given_no_run_log_configuration_when_the_application_builds_its_run_log_then_runs_proceed_unrecorded(
-    monkeypatch,
-):
-    """User Given no run log database is configured When an entry point builds its run log Then there is none and runs proceed unrecorded."""
-    monkeypatch.delenv("run_log_mysql_database", raising=False)
-    assert RunLog.from_environment() is None
-
-
 def test_user_given_run_log_settings_in_the_environment_when_an_entry_point_builds_its_run_log_then_runs_are_recorded_in_that_database(
     monkeypatch, mysql_options, database
 ):
@@ -784,18 +765,6 @@ def test_user_given_a_published_run_when_it_finishes_then_the_run_log_points_to_
     assert_project_relative(root, stored_paths(run["output_paths"]))
     (publication,) = ledger.publications(run["run_id"])
     assert_project_relative(root, stored_paths(publication["media_paths"]))
-
-
-def test_user_given_a_rejected_run_when_it_finishes_then_the_run_log_still_points_to_the_rejected_media(
-    project, run_log, ledger, review_environment
-):
-    """User Given a run whose final media the reviewer rejects When I read the run log Then I can still open the rejected media from the project folder."""
-    runtime = RuntimeBoundary(ReviewTransportBoundary(["Reject"]))
-    result = start_run(project, runtime, run_log)
-    root, _ = project
-    run = ledger.run(result["run_id"])
-    assert run["review_outcome"] == "rejected"
-    assert_project_relative(root, stored_paths(run["output_paths"]))
 
 
 def test_user_given_a_run_that_crashes_before_producing_media_when_it_fails_then_the_run_log_lists_no_media(

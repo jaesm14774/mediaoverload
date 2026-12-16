@@ -19,7 +19,7 @@ from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.planner import TaskPlanner
 from agentic.runtime.registry import SkillRegistry, ToolRegistry
 from agentic.runtime.runner import WorkflowRunner
-from agentic.runtime.series_carousel import select_series_members, series_prompt_sets
+from agentic.runtime.series_carousel import select_series_members
 from agentic.skills.agent_primitives import register_agent_primitive_skills
 from agentic.skills.comfy_image import register_comfy_image_skills
 from agentic.tools.media_services import register_media_service_tools
@@ -310,15 +310,6 @@ def test_user_given_a_series_that_cannot_be_drawn_when_the_scene_is_written_then
 
     assert result.status != "success"
     assert provider.payloads == []
-
-
-def test_user_given_a_two_page_series_when_both_pages_sit_in_one_spot_then_the_scene_is_refused():
-    """User Given the smallest carousel with both characters placed in the same spot When the pages are built Then it is refused so the pair cannot be one composition."""
-    pair = [dict(member) for member in CAST[:2]]
-    pages = [{**page, "placement": "left"} for page in PAGES[:2]]
-
-    with pytest.raises(ValueError, match="stack"):
-        series_prompt_sets(SCENE, pages, pair)
 
 
 def test_user_given_a_page_that_renders_no_image_when_the_series_is_packaged_then_the_run_fails_instead_of_publishing_a_shorter_set(

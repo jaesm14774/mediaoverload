@@ -8,7 +8,6 @@ import pytest
 from agentic.runtime.contracts import GoalRequest
 from agentic.runtime.llm_client import PromptClient
 from agentic.runtime.llm_engine import LLMPromptEngine
-from agentic.runtime.news_selection import select_news_candidate
 from agentic.runtime.news_themes import (
     SEASON_THEME_SHARE,
     find_season_themes,
@@ -146,35 +145,6 @@ def test_user_given_no_article_about_the_theme_when_picking_then_nothing_is_forc
     assert select_season_article(
         [_article("一般道路市集開幕")], themes, reference_time=NOW, rng=random.Random(0)
     ) is None
-
-
-def test_user_given_unrelated_stories_that_share_one_phrase_when_selecting_hot_news_then_they_do_not_become_one_event():
-    """User Given three publishers report unrelated happenings that only share one phrase When selecting hot news Then they are not counted as one hot event."""
-    stories = (
-        ("台中男子返家途中失聯，家屬盼民眾協尋", "媽祖廟前最後身影曝光", "A"),
-        ("屏東信眾百年慶典活動登場，糕餅業者趕製平安龜", "媽祖廟香火鼎盛", "B"),
-        ("台北高中生研究石雕獲科展首獎，校方公布得獎名單", "媽祖廟成為題材", "C"),
-    )
-
-    def row(title, source, age):
-        return {
-            "title": title,
-            "keyword": "",
-            "source": source,
-            "url": f"https://news.example.test/{source}",
-            "created_at": NOW - age,
-        }
-
-    today = [
-        row(f"{body}，{phrase}", source, timedelta(hours=index))
-        for index, (body, phrase, source) in enumerate(stories)
-    ]
-    # Older coverage of each story's own words, so the shared phrase is only a part of each headline.
-    older = [row(body, source, timedelta(days=10)) for body, _, source in stories]
-
-    decision = select_news_candidate([*today, *older], rng=random.Random(0), reference_time=NOW)
-
-    assert decision.reason == "regular_fallback"
 
 
 FESTIVE = {

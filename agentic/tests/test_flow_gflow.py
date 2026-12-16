@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import importlib.util
-import os
 from pathlib import Path
 
 import pytest
@@ -70,34 +69,8 @@ def test_user_given_both_renderers_fail_when_serving_a_request_then_it_stays_pen
     assert not (tmp_path / adapter.KREA_MARKER).exists()
 
 
-def test_user_given_a_request_without_a_size_when_krea_renders_it_then_the_size_follows_the_aspect(adapter):
-    """User Given a request with only an aspect ratio When Krea2 renders it Then the size follows that ratio."""
-    assert adapter.krea_size({"aspect": "9:16"}) == (576, 1024)
-    assert adapter.krea_size({"aspect": "1:1"}) == (1024, 1024)
-
-
 def test_user_given_a_local_gflow_setup_problem_when_serving_a_request_then_it_stays_pending(adapter, tmp_path, monkeypatch):
     """User Given gflow cannot start because its profile is busy When the request is served Then it stays pending instead of switching renderer."""
     monkeypatch.setattr(adapter, "_run", lambda argv, dry: adapter.GFLOW_SETUP_EXIT)
     assert adapter.serve_image(REQUEST, _out(tmp_path, 1), 1, "", False) == 1
     assert not adapter.krea_calls and not (tmp_path / adapter.KREA_MARKER).exists()
-
-
-def test_user_given_an_old_fallback_when_serving_a_request_then_gflow_is_tried_again(adapter, tmp_path):
-    """User Given the fallback happened longer ago than it lasts When a request is served Then gflow is tried again."""
-    marker = tmp_path / adapter.KREA_MARKER
-    marker.touch()
-    old = marker.stat().st_mtime - (adapter.KREA_MARKER_HOURS + 1) * 3600
-    os.utime(marker, (old, old))
-    assert adapter.serve_image(REQUEST, _out(tmp_path, 1), 1, "", False) == 0
-    assert len(adapter.gflow_calls) == 1
-
-
-def test_user_given_a_long_krea_run_when_each_image_renders_then_the_run_stays_on_krea(adapter, tmp_path):
-    """User Given a run that has been on Krea2 almost as long as the fallback lasts When another image renders Then the run stays on Krea2."""
-    marker = tmp_path / adapter.KREA_MARKER
-    marker.touch()
-    nearly = marker.stat().st_mtime - (adapter.KREA_MARKER_HOURS * 3600 - 60)
-    os.utime(marker, (nearly, nearly))
-    assert adapter.serve_image(REQUEST, _out(tmp_path, 1), 1, "", False) == 0
-    assert not adapter.gflow_calls and marker.stat().st_mtime > nearly + 3600

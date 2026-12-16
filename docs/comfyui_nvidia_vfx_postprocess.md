@@ -46,8 +46,8 @@ ComfyUI retains uploaded source videos and per-chunk output files in its input a
 
 Acceptance scenarios: [NVIDIA VFX post-process acceptance](nvidia_vfx_postprocess_acceptance.md).
 
-Run the focused planning contract tests with:
+Run the focused post-processing tests with:
 
 ```powershell
-python -m pytest agentic/tests/test_nvidia_vfx_planning.py -q
+python -m pytest agentic/tests/test_comfy_nvidia_vfx.py agentic/tests/test_comfy_nvidia_vfx_fps_contract.py -q
 ```
