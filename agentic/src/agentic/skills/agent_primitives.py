@@ -322,17 +322,24 @@ class AgentPlanningSkills:
             or context.plan.goal.constraints.get("sticker_expression_count")
             or 8
         )
-        expressions = self.prompt_engine.sticker_expressions(context.plan.goal, prompt, character, expression_count)
+        written = self.prompt_engine.sticker_expressions(context.plan.goal, prompt, character, expression_count)
+        expressions = written["expressions"]
         return SkillResult(
             status="success",
-            outputs={"expressions": expressions, "expression_count": len(expressions)},
+            outputs={
+                "subject": written["subject"],
+                "expressions": expressions,
+                "expression_count": len(expressions),
+            },
             metrics={"expression_count": len(expressions)},
             logs=["Generated a reusable sticker expression set for the agent."],
         )
 
     def build_sticker_prompt_set(self, context: SkillContext) -> SkillResult:
-        expressions = list(context.state[context.node.depends_on[0]].get("expressions", []))
-        bundle = self.prompt_engine.build_sticker_prompt_set(context.plan.goal, expressions)
+        written = context.state[context.node.depends_on[0]]
+        bundle = self.prompt_engine.build_sticker_prompt_set(
+            context.plan.goal, list(written["expressions"]), str(written["subject"])
+        )
         return SkillResult(
             status="success",
             outputs=bundle,

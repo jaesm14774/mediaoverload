@@ -376,10 +376,77 @@ class LLMEngineTests(unittest.TestCase):
                 news_grounding_required=True,
             )
 
+    def test_user_given_a_news_sticker_pack_when_the_writer_is_asked_then_every_sticker_plays_with_the_reported_thing(self) -> None:
+        """User Given a sticker pack grounded on a news item about a Santa-suit photo corner, with a stage-one scene prompt full of single-picture style rules When the sticker writer is asked Then it reads the reported happening instead of those style rules, and every sticker it returns plays with the one thing the news is about."""
+        manager = _FakeManager([json.dumps({
+            "subject": "Santa suit",
+            "reactions": [
+                {"feeling": "stuck", "body": "Body wedged halfway into a Santa suit far too big, legs kicking", "eyes": "two squeezed x marks", "mark": "a puff of steam"},
+                {"feeling": "proud", "body": "Body striking a pose in a Santa suit with the hat over one eye", "eyes": "two upward arcs", "mark": "a sparkle"},
+            ],
+        })])
+        engine = LLMPromptEngine(mode="llm", manager=manager)
+        goal = GoalRequest(
+            prompt="Draw it as a coloured-pencil sketchbook illustration with wide white margins.",
+            media_type="sticker_pack",
+            style="sticker",
+            constraints={
+                "news_context": {"title": "Fans dress up for a Christmas home game"},
+                "news_source_anchors": [{
+                    "source_excerpt": "put on a Santa suit and take a photo",
+                    "visual_mapping": "the character wears a Santa suit and poses at the fan photo corner",
+                }],
+            },
+        )
+
+        result = engine.sticker_expressions(goal, goal.prompt, "Pip", 2)
+
+        brief = json.dumps(manager.text_model.calls[0]["messages"]).casefold()
+        self.assertIn("santa suit and poses at the fan photo corner", brief)
+        self.assertNotIn("coloured-pencil", brief)
+        self.assertEqual(result["subject"], "Santa suit")
+        self.assertEqual(len(result["expressions"]), 2)
+        for expression in result["expressions"]:
+            self.assertIn("santa suit", expression.casefold())
+
+    def test_user_given_a_sticker_that_leaves_the_news_thing_out_when_checked_then_the_writer_is_asked_again(self) -> None:
+        """User Given the writer returns a sticker in which the character only emotes and never touches the shared subject When the reactions are checked Then they are refused, so no pack is drawn without the news in every sticker."""
+        reactions = [
+            {"feeling": "joy", "body": "Body hugging a giant gingerbread cookie", "eyes": "two arcs", "mark": "a heart"},
+            {"feeling": "sad", "body": "Body slumped on the floor with arms limp", "eyes": "two drooping lines", "mark": "a raincloud"},
+        ]
+        manager = _FakeManager([json.dumps({"subject": "gingerbread cookie", "reactions": reactions})] * 12)
+        engine = LLMPromptEngine(mode="llm", manager=manager)
+        goal = GoalRequest(prompt="gingerbread fair", media_type="sticker_pack", style="sticker")
+
+        with self.assertRaises(PromptGenerationError):
+            engine.sticker_expressions(goal, "gingerbread fair", "Pip", 2)
+
+    def test_user_given_a_subject_named_as_whole_words_when_checked_then_spelling_variants_pass_and_lookalike_words_do_not(self) -> None:
+        """User Given the writer names the subject "the e-bike" When a reaction writes it as "e bike" Then the sticker is kept and the subject drops its article; When another names "cat" only inside "catalog" Then the pack is refused."""
+        def reaction(feeling: str, body: str) -> dict[str, str]:
+            return {"feeling": feeling, "body": body, "eyes": "two arcs", "mark": "a star"}
+
+        kept = _FakeManager([json.dumps({"subject": "the e-bike", "reactions": [
+            reaction("joy", "Body riding an e bike with both arms up"),
+            reaction("fear", "Body clinging to the e-bike handlebar"),
+        ]})])
+        goal = GoalRequest(prompt="bike lane", media_type="sticker_pack", style="sticker")
+        result = LLMPromptEngine(mode="llm", manager=kept).sticker_expressions(goal, "bike lane", "Pip", 2)
+        self.assertEqual(result["subject"], "e-bike")
+
+        lookalike = json.dumps({"subject": "cat", "reactions": [
+            reaction("joy", "Body hugging a cat"),
+            reaction("calm", "Body reading a catalog on the floor"),
+        ]})
+        engine = LLMPromptEngine(mode="llm", manager=_FakeManager([lookalike] * 12))
+        with self.assertRaises(PromptGenerationError):
+            engine.sticker_expressions(goal, "bike lane", "Pip", 2)
+
     def test_user_given_a_sticker_brief_when_the_writer_is_asked_then_it_never_invites_close_ups_that_fill_the_frame(self) -> None:
         """User Given a theme When the writer is briefed for sticker reactions Then the brief keeps the whole character visible and never asks for a close-up or a character filling the picture, so no sticker is cropped or overstretched."""
-        manager = _FakeManager([json.dumps({"reactions": [
-            {"feeling": "joy", "body": "Body bouncing with both arms up", "eyes": "two arcs", "mark": "a star"},
+        manager = _FakeManager([json.dumps({"subject": "ramen bowl", "reactions": [
+            {"feeling": "joy", "body": "Body bouncing on the rim of a ramen bowl with both arms up", "eyes": "two arcs", "mark": "a star"},
         ]})])
         engine = LLMPromptEngine(mode="llm", manager=manager)
         goal = GoalRequest(prompt="ramen shop", media_type="sticker_pack", style="sticker")
@@ -392,25 +459,26 @@ class LLMEngineTests(unittest.TestCase):
 
     def test_user_given_reactions_that_repeat_a_feeling_or_use_symbols_when_checked_then_the_writer_is_asked_again(self) -> None:
         """User Given the writer repeats one feeling or draws a mark as an emoji When the reactions are checked Then they are refused, so the pack is never built from them."""
-        same = {"feeling": "joy", "body": "Body bouncing with both arms up", "eyes": "two arcs", "mark": "a star"}
-        emoji = {"feeling": "calm", "body": "Body sitting with arms on knees", "eyes": "two dots", "mark": "\u2728"}
+        same = {"feeling": "joy", "body": "Body bouncing in a ramen bowl with both arms up", "eyes": "two arcs", "mark": "a star"}
+        emoji = {"feeling": "calm", "body": "Body sitting on a ramen bowl with arms on knees", "eyes": "two dots", "mark": "\u2728"}
         for reactions in ([same, same], [same, emoji]):
-            engine = LLMPromptEngine(mode="llm", manager=_FakeManager([json.dumps({"reactions": reactions})] * 12))
+            payload = {"subject": "ramen bowl", "reactions": reactions}
+            engine = LLMPromptEngine(mode="llm", manager=_FakeManager([json.dumps(payload)] * 12))
             goal = GoalRequest(prompt="ramen shop", media_type="sticker_pack", style="sticker")
 
             with self.assertRaises(PromptGenerationError):
                 engine.sticker_expressions(goal, "ramen shop", "Kirby", 2)
 
     def test_user_given_a_sticker_pack_when_its_count_fits_a_grid_then_one_sheet_holds_every_reaction(self) -> None:
-        """User Given a pack of four reactions for a lead with a second cast member When the sticker prompts are built Then one sheet prompt with a four-cell grid holds every reaction and the lead's identity, without the other cast member or the news scene."""
+        """User Given a pack of four reactions with a shared news subject, for a lead with a second cast member When the sticker prompts are built Then one sheet prompt with a four-cell grid holds every reaction, the shared subject and the lead's identity, without the other cast member or the stage-one scene text."""
         engine = LLMPromptEngine(mode="llm", manager=_FakeManager([]))
         poses = ["flopped flat", "leaping tall", "curled tight", "tipped sideways"]
 
-        result = engine.build_sticker_prompt_set(_sticker_goal("sticker_pack"), poses)
+        result = engine.build_sticker_prompt_set(_sticker_goal("sticker_pack"), poses, "traffic cone")
 
         [sheet] = result["prompt_sets"]
         self.assertEqual(result["sheet_grid"]["rows"] * result["sheet_grid"]["cols"], len(poses))
-        for text in (*poses, "hooded alien"):
+        for text in (*poses, "hooded alien", "traffic cone"):
             self.assertIn(text, sheet["prompt"])
         self.assertNotIn("arowana", sheet["prompt"])
         self.assertNotIn("parking lot", sheet["prompt"])
@@ -421,7 +489,7 @@ class LLMEngineTests(unittest.TestCase):
         engine = LLMPromptEngine(mode="llm", manager=_FakeManager([]))
         poses = ["flopped flat", "leaping tall", "curled tight", "tipped sideways", "puffed up"]
 
-        result = engine.build_sticker_prompt_set(_sticker_goal("sticker_pack"), poses)
+        result = engine.build_sticker_prompt_set(_sticker_goal("sticker_pack"), poses, "traffic cone")
 
         self.assertEqual(len(result["prompt_sets"]), len(poses))
         for item, pose in zip(result["prompt_sets"], poses):
@@ -434,7 +502,7 @@ class LLMEngineTests(unittest.TestCase):
         engine = LLMPromptEngine(mode="llm", manager=_FakeManager([]))
         poses = ["flopped flat", "leaping tall", "curled tight", "tipped sideways"]
 
-        result = engine.build_sticker_prompt_set(_sticker_goal("animated_sticker"), poses)
+        result = engine.build_sticker_prompt_set(_sticker_goal("animated_sticker"), poses, "traffic cone")
 
         self.assertEqual(len(result["prompt_sets"]), len(poses))
         for item, pose in zip(result["prompt_sets"], poses):

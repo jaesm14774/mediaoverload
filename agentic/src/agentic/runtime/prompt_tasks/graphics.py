@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 from agentic.runtime.contracts import GoalRequest
 from agentic.runtime.prompting import (
@@ -32,9 +33,11 @@ STICKER_ACTING = (
     "drawn at its most adorable, with soft round shapes, big shining eyes, and a feeling that reads at thumbnail size."
 )
 
+# The die-cut wraps the character together with the thing it plays with, so
+# the news subject survives; only the background is cleared.
 STICKER_PACK_LOOK = (
-    "Clean cel-shaded chat sticker style, thick white die-cut outline following the silhouette, plain flat pale "
-    "backdrop, no scenery, ground, crowd, or writing."
+    "Clean cel-shaded chat sticker style, thick white die-cut outline around the character and the thing it plays "
+    "with, plain flat pale backdrop, no background scenery, crowd, or writing."
 )
 
 STICKER_SHEET_CROPS = (
@@ -62,24 +65,47 @@ _PLAIN_PUNCTUATION = str.maketrans(
 )
 
 
+def _plain(value: Any) -> str:
+    return " ".join(str(value or "").translate(_PLAIN_PUNCTUATION).split()).rstrip(".")
+
+
+def _words(text: str) -> str:
+    """Lower-case words only, so "e-bike" and "e bike" match and "cat" never matches "catalog"."""
+    return " " + " ".join(re.sub(r"[^a-z0-9]+", " ", text.casefold()).split()) + " "
+
+
+def _subject(value: Any) -> str:
+    """The writer's subject without a leading article; the sheet prompt adds its own."""
+    return re.sub(r"^(?:a|an|the)\s+", "", _plain(value), flags=re.IGNORECASE)
+
+
 def _sticker_reaction(payload: Any, target_count: int) -> list[str]:
-    """Check the writer's reactions and join each into one drawable sentence."""
+    """Check the writer's reactions and join each into one drawable sentence.
+
+    Every reaction must name the shared subject, so the news reaches each
+    sticker instead of only the run's caption.
+    """
     reactions = payload.get("reactions") if isinstance(payload, dict) else None
     if not isinstance(reactions, list) or len(reactions) != target_count:
         raise ValueError(f"sticker writer must return exactly {target_count} reactions.")
+    subject = _subject(payload.get("subject"))
+    if not subject or len(subject.split()) > 6 or not subject.isascii():
+        raise ValueError("sticker writer must name one subject in one to six plain English words.")
     feelings: set[str] = set()
     sentences: list[str] = []
     for index, reaction in enumerate(reactions, start=1):
         fields = {
-            key: " ".join(
-                str((reaction or {}).get(key) or "").translate(_PLAIN_PUNCTUATION).split()
-            ).rstrip(".")
+            key: _plain((reaction or {}).get(key))
             for key in ("feeling", "body", "eyes", "mark")
         }
         if not all(fields.values()):
             raise ValueError(f"sticker reaction {index} needs feeling, body, eyes, and mark.")
         if not all(character.isascii() for character in "".join(fields.values())):
             raise ValueError(f"sticker reaction {index} must be plain English words without symbols.")
+        if _words(subject) not in _words(fields["body"]):
+            raise ValueError(
+                f"sticker reaction {index} body must name the subject '{subject}' in those exact words."
+            )
         if fields["feeling"].casefold() in feelings:
             raise ValueError("sticker reactions must each carry a different feeling.")
         feelings.add(fields["feeling"].casefold())
@@ -97,29 +123,41 @@ def sticker_expressions(
     prompt: str,
     character: str,
     expression_count: int,
-) -> list[str]:
+) -> dict[str, Any]:
+    """Write one shared subject from the theme and a reaction per sticker that plays with it.
+
+    A news run reads the reported happening, not the stage-one scene prompt:
+    that prompt is written for one picture and carries style and framing
+    rules that crowd out the thing the news is about.
+    """
     target_count = max(1, int(expression_count))
+    theme = _source_happening(goal) or prompt
 
     user_prompt = "\n".join(
         [
             f"Character: {character}",
             f"Character features: {selected_role_description(goal) or character}",
-            f"Theme/Context: {prompt}",
+            f"Theme: {theme}",
             f"Write exactly {target_count} sticker reactions.",
-            "Read the theme as one small happening the character goes through. The reactions are what a person would "
-            "send in a chat while living that happening, in time order from before it to after it. The set covers the "
-            "whole experience, including its uncomfortable or funny low point, so the feelings differ in kind and are "
-            "not several shades of happy.",
+            "First pick the subject: the one concrete thing at the centre of the theme that a viewer would recognise "
+            "the theme by, such as the object, food, vehicle, outfit, or piece of a place it is about, named as a "
+            "drawable thing in one to six words. Every sticker in the set plays with that same subject.",
+            "Each reaction is a different funny or sweet moment between the character and the subject, the kind a "
+            "person would send in a chat, and its feeling comes out of that moment, so the feelings differ in kind "
+            "and are not several shades of happy. Where the subject sits against the body, how big it is drawn, and "
+            "what the body does with it change from reaction to reaction; the subject may be drawn larger than the "
+            "character.",
             STICKER_ACTING,
             "Fill four fields for each reaction, in plain English words with no emoji or symbol characters. "
             "feeling: the feeling in one or two words; no two reactions share it. "
-            "body: starting with the word Body, what the whole body is doing, as a painter would draw it, in ten to "
-            "eighteen words; the body's outline differs so much between reactions that their silhouettes filled in "
-            "solid black could be told apart; it may hold one small prop from the theme. "
+            "body: starting with the word Body, what the whole body is doing with the subject, as a painter would "
+            "draw it, in ten to twenty words, naming the subject with the exact words of the subject field; the "
+            "body's outline differs so much between reactions that their silhouettes filled in solid black could be "
+            "told apart. "
             "eyes: the shape the eyes take for this feeling, which replaces their normal shape, described as lines "
             "and shapes a painter can copy and never by repeating how the character's eyes normally look. "
             "mark: one small drawn object or shape that shows this feeling, named as a thing.",
-            'Return a JSON object with key "reactions" only.',
+            'Return a JSON object with keys "subject" and "reactions" only.',
         ]
     )
     try:
@@ -132,6 +170,7 @@ def sticker_expressions(
             schema={
                 "type": "object",
                 "properties": {
+                    "subject": {"type": "string"},
                     "reactions": {
                         "type": "array",
                         "minItems": target_count,
@@ -149,7 +188,7 @@ def sticker_expressions(
                         },
                     }
                 },
-                "required": ["reactions"],
+                "required": ["subject", "reactions"],
                 "additionalProperties": False,
             },
             validate_response=lambda response: {
@@ -157,19 +196,22 @@ def sticker_expressions(
                 "expressions": _sticker_reaction(response, target_count),
             },
         )
-        return list(payload["expressions"])
+        return {"subject": _subject(payload["subject"]), "expressions": list(payload["expressions"])}
     except Exception as exc:
         # A canned mood list makes every pack look the same, so a failed
         # writer stops the run instead.
         raise client.generation_error("sticker_expressions", exc) from exc
 
 
-def build_sticker_prompt_set(goal: GoalRequest, expressions: list[str]) -> dict[str, Any]:
+def build_sticker_prompt_set(
+    goal: GoalRequest, expressions: list[str], subject: str
+) -> dict[str, Any]:
     """One sheet prompt for a sticker pack, one prompt per expression otherwise.
 
     Separate renders re-roll style and identity, so a pack whose count has a
     grid is drawn as one sheet. An animated sticker is animated from a single
-    picture, so it is never drawn as a sheet.
+    picture, so it is never drawn as a sheet. Each expression already names
+    the shared subject; the sheet also names it once for the whole pack.
     """
     identity = include_role_description("", goal).rstrip(".")
     who = f"The character is {identity}." if identity else ""
@@ -196,14 +238,17 @@ def build_sticker_prompt_set(goal: GoalRequest, expressions: list[str]) -> dict[
         f"cell {index}: {expression.rstrip('.')}"
         for index, expression in enumerate(expressions, start=1)
     )
+    # The cells come before the identity line: a long identity description
+    # read first fixes the eyes and pose, and every cell comes out the same.
     sheet_prompt = " ".join(
         part
         for part in (
             f"One sticker sheet image, {rows} rows by {cols} columns grid, "
-            f"{len(expressions)} separate stickers of the same character, identical style, "
-            "proportions, and identity in every cell.",
-            who,
+            f"{len(expressions)} separate stickers of the same character playing with a {subject}, "
+            "drawn in one style, each cell a different moment with a different pose and face.",
             cells + ".",
+            who,
+            "In each cell the eyes take that cell's shape instead of their usual look.",
             STICKER_PACK_LOOK,
             STICKER_SHEET_CROPS,
             "Each cell is one sticker with clear empty gutters between cells so the sheet can be sliced.",
