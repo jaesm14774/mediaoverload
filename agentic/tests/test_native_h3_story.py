@@ -471,6 +471,19 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         self.assertLessEqual(windows[-1][0], 10.0 - 1.0)
         self.assertEqual(windows[-1][1], 10.0)
 
+    def test_user_given_two_characters_when_a_loop_is_written_then_each_is_limited_to_its_own_database_body(self) -> None:
+        """User Given two characters whose database descriptions differ, When a loop story is prepared for each, Then each writer prompt limits that character to its own described body and never carries the other's."""
+        mouthless = "Waddle Dee is an orange creature with tall dark oval eyes, no mouth, and orange-yellow feet."
+        footless = "Magolor is a small floating wizard with a dark face, no feet, and detached hands."
+
+        _result, waddle_prompts = self._prepare_loop([self.GOOD_LOOP], character="Waddle Dee", role=mouthless)
+        _result, magolor_prompts = self._prepare_loop([self.GOOD_LOOP], character="Magolor", role=footless)
+
+        self.assertIn("no mouth", waddle_prompts[0])
+        self.assertNotIn("no feet", waddle_prompts[0])
+        self.assertIn("no feet", magolor_prompts[0])
+        self.assertNotIn("no mouth", magolor_prompts[0])
+
     def test_user_given_news_when_editorial_rewrite_fails_then_renderable_draft_is_preserved(self) -> None:
         """User Given source planning and a draft missing drawable world details When the optional editorial rewrite fails Then the draft keeps its source, setting, and selected style for the keyframe."""
         draft_story = {

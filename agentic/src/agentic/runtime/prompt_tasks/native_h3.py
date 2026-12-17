@@ -568,6 +568,13 @@ def generate_native_h3_storyboard(
                 "Do not add extra characters, props, or locations unless a beat needs them. Keep the selected protagonist recognizable and causally active.",
             ]
         )
+        if replayable_loop and canonical_identity_parts:
+            prompt_sections.append(
+                "Each character's body is exactly its database description: "
+                + "; ".join(canonical_identity_parts)
+                + ". Every action, reaction, and emotion in the loop must be performed with the parts that description lists, "
+                "and no part it says the character lacks may be drawn or used."
+            )
         if replayable_loop and has_news_source:
             prompt_sections.append(
                 "Creative springboard (an article to borrow from, not an event to illustrate): "
