@@ -171,6 +171,7 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         self.assertTrue(render.inputs["use_last_frame"])
         self.assertGreaterEqual(render.inputs["length"], 10 * 24)
         self.assertLess(render.inputs["length"], 11 * 24)
+        self.assertEqual((render.inputs["length"] - 5) % 17, 0)
         self.assertEqual(nodes["native-h3-qa"].inputs["minimum_duration"], 10.0)
         self.assertEqual(nodes["native-story-prompt"].inputs["render_mode"], "image_to_video")
 
@@ -470,6 +471,24 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         self.assertEqual(len(windows), 3)
         self.assertLessEqual(windows[-1][0], 10.0 - 1.0)
         self.assertEqual(windows[-1][1], 10.0)
+
+    def test_user_given_a_too_short_configured_length_when_a_native_clip_is_planned_then_it_is_raised_to_a_renderable_ten_seconds(self) -> None:
+        """User Given a native story configured with a clip length under ten seconds, When the render is planned, Then the planned length lasts at least ten seconds and is a frame count the video model can render exactly."""
+        from agentic.runtime.contracts import GoalRequest
+        from agentic.runtime.planning.common import PlanningContext
+
+        goal = GoalRequest(
+            prompt="Kirby chases a berry",
+            media_type="native_h3_story",
+            constraints={"native_h3_length": 107},
+        )
+
+        length = PlanningContext.native_h3_render_config(
+            goal, SimpleNamespace(recommended_defaults={})
+        )["length"]
+
+        self.assertGreaterEqual(length / 24, 10)
+        self.assertEqual((length - 5) % 17, 0)
 
     def test_user_given_two_characters_when_a_loop_is_written_then_each_is_limited_to_its_own_database_body(self) -> None:
         """User Given two characters whose database descriptions differ, When a loop story is prepared for each, Then each writer prompt limits that character to its own described body and never carries the other's."""

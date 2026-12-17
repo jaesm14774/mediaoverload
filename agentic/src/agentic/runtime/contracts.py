@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
@@ -9,6 +10,8 @@ class ContractError(RuntimeError):
 
 
 MIN_VIDEO_DURATION_SECONDS = 10
+# H3 renders 17k+5 frames at 24 fps; this is the shortest such length that lasts the minimum duration.
+MIN_H3_VIDEO_LENGTH = math.ceil((MIN_VIDEO_DURATION_SECONDS * 24 - 5) / 17) * 17 + 5
 # Frame rate of the code-drawn notebook film that can wrap a native story clip.
 NOTEBOOK_FPS = 24
 DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS = 1800

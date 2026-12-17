@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from agentic.runtime.contracts import (
-    MIN_VIDEO_DURATION_SECONDS,
+    MIN_H3_VIDEO_LENGTH,
     ExecutionNode,
     ExecutionPlan,
     GoalRequest,
@@ -51,7 +51,7 @@ def build_native_h3_story(context: PlanningContext, goal: GoalRequest) -> Execut
     width = render_config["width"]
     height = render_config["height"]
     length = max(
-        round(MIN_VIDEO_DURATION_SECONDS * 24),
+        MIN_H3_VIDEO_LENGTH,
         int(goal.constraints.get("native_h3_fl2va_length") or render_config["length"]),
     )
     video_count = render_config["video_count"]
@@ -414,7 +414,7 @@ def build_native_h3_t2v_story(
     width = render_config["width"]
     height = render_config["height"]
     length = max(
-        round(MIN_VIDEO_DURATION_SECONDS * 24),
+        MIN_H3_VIDEO_LENGTH,
         int(
             goal.constraints.get("native_h3_t2v_length")
             or goal.constraints.get("native_h3_length")
@@ -554,7 +554,7 @@ def build_native_h3_l2va_story(
     width = render_config["width"]
     height = render_config["height"]
     length = max(
-        round(MIN_VIDEO_DURATION_SECONDS * 24),
+        MIN_H3_VIDEO_LENGTH,
         int(goal.constraints.get("native_h3_l2va_length") or render_config["length"]),
     )
     video_count = render_config["video_count"]
