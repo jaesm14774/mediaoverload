@@ -26,7 +26,6 @@ from agentic.runtime.strategies import (
 from agentic.runtime.yaml_config import safe_yaml_load
 from agentic.runtime.contracts import (
     MIN_VIDEO_DURATION_SECONDS,
-    minimum_video_duration,
     normalize_video_duration,
 )
 from agentic.runtime.news_grounding import (
@@ -887,7 +886,7 @@ def _resolve_duration_seconds(
             dict(generation or {}), config_generation_type
         )
         native_duration = max(
-            minimum_video_duration(config_generation_type),
+            MIN_VIDEO_DURATION_SECONDS,
             int(native_recipe.get("duration_seconds", 15)),
         )
         if requested is not None and requested != native_duration:
