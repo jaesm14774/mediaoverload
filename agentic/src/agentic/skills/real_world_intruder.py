@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from agentic.minimax_prompting import format_h3_cut_time, format_h3_video_prompt
+from agentic.minimax_prompting import format_h3_video_prompt, h3_continuation
 from agentic.runtime.contracts import SkillContext, SkillResult
 from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.news_grounding import is_usable_news_selection
@@ -44,7 +44,7 @@ def timed_shots(story: dict[str, Any]) -> str:
     """The three beats as H3 shots of one unbroken take, each cut at its start time."""
     shots = []
     for number, (field, start) in enumerate(zip(BEAT_FIELDS, BEAT_STARTS), start=1):
-        cut = "" if number == 1 else f"At {format_h3_cut_time(str(start))}, in the same unbroken shot, "
+        cut = "" if number == 1 else f"{h3_continuation(str(start))} "
         tail = f" {PAYOFF_TAIL}" if number == len(BEAT_FIELDS) else ""
         shots.append(f"[Shot {number}] {cut}{story[field]}{tail}")
     return " ".join(shots)

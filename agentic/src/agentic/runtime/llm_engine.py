@@ -205,15 +205,15 @@ class LLMPromptEngine:
 
     def sticker_expressions(
         self, goal: GoalRequest, prompt: str, character: str, expression_count: int
-    ) -> list[str]:
+    ) -> dict[str, Any]:
         return graphics.sticker_expressions(
             self.client, goal, prompt, character, expression_count
         )
 
     def build_sticker_prompt_set(
-        self, goal: GoalRequest, expressions: list[str]
+        self, goal: GoalRequest, expressions: list[str], subject: str
     ) -> dict[str, Any]:
-        return graphics.build_sticker_prompt_set(goal, expressions)
+        return graphics.build_sticker_prompt_set(goal, expressions, subject)
 
     def build_sticker_motion_prompt(
         self,
