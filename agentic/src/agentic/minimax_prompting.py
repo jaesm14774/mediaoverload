@@ -18,6 +18,11 @@ def clean_prompt_text(value: Any) -> str:
     return " ".join(require_h3_prompt(value).split()).rstrip(".")
 
 
+def as_sentence(value: str) -> str:
+    """End cleaned text as one sentence without doubling its own end mark."""
+    return value if value.endswith(("!", "?", "…")) else f"{value}."
+
+
 def format_h3_video_prompt(
     description: str,
     *,
@@ -148,50 +153,44 @@ def compose_minimax_h3_prompt(
     spine = dict(story_spine or {})
     context = dict(subject_context or {})
     identity = subject_reference(character, context)
-    opening = [clean_prompt_text(style), identity]
+    opening = [as_sentence(clean_prompt_text(style)) if clean_prompt_text(style) else "", identity]
     opening.extend(
-        clean_prompt_text(value)
+        as_sentence(clean_prompt_text(value))
         for value in (setting, visual_language, base_prompt, spine.get("premise"))
         if clean_prompt_text(value)
     )
-    objective = clean_prompt_text(spine.get("objective"))
-    obstacle = clean_prompt_text(spine.get("obstacle"))
-    stakes = clean_prompt_text(spine.get("stakes"))
-    story_goal = "; ".join(
-        part
-        for part in (
-            f"The character aims to {objective}" if objective else "",
-            f"but {obstacle}" if obstacle else "",
-            f"the consequence is {stakes}" if stakes else "",
-        )
-        if part
-    )
-    if story_goal:
-        opening.append(story_goal)
+    # Writers answer every field with a full sentence, so each one is placed as
+    # its own sentence or after a label; gluing it after "Because" or a comma
+    # strands its capital mid-sentence and reverses the order of events.
+    for label, key in (("Goal", "objective"), ("Obstacle", "obstacle"), ("Stakes", "stakes")):
+        value = clean_prompt_text(spine.get(key))
+        if value:
+            opening.append(f"{label}: {as_sentence(value)}")
 
     prompt_parts: list[str] = []
+    previous_camera = ""
     for index, shot in enumerate(shots, start=1):
         time = clean_prompt_text(shot.get("time"))
         action = clean_prompt_text(shot.get("action") or shot.get("visual"))
         camera = clean_prompt_text(shot.get("camera"))
         state_change = clean_prompt_text(shot.get("state_change") or shot.get("end_state"))
-        cause = clean_prompt_text(shot.get("cause"))
+        cause = clean_prompt_text(shot.get("cause") or shot.get("physical_cause"))
         effect = clean_prompt_text(shot.get("effect"))
         shot_parts = [f"[Shot {index}]"]
         if index == 1:
             shot_parts.extend(part for part in opening if part)
         elif time:
-            shot_parts.append(f"At {format_h3_cut_time(time)}, in the same unbroken shot,")
-        if cause:
-            shot_parts.append(f"Because {cause},")
-        if action:
-            shot_parts.append(f"{action}.")
-        if camera:
-            shot_parts.append(f"{camera}.")
-        if state_change:
-            shot_parts.append(f"The visible result is {state_change}.")
+            shot_parts.append(h3_continuation(time))
+        for sentence in (action, cause):
+            if sentence:
+                shot_parts.append(as_sentence(sentence))
+        if state_change and state_change.casefold() != action.casefold():
+            shot_parts.append(as_sentence(state_change))
+        if camera and camera.casefold() != previous_camera.casefold():
+            shot_parts.append(as_sentence(camera))
+            previous_camera = camera
         if effect:
-            shot_parts.append(f"This leads into the next beat: {effect}.")
+            shot_parts.append(f"Next: {as_sentence(effect)}")
         prompt_parts.append(" ".join(shot_parts))
     if not prompt_parts:
         prompt_parts.append("[Shot 1] " + " ".join(part for part in opening if part))
@@ -204,6 +203,12 @@ def compose_minimax_h3_prompt(
         overall_soundscape=soundscape,
         non_diegetic_music=non_diegetic_music,
     )
+
+
+def h3_continuation(time: str) -> str:
+    """Open a later beat of one clip as its own sentence, so the beat that
+    follows starts a sentence instead of trailing a comma."""
+    return f"At {format_h3_cut_time(time)}, the same unbroken shot continues."
 
 
 def format_h3_cut_time(value: str) -> str:

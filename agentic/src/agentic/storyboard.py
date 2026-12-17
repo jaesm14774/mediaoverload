@@ -709,11 +709,11 @@ def format_native_h3_keyframe_prompt(
     integration = " ".join(str(news_trace.get("integration") or "").split()).strip()
     source_limit = " ".join(str(news_trace.get("source_limit") or "").split()).strip()
     if visual_translation:
-        append_labeled_detail("Source-to-character visual thesis", visual_translation[:360])
+        append_labeled_detail("Source-to-character visual thesis", visual_translation)
     if integration:
-        append_labeled_detail("Character's role in the visual thesis", integration[:280])
+        append_labeled_detail("Character's role in the visual thesis", integration)
     if source_limit:
-        append_labeled_detail("Fictional-scene boundary", source_limit[:280])
+        append_labeled_detail("Fictional-scene boundary", source_limit)
     if source_context_text.strip():
         parts.append(
             "News visual relationship: make the selected news mechanism part of the main scene the character occupies, "

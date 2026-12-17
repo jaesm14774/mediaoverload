@@ -704,7 +704,7 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         self.assertIn(merged["native_shots"][0]["action"], render_prompt)
         self.assertNotIn("\nNews grounding context:", render_prompt)
         self.assertNotIn("\nAdditional source context:", render_prompt)
-        self.assertIn("Because The scheduled system migration updates the instructions without being triggered by Kirby", render_prompt)
+        self.assertIn("The scheduled system migration updates the instructions without being triggered by Kirby.", render_prompt)
 
     def test_native_h3_story_does_not_fallback_when_llm_is_unavailable(self) -> None:
         """User Given an unavailable LLM provider When generating content Then its declared failure policy and diagnostic are preserved."""
