@@ -154,9 +154,10 @@ Now:
   contract, because the H3 text encoder reads every word.
 - The run casts one character. When the scheduler draws a pair and then
   routes it to game_sprite, only the pair's first subject and its own
-  description are kept (`character_selection.SINGLE_PROTAGONIST_GENERATION_TYPES`,
+  description are used (`character_selection.SINGLE_PROTAGONIST_GENERATION_TYPES`,
   shared with story_card, series_carousel and real_world_intruder), so the
-  partner's description never reaches the prompt.
+  partner's description never reaches the prompt. The draw's candidate list
+  stays in the run's constraints for the record and reaches no prompt.
 
 These are prompt contracts, not guarantees. Krea can still ignore them, so
 review the keyframe before trusting the atlas.
