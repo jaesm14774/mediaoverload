@@ -3,6 +3,10 @@
 <body style="margin:0;background:transparent">
 <div id="box" style="position:absolute;left:10px;top:10px;width:100px;height:100px;background:#f00"></div>
 <script>
-window.renderFrame = () => { document.getElementById('box').style.opacity = Math.random(); };
+// Three random channels: two renders of one frame match about once in 16.7 million, so the check never misses.
+window.renderFrame = () => {
+  const channel = () => Math.floor(Math.random() * 256);
+  document.getElementById('box').style.background = `rgb(${channel()}, ${channel()}, ${channel()})`;
+};
 window.READY = Promise.resolve({ frames: 24 });
 </script>
