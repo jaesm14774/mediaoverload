@@ -5,19 +5,21 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from agentic.character_anatomy import anatomy_canon, missing_features
 from agentic.runtime.llm_client import PromptClient
 from agentic.runtime.news_themes import season_theme_clause
 from agentic.runtime.model_backends import scoped_model_sequence
 from agentic.runtime.prompt_tasks.news_fusion import (
     anatomy_rule_lines,
     clean_text,
-    missing_features,
     reject_missing_features,
 )
 from agentic.runtime.prompt_tasks.scenes import validate_news_grounded_scene_response
 
 CLIP_SECONDS = 15  # the writer plans this long a moment; the clip is rendered at this length
-# Three beats of five seconds: it gets curious, it acts on what the news mood makes it want, then the outcome.
+# Three beats of five seconds: it gets curious, it acts on what the news mood makes it want and the real thing
+# answers far bigger than it meant, then the aftermath. The 12-16/12-17 intruders, asked for a push that moves the
+# object about its own size, all tapped a platter or chair one width and celebrated: nothing stood out.
 BEAT_FIELDS = ("setup_beat", "escalation_beat", "payoff_beat")
 BEAT_STARTS = (0.0, 5.0, 10.0)
 # news_mood and intent are written first: the intent is what the character wants from the real thing, chosen to fit the news.
@@ -52,13 +54,15 @@ SYSTEM_PROMPT = (
     "answering its touch. Never mock people who are hurt, sick, grieving or in danger. "
     "The mood of the news item decides what the character wants from the real thing, and that want decides the whole moment; "
     "different news must give different wants, not one formula. "
-    "The shot is one continuous take in three beats: curiosity, an attempt at that want, and its outcome, "
+    "The shot is one continuous take in three beats: curiosity, an attempt at that want that the real thing answers far bigger "
+    "than expected, and the aftermath, "
     "and the clip ends in the middle of motion."
 )
 
 
 def keyframe_prompt(story: dict[str, Any], *, character: str, character_profile: str) -> str:
     """The opening still: a real phone photograph with one small flat 2D character in it, and nothing else drawn."""
+    canon = anatomy_canon(character, character_profile)
     return (
         "A real photograph taken with a phone camera, natural light, shallow depth of field: "
         f"{story['real_scene']}. "
@@ -66,6 +70,7 @@ def keyframe_prompt(story: dict[str, Any], *, character: str, character_profile:
         "original clean-outline cel-shaded art style, about one fifth of the frame height, with a soft contact shadow and "
         "the scene's light falling on it. It is curious, with its eyes and body turned toward the real objects of the scene, "
         "already close to the one it is about to touch. "
+        f"{canon + ' ' if canon else ''}"
         "The character is the only drawn thing in the picture; everything else is a real photograph."
     )
 
@@ -156,9 +161,10 @@ def generate_real_world_intruder_story(
             "a character without a mouth shows feeling through its eyes and body.",
             f"setup_beat (seconds {BEAT_STARTS[0]:g} to {BEAT_STARTS[1]:g}): the character notices the key real object and gets curious about it, "
             "in the way its intent suggests, and the real thing responds in a small physical way.",
-            f"escalation_beat (seconds {BEAT_STARTS[1]:g} to {BEAT_STARTS[2]:g}): the character acts on its intent with large, fast whole-body motion; "
-            "the real thing visibly moves a distance about its own size in response to its touch, so the two clearly affect each other; much more motion than the setup.",
-            f"payoff_beat (seconds {BEAT_STARTS[2]:g} to {CLIP_SECONDS}): the outcome of that attempt, in one short clause about what happens in the real scene, "
+            f"escalation_beat (seconds {BEAT_STARTS[1]:g} to {BEAT_STARTS[2]:g}): the character acts on its intent with large, fast whole-body motion, "
+            "and the real thing answers far bigger than the character meant, in a way that comes from that object's own physical nature, "
+            "so the character is carried along by what it started; much more motion than the setup.",
+            f"payoff_beat (seconds {BEAT_STARTS[2]:g} to {CLIP_SECONDS}): the aftermath of that surprise, in one short clause about what happens in the real scene, "
             "and then the character is the grammatical subject of the rest: it visibly reacts with its whole body, still moving on the very last frame. "
             "Choose the feeling of this outcome from the news item itself, its own tone and what it is about; do not fall back on one stock "
             "ending, and do not give every item the same feeling or the same movement. A quiet feeling is still played through motion, "

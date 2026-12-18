@@ -6,7 +6,9 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from agentic.minimax_prompting import compose_minimax_h3_prompt
+from agentic.character_anatomy import anatomy_canon
+from agentic.minimax_prompting import as_sentence, clean_prompt_text, compose_minimax_h3_prompt
+from agentic.video_directing import LOOP_MOTION_DIRECTION
 
 try:
     import yaml
@@ -318,6 +320,8 @@ def merge_native_h3_storyboard(
                 "consequence",
                 "impact",
             )
+    # A loop's first and last frame, written as a still at rest before the gag.
+    opening_frame = first_text(generated_story, "opening_frame")
     merged = deepcopy(base_storyboard)
     merged.update(
         {
@@ -325,6 +329,7 @@ def merge_native_h3_storyboard(
             "base_prompt": base_prompt,
             "opening_keyframe_prompt": opening_prompt,
             "ending_keyframe_prompt": ending_prompt,
+            **({"opening_frame": opening_frame} if opening_frame else {}),
             "negative_prompt": negative_prompt,
             **({"news_trace": deepcopy(news_trace)} if isinstance(news_trace, dict) else {}),
             **({"gag_card": deepcopy(gag_card)} if isinstance(gag_card, dict) else {}),
@@ -345,6 +350,7 @@ def format_native_h3_prompt(
     creative_brief: str = "",
     duration_seconds: int | None = None,
     render_mode: str | None = None,
+    replayable_loop: bool = False,
 ) -> str:
     """Build a native H3 prompt from the user's story and optional shot notes.
 
@@ -361,7 +367,12 @@ def format_native_h3_prompt(
     render_mode = str(render_mode or storyboard.get("render_mode") or "").strip()
     shot_payloads: list[dict[str, Any]] = []
     for index, shot in enumerate(shots, start=1):
-        shot_payloads.append(dict(shot) if isinstance(shot, dict) else {"action": str(shot or "")})
+        payload = dict(shot) if isinstance(shot, dict) else {"action": str(shot or "")}
+        if replayable_loop:
+            # The loop's camera never moves; a writer's per-shot camera note ("a move that reveals ...")
+            # only invites the push-in a 12-18 lab loop made.
+            payload.pop("camera", None)
+        shot_payloads.append(payload)
     native_audio = storyboard.get("native_audio")
     if isinstance(native_audio, dict):
         overall_soundscape = str(native_audio.get("overall_soundscape") or "").strip()
@@ -383,8 +394,95 @@ def format_native_h3_prompt(
         render_mode=render_mode,
         subject_context=dict(storyboard.get("subject_context") or {}),
         media_type=render_mode or "native_h3_story",
+        # The loop's lock and unchanged place reach the video model itself, not only the story writer.
+        closing=LOOP_MOTION_DIRECTION if replayable_loop else "",
     )
     return f"Duration: {duration} seconds\n\n{prompt.strip()}"
+
+
+def _visual_identities(context: dict[str, Any], character: str) -> list[str]:
+    """Each selected character's look as 'Name: appearance', taken from its profile."""
+
+    def appearance(profile: Any) -> str:
+        profile = dict(profile) if isinstance(profile, dict) else {}
+        return str(
+            profile.get("visual_description") or profile.get("visual_keywords") or profile.get("keywords") or ""
+        ).strip()
+
+    identities = [
+        f"{str(subject.get('name') or '').strip()}: {appearance(subject.get('profile'))}"
+        for subject in context.get("subjects", [])
+        if isinstance(subject, dict) and str(subject.get("name") or "").strip() and appearance(subject.get("profile"))
+    ]
+    if not identities and character and appearance(context.get("character_profile")):
+        identities.append(f"{character}: {appearance(context.get('character_profile'))}")
+    return identities
+
+
+def _anatomy_canons(context: dict[str, Any], character: str) -> str:
+    """The canon sentence of every selected character whose description says it lacks a part."""
+    subjects = [subject for subject in context.get("subjects", []) if isinstance(subject, dict)]
+    named_profiles = [(str(subject.get("name") or ""), subject.get("profile")) for subject in subjects] or [
+        (character, context.get("character_profile"))
+    ]
+    canons = (
+        anatomy_canon(name, str(profile.get("role_description") or ""))
+        for name, profile in named_profiles
+        if isinstance(profile, dict)
+    )
+    return " ".join(canon for canon in canons if canon)
+
+
+def _format_loop_opening_still(storyboard: dict[str, Any], *, style: str) -> str:
+    """The loop's first and last frame: the place at rest a split second before the gag, not a beat in motion.
+
+    The loop starts and ends on this one picture, so it must show the arrangement the reset returns to. The
+    story keyframe drew shot one's action and its later reaction, which put a 12-18 loop's start mid-gust.
+    """
+    context = dict(storyboard.get("subject_context") or {})
+    subjects = [
+        str(subject.get("name") or "").strip()
+        for subject in context.get("subjects", [])
+        if isinstance(subject, dict) and str(subject.get("name") or "").strip()
+    ]
+    character = ", ".join(subjects) or str(storyboard.get("character") or "").strip()
+    shots = storyboard.get("native_shots") or []
+    first_shot = shots[0] if isinstance(shots[0], dict) else {"action": str(shots[0] or "")}
+    opening_frame = " ".join(str(storyboard.get("opening_frame") or "").split()).strip()
+    first_action = " ".join(str(first_shot.get("action") or "").split()).strip()
+    still = opening_frame or (
+        f"the split second before this first action, with nothing yet moving: {first_action}"
+        if first_action
+        else "the split second before the gag begins, with nothing yet moving"
+    )
+    world = dict(storyboard.get("world") or {})
+    parts = ["Draw one still of the split second before the gag begins: one scene, everything at rest."]
+    for label, value in (
+        ("Selected characters", character),
+        ("Visual identity", "; ".join(_visual_identities(context, character))),
+    ):
+        if value:
+            parts.append(f"{label}: {as_sentence(clean_prompt_text(value))}")
+    canons = _anatomy_canons(context, character)
+    if canons:
+        parts.append(canons)
+    parts.append(f"Opening still: {as_sentence(clean_prompt_text(still))}")
+    setting = " ".join(str(world.get("setting") or "").split()).strip()
+    if setting:
+        parts.append(f"Setting: {as_sentence(clean_prompt_text(setting))}")
+    parts.append(
+        "Camera: a straight-on view; the character faces the camera, and its whole body, the prop it is about to "
+        "use, and the place are inside the frame, with open space around the character so nothing crops when it moves."
+    )
+    parts.append(
+        "Only the selected cast are characters; props are lifeless objects. Preserve each character's supplied "
+        "appearance and face design; no hats or accessories that the opening still does not name."
+    )
+    visual_style = " ".join((style or str(world.get("visual_language") or "")).split()).strip()
+    if visual_style:
+        parts.append(f"Visual style: {as_sentence(clean_prompt_text(visual_style))}")
+    parts.append("No readable text, letters, pseudo-writing, or logo.")
+    return " ".join(parts)
 
 
 def format_native_h3_keyframe_prompt(
@@ -392,6 +490,7 @@ def format_native_h3_keyframe_prompt(
     *,
     style: str = "",
     frame: str = "opening",
+    replayable_loop: bool = False,
 ) -> str:
     """Describe one selected story beat as one source-grounded still image."""
     normalized_frame = str(frame or "opening").strip().casefold()
@@ -400,6 +499,8 @@ def format_native_h3_keyframe_prompt(
     shots = storyboard.get("native_shots")
     if not isinstance(shots, list) or not shots:
         raise StoryboardError("Native H3 keyframe prompts require at least one story shot.")
+    if replayable_loop and normalized_frame == "opening":
+        return _format_loop_opening_still(storyboard, style=style)
     shot = shots[0] if normalized_frame == "opening" else shots[-1]
     if not isinstance(shot, dict):
         shot = {"action": str(shot or "")}
@@ -494,38 +595,16 @@ def format_native_h3_keyframe_prompt(
             text += "."
         parts.append(f"{label}: {text}")
 
-    visual_identities = []
-    for subject in context.get("subjects", []):
-        if not isinstance(subject, dict):
-            continue
-        name = str(subject.get("name") or "").strip()
-        profile = subject.get("profile")
-        profile = dict(profile) if isinstance(profile, dict) else {}
-        appearance = str(
-            profile.get("visual_description")
-            or profile.get("visual_keywords")
-            or profile.get("keywords")
-            or ""
-        ).strip()
-        if name and appearance:
-            visual_identities.append(f"{name}: {appearance}")
-    if not visual_identities:
-        profile = context.get("character_profile")
-        profile = dict(profile) if isinstance(profile, dict) else {}
-        appearance = str(
-            profile.get("visual_description")
-            or profile.get("visual_keywords")
-            or profile.get("keywords")
-            or ""
-        ).strip()
-        if appearance and character:
-            visual_identities.append(f"{character}: {appearance}")
+    visual_identities = _visual_identities(context, character)
+    canons = _anatomy_canons(context, character)
 
     if normalized_frame == "ending" and paired_frames:
         # A terminal still needs the result, not the full news/story narration.
         # Repeating earlier actions and cast descriptions competes with that pose.
         append_labeled_detail("Held final pose", ending_pose)
         append_labeled_detail("Visual identity", "; ".join(visual_identities))
+        if canons:
+            parts.append(canons)
         append_labeled_detail("Setting", world.get("setting"))
         append_labeled_detail("Visual style", style.strip() or world.get("visual_language"))
         planned_camera = " ".join(str(shot.get("camera") or "").split()).strip()
@@ -544,6 +623,8 @@ def format_native_h3_keyframe_prompt(
 
     if visual_identities and normalized_frame == "opening":
         append_labeled_detail("Visual identity", "; ".join(visual_identities))
+    if canons and normalized_frame == "opening":
+        parts.append(canons)
 
     if normalized_frame == "opening":
         append_labeled_detail("Main action", shot.get("action"))
@@ -563,6 +644,8 @@ def format_native_h3_keyframe_prompt(
             )
         if visual_identities:
             append_labeled_detail("Visual identity", "; ".join(visual_identities))
+        if canons:
+            parts.append(canons)
     if normalized_frame == "ending":
         planned_camera = " ".join(str(shot.get("camera") or "").split()).strip()
         if planned_camera:

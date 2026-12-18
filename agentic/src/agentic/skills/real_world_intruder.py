@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from agentic.character_anatomy import anatomy_canon
 from agentic.minimax_prompting import format_h3_video_prompt, h3_continuation
 from agentic.runtime.contracts import SkillContext, SkillResult
 from agentic.runtime.llm_engine import LLMPromptEngine
@@ -42,11 +43,11 @@ PAYOFF_TAIL = (
 )
 
 
-def timed_shots(story: dict[str, Any]) -> str:
-    """The three beats as H3 shots of one unbroken take, each cut at its start time."""
+def timed_shots(story: dict[str, Any], *, opening: str = "") -> str:
+    """The three beats as H3 shots of one unbroken take, each cut at its start time; opening leads the first shot."""
     shots = []
     for number, (field, start) in enumerate(zip(BEAT_FIELDS, BEAT_STARTS), start=1):
-        cut = "" if number == 1 else f"{h3_continuation(str(start))} "
+        cut = (f"{opening} " if opening else "") if number == 1 else f"{h3_continuation(str(start))} "
         tail = f" {PAYOFF_TAIL}" if number == len(BEAT_FIELDS) else ""
         shots.append(f"[Shot {number}] {cut}{story[field]}{tail}")
     return " ".join(shots)
@@ -129,9 +130,14 @@ class RealWorldIntruderSkills:
         if not first:
             raise RuntimeError("Intruder clip did not resolve its keyframe")
         length = int(inputs["length"])
-        # The video model only knows the picture and this text, so the character's anatomy rides along.
+        # The video model only knows the picture and this text, so the character's anatomy rides along, and the
+        # parts its description says it lacks are named once more on their own. All of it opens the first shot:
+        # placed before the shot marker, it made the prompt open with a second "[Shot 1]".
+        goal = context.plan.goal
+        canon = anatomy_canon(str(goal.constraints.get("character") or "the protagonist"), selected_role_description(goal))
+        opening = " ".join(part for part in (include_role_description(LOCKED_SCENE, goal), canon) if part)
         prompt = format_h3_video_prompt(
-            include_role_description(f"{LOCKED_SCENE} {timed_shots(story)}", context.plan.goal),
+            timed_shots(story, opening=opening),
             mode="i2va",
             duration_seconds=length / 24,
             overall_soundscape=story["soundscape"],

@@ -9,7 +9,6 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import requests
 from dotenv import dotenv_values, load_dotenv
@@ -92,26 +91,26 @@ class SocialMediaManager:
         return results
 
 
+# A failed request's message quotes its URL, and the Graph API calls carry the access token in the query
+# string, so a connection error used to put the token into the run log's failure reason. Any parameter or
+# JSON key ending in token, secret or api_key is masked, in a query string or a quoted response body.
+_CREDENTIAL = re.compile(
+    r"\b(\w*(?:token|secret|api_key))(=|\"\s*:\s*\")[^&\s'\"()<>]+", re.IGNORECASE
+)
+
+
 def _describe_publish_exception(exc: Exception) -> str:
+    """One line for the run log about a failed publish, with every credential in it masked."""
     if isinstance(exc, requests.HTTPError) and exc.response is not None:
         response = exc.response
         body = (response.text or "").strip().replace("\n", " ")
         if len(body) > 300:
             body = body[:297] + "..."
         request_url = response.request.url if response.request is not None else response.url
-        request_url = _redact_url_credentials(request_url)
-        return f"HTTP {response.status_code} {response.reason} | url={request_url} | body={body}"
-    return f"{type(exc).__name__}: {exc}"
-
-
-def _redact_url_credentials(url: str) -> str:
-    parsed = urlsplit(str(url))
-    sensitive_keys = {"access_token", "refresh_token", "client_secret", "api_key", "token"}
-    query = [
-        (key, "<redacted>" if key.lower() in sensitive_keys else value)
-        for key, value in parse_qsl(parsed.query, keep_blank_values=True)
-    ]
-    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), parsed.fragment))
+        text = f"HTTP {response.status_code} {response.reason} | url={request_url} | body={body}"
+    else:
+        text = f"{type(exc).__name__}: {exc}"
+    return _CREDENTIAL.sub(r"\1\2<redacted>", text)
 
 
 def _inspect_reel_media(ffmpeg: FFmpegAdapter, video_path: str) -> dict[str, Any]:

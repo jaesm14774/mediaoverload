@@ -33,7 +33,7 @@ Run Log 是寫進 MySQL 的營運帳本，回答「跑了什麼、人有沒有�
 | `status` | `running`、`success`、`failed`、`regeneration_requested` |
 | `review_outcome` | 審核結論，見下表；連載 run 為 `NULL`（結論在連載帳本） |
 | `dry_run` | 發布是否為 dry run |
-| `failure_reason` | 失敗原因 |
+| `failure_reason` | 失敗原因；其中的 access_token、refresh_token、client_secret、api_key、token 值會遮成 `<redacted>`（requests 連線失敗的訊息會引用整個網址，而 Graph API 呼叫把 token 放在網址參數裡） |
 | `output_paths` | 這次 run 的最終成品位置（JSON 陣列），見下方「成品路徑」 |
 | `started_at` / `finished_at` | UTC，`DATETIME(6)` |
 

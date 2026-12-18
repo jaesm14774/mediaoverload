@@ -252,6 +252,7 @@ class LongVideoSkills:
         render_mode = str(context.node.inputs.get("render_mode") or "").strip()
         if render_mode:
             storyboard["render_mode"] = render_mode
+        replayable_loop = context.plan.goal.media_type in REPLAYABLE_LOOP_GENERATION_TYPES
         storyboard, story_payload = self.story_service.resolve(
             storyboard,
             character=selected_character,
@@ -262,14 +263,17 @@ class LongVideoSkills:
             creative_brief=creative_brief,
             arc_guidance=arc_guidance,
             reference_analysis=reference_analysis if isinstance(reference_analysis, dict) else None,
-            replayable_loop=context.plan.goal.media_type in REPLAYABLE_LOOP_GENERATION_TYPES,
+            replayable_loop=replayable_loop,
         )
         prompt = format_native_h3_prompt(
             storyboard,
             style=style,
             duration_seconds=duration_seconds,
+            replayable_loop=replayable_loop,
         )
-        opening_prompt = format_native_h3_keyframe_prompt(storyboard, style=style, frame="opening")
+        opening_prompt = format_native_h3_keyframe_prompt(
+            storyboard, style=style, frame="opening", replayable_loop=replayable_loop
+        )
         ending_prompt = format_native_h3_keyframe_prompt(storyboard, style=style, frame="ending")
         negative_prompt = str(storyboard.get("negative_prompt") or "").strip()
         return SkillResult(

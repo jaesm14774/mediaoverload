@@ -6,6 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from agentic.app.character_payload import build_goal_payload_from_character_config
+from agentic.character_anatomy import anatomy_canon
+from agentic.video_directing import LOOP_MOTION_DIRECTION
 from character_workflow_helpers import make_character_workflow_request
 from agentic.app.main import build_runtime
 from agentic.runtime.llm_engine import LLMPromptEngine
@@ -362,16 +364,93 @@ class NativeH3StoryPlanTests(unittest.TestCase):
 
     def test_user_given_two_characters_when_a_loop_is_written_then_each_is_limited_to_its_own_database_body(self) -> None:
         """User Given two characters whose database descriptions differ, When a loop story is prepared for each, Then each writer prompt limits that character to its own described body and never carries the other's."""
-        mouthless = "Waddle Dee is an orange creature with tall dark oval eyes, no mouth, and orange-yellow feet."
         footless = "Magolor is a small floating wizard with a dark face, no feet, and detached hands."
 
-        _result, waddle_prompts = self._prepare_loop([self.GOOD_LOOP], character="Waddle Dee", role=mouthless)
+        _result, waddle_prompts = self._prepare_loop([self.GOOD_LOOP], character="Waddle Dee", role=self.MOUTHLESS)
         _result, magolor_prompts = self._prepare_loop([self.GOOD_LOOP], character="Magolor", role=footless)
 
         self.assertIn("no mouth", waddle_prompts[0])
         self.assertNotIn("no feet", waddle_prompts[0])
         self.assertIn("no feet", magolor_prompts[0])
         self.assertNotIn("no mouth", magolor_prompts[0])
+
+    MOUTHLESS = "Waddle Dee is an orange creature with tall dark oval eyes, no mouth, and orange-yellow feet."
+
+    def _loop_answer(self, **story_fields: object) -> dict:
+        answer = json.loads(json.dumps(self.GOOD_LOOP))
+        answer["story"].update(story_fields)
+        return answer
+
+    def test_user_given_a_loop_story_when_it_is_prepared_then_the_video_model_itself_is_told_to_keep_the_camera_and_the_place(self) -> None:
+        """User Given a loop whose writer planned a camera move in one beat, When the story is prepared, Then the prompt sent to the video model carries the loop's locked-camera, unchanged-place direction and not the planned move."""
+        answer = self._loop_answer()
+        answer["story"]["native_shots"][1]["camera"] = "A slow push-in that reveals the whole lamp room."
+
+        result, _prompts = self._prepare_loop([answer])
+
+        self.assertIn(LOOP_MOTION_DIRECTION, result.outputs["prompt"])
+        self.assertNotIn("slow push-in that reveals", result.outputs["prompt"])
+
+    def test_user_given_a_loop_writer_that_names_each_result_as_an_effect_when_the_story_is_prepared_then_the_video_model_reads_each_result_once(self) -> None:
+        """User Given a loop writer that gives each beat's result only as its effect, When the story is prepared, Then the prompt sent to the video model states each result once."""
+        answer = self._loop_answer()
+        for index, shot in enumerate(answer["story"]["native_shots"], start=1):
+            shot["cause"] = f"The shutter spring snaps open on beat {index}."
+            shot["effect"] = f"The lamp shutter rattles in its frame on beat {index}."
+
+        result, _prompts = self._prepare_loop([answer])
+
+        for shot in answer["story"]["native_shots"]:
+            self.assertEqual(result.outputs["prompt"].count(shot["effect"].rstrip(".")), 1)
+
+    def test_user_given_a_loop_writer_still_when_the_story_is_prepared_then_the_loop_keyframe_is_that_still_in_its_place_and_not_the_first_beat(self) -> None:
+        """User Given a loop writer that describes the still before its gag and the place it happens in, When the story is prepared, Then the keyframe the loop starts and ends on is described from that still and place, not from the first beat's action."""
+        still = "Kirby stands beside the closed lighthouse lamp shutter, facing the camera, with nothing yet moving."
+        place = "the round lamp room at the top of a harbor lighthouse"
+        answer = self._loop_answer(opening_frame=still, world={"setting": place})
+
+        result, _prompts = self._prepare_loop([answer])
+
+        keyframe = result.outputs["opening_keyframe_prompt"]
+        self.assertIn(still, keyframe)
+        self.assertIn(place, keyframe)
+        self.assertNotIn(answer["story"]["native_shots"][0]["action"], keyframe)
+
+    def test_user_given_a_mouthless_character_when_a_loop_is_prepared_then_the_video_and_keyframe_prompts_say_on_their_own_it_has_no_mouth(self) -> None:
+        """User Given a character whose description says it has no mouth, When a loop story is prepared, Then both the prompt sent to the video model and the keyframe description state on their own that it has none."""
+        canon = anatomy_canon("Waddle Dee", self.MOUTHLESS)
+
+        result, _prompts = self._prepare_loop([self.GOOD_LOOP], character="Waddle Dee", role=self.MOUTHLESS)
+
+        self.assertTrue(canon)
+        self.assertIn(canon, result.outputs["prompt"])
+        self.assertIn(canon, result.outputs["opening_keyframe_prompt"])
+
+    def test_user_given_a_pair_where_only_one_lacks_a_mouth_when_the_video_prompt_is_built_then_only_that_one_is_said_to_lack_it(self) -> None:
+        """User Given Kirby, whose description names no missing part, and Waddle Dee, whose description says it has no mouth, When the native video prompt is built, Then it says Waddle Dee has no mouth and never says so of Kirby, whose smile stays allowed."""
+        kirby = "Kirby is a round pink puffball with stubby arms, red feet, and big blue oval eyes."
+        storyboard = {
+            "character": "Kirby, Waddle Dee",
+            "native_shots": [{"time": "0-10s", "action": "Kirby and Waddle Dee push a sled up a snowy hill."}],
+            "subject_context": {
+                "subjects": [
+                    {"name": "Kirby", "profile": {"role_description": kirby}},
+                    {"name": "Waddle Dee", "profile": {"role_description": self.MOUTHLESS}},
+                ]
+            },
+        }
+
+        prompt = format_native_h3_prompt(storyboard, duration_seconds=10)
+
+        self.assertIn(anatomy_canon("Waddle Dee", self.MOUTHLESS), prompt)
+        # The sentence Kirby would get if Waddle Dee's missing mouth leaked onto him.
+        self.assertNotIn(anatomy_canon("Kirby", self.MOUTHLESS), prompt)
+
+    def test_user_given_a_character_description_when_a_loop_is_written_then_the_writer_reads_the_description_once(self) -> None:
+        """User Given a character with a database description, When a loop story is written, Then the writer request carries that description once; the body rule names only the missing part instead of restating it."""
+        _result, prompts = self._prepare_loop([self.GOOD_LOOP], character="Waddle Dee", role=self.MOUTHLESS)
+
+        self.assertEqual(prompts[0].count(self.MOUTHLESS.rstrip(".")), 1)
 
 
     def test_user_given_news_when_editorial_rewrite_fails_then_renderable_draft_is_preserved(self) -> None:

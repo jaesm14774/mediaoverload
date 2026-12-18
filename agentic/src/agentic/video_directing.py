@@ -32,12 +32,14 @@ VIDEO_MOTION_DIRECTION = (
 # The replayable loop is a want -> accident -> reset-event gag: the character may cross the frame, leave and
 # re-enter, inflate or transform, so it gets none of the chained-bounce, stay-put, or no-obstacle rules above.
 # The place still never changes: a 12-18 loop told only that the camera was locked cut to a new snowy forest
-# at 2.5 s and came back at 8 s (run 5d6ae215381f).
+# at 2.5 s and came back at 8 s (run 5d6ae215381f). The render prompt carries this text after the last shot.
+# Props stay objects: in a 12-18 lab loop the giant cat plush that squashed Kracko grew angry brows.
 LOOP_MOTION_DIRECTION = (
     "Make the clip a lively, charming, readable loop. The camera stays locked, with no push-in, pan, orbit, or cut, "
     "and the speed comes from the character's fast, big movement. The place, the background, and the illustrated look "
     "stay exactly the opening frame's for the whole clip, with the same colors, line quality, and painted surfaces; "
-    "only the character and the props and reset event that the story names change. "
+    "only the character and the props and reset event that the story names change. Props stay lifeless objects that "
+    "move only when something pushes them; no prop comes alive or changes its expression. "
     "The character is in constant, energetic motion for the whole clip with no still pause, and props and the scene's "
     f"existing elements respond on every beat. {FEELING_IN_THE_BODY} The character keeps facing the camera and moves "
     "up, down, and side to side, never toward or away from the camera, so it never shrinks into the distance or turns "
