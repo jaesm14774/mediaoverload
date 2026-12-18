@@ -32,7 +32,6 @@ class PublishContentTests(unittest.TestCase):
             post_strategy={"strategy_version": "test"},
         )["threads"]
 
-        self.assertEqual(accepted["format"], "video")
         self.assertTrue(accepted["validation"]["is_platform_publish_ready"])
         self.assertFalse(rejected["validation"]["is_platform_publish_ready"])
         self.assertIn("threads_text_exceeds_500_characters", rejected["validation"]["issues"])

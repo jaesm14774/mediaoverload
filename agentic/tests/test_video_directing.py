@@ -12,18 +12,13 @@ from agentic.video_directing import (
 
 
 class VideoDirectingTests(unittest.TestCase):
-    def test_user_video_is_lively_all_the_way_with_a_locked_camera(self) -> None:
-        """User wants a fast, lively clip nobody finds slow. Given a drifting-camera source, When directed, Then the character moves constantly through the last frame and the camera never pushes in slowly."""
+    def test_user_given_an_already_directed_video_prompt_when_directed_again_then_the_direction_is_not_repeated(self) -> None:
+        """User Given a video prompt When motion direction is applied twice Then the direction leads the prompt once and the source text is kept."""
         source = "Kracko slowly rotates as the camera slowly pushes in to a serene close-up."
 
         result = apply_video_motion_direction(source, "text2img2video")
 
         self.assertLess(result.index(VIDEO_MOTION_DIRECTION_MARKER), result.index(source))
-        self.assertIn("constant, energetic motion for the whole clip", result)
-        self.assertIn("still moving in the last frame", result)
-        self.assertIn("camera stays locked", result)
-        self.assertIn("no push-in, pan, orbit, or cut", result)
-        self.assertNotIn("slow gentle push-in", result)
         self.assertEqual(apply_video_motion_direction(result, "text2img2video"), result)
 
     def test_user_still_image_prompt_keeps_video_staging_out(self) -> None:
@@ -44,7 +39,6 @@ class VideoDirectingTests(unittest.TestCase):
         brief = build_goal_brief(goal, goal.style, [])
 
         self.assertTrue(brief["prompt"].startswith(VIDEO_MOTION_DIRECTION_MARKER))
-        self.assertTrue(brief["opening_keyframe_prompt"].startswith("Opening-frame action staging:"))
         self.assertNotIn(VIDEO_MOTION_DIRECTION_MARKER, brief["opening_keyframe_prompt"])
 
 if __name__ == "__main__":

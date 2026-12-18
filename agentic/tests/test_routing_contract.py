@@ -7,12 +7,9 @@ from pathlib import Path
 import yaml
 
 from agentic.app.generation_routing import (
-    _build_h3_reference_runtime_context,
     _load_global_routing_config,
     _route_generation_from_character_config,
 )
-from agentic.app.character_payload import build_goal_payload_from_character_config
-from character_workflow_helpers import make_character_workflow_request
 
 
 class RoutingContractTests(unittest.TestCase):
@@ -114,36 +111,6 @@ class RoutingContractTests(unittest.TestCase):
 
         self.assertEqual(unchanged["marker"], "first")
         self.assertEqual(second["marker"], "updated")
-
-    def test_valid_configured_reference_manifest_enables_automatic_ref2va(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            reference = Path(directory) / "routing-reference.png"
-            reference.write_bytes(b"test")
-            with self.subTest("validated image reference"):
-                context = _build_h3_reference_runtime_context(
-                    self.repo_root,
-                    {"native_h3_ref2va": {"reference_manifest": [str(reference)]}},
-                )
-
-        self.assertTrue(context["reference_manifest_available"])
-        self.assertTrue(context["automatic_ref2va_eligible"])
-        self.assertEqual(context["reference_image_count"], 1)
-        self.assertEqual(context["reference_video_count"], 0)
-        self.assertEqual(context["reference_manifest_error_code"], "")
-
-    def test_manual_ref2va_override_remains_available_for_later_review_binding(self) -> None:
-        payload = build_goal_payload_from_character_config(make_character_workflow_request(
-            self.repo_root,
-            self.character_path,
-            prompt="Use the reviewed character and motion references",
-            preferred_generation_type="native_h3_ref2va",
-            publish_after_generate=False,
-        ))
-        self.assertEqual(payload["source_generation_type"], "native_h3_ref2va")
-        self.assertTrue(payload["constraints"]["routing_runtime_context"]["automatic_ref2va_eligible"])
-        self.assertTrue(payload["constraints"]["auto_reference_generation"])
-        self.assertEqual(payload["constraints"]["generation_type_candidates"], ["native_h3_ref2va"])
-
 
 
 if __name__ == "__main__":

@@ -58,10 +58,13 @@ OPENING = _outline(
 
 
 class SerialContinuityTests(unittest.TestCase):
-    def setUp(self) -> None:
+    """One real MySQL database per class; every scenario uses its own series id."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
         project_root = Path(__file__).resolve().parents[2]
         values = dotenv_values(project_root / "media_overload.env")
-        self.mysql_options = {
+        cls.mysql_options = {
             "host": str(values.get("mysql_host") or ""),
             "port": int(values.get("mysql_port") or 3306),
             "user": str(values.get("mysql_user") or ""),
@@ -70,26 +73,26 @@ class SerialContinuityTests(unittest.TestCase):
             "cursorclass": DictCursor,
             "connect_timeout": 5,
         }
-        if not all(self.mysql_options[key] for key in ("host", "user", "password")):
-            self.fail("Serial behavior tests require the configured real MySQL service.")
-        self.database = f"mediaoverload_serial_test_{uuid.uuid4().hex}"
-        connection = pymysql.connect(**self.mysql_options)
+        if not all(cls.mysql_options[key] for key in ("host", "user", "password")):
+            raise AssertionError("Serial behavior tests require the configured real MySQL service.")
+        cls.database = f"mediaoverload_serial_test_{uuid.uuid4().hex}"
+        connection = pymysql.connect(**cls.mysql_options)
         try:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    f"CREATE DATABASE `{self.database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+                    f"CREATE DATABASE `{cls.database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
                 )
         finally:
             connection.close()
-        self.addCleanup(self._drop_database)
-        self.store = SerialVideoStore(self.database, mysql_options=self.mysql_options)
+        cls.store = SerialVideoStore(cls.database, mysql_options=cls.mysql_options)
 
-    def _drop_database(self) -> None:
-        assert self.database.startswith("mediaoverload_serial_test_")
-        connection = pymysql.connect(**self.mysql_options, autocommit=True)
+    @classmethod
+    def tearDownClass(cls) -> None:
+        assert cls.database.startswith("mediaoverload_serial_test_")
+        connection = pymysql.connect(**cls.mysql_options, autocommit=True)
         try:
             with connection.cursor() as cursor:
-                cursor.execute(f"DROP DATABASE `{self.database}`")
+                cursor.execute(f"DROP DATABASE `{cls.database}`")
         finally:
             connection.close()
 

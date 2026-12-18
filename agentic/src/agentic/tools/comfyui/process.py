@@ -188,6 +188,8 @@ def render_alone(
     connect: Callable[[], _Generator],
     *,
     timed: Callable[[str], AbstractContextManager[Any]] = _untimed,
+    poll_seconds: float = 0.5,
+    quiet_seconds: float = 5.0,
 ) -> Iterator[_Generator]:
     """One render alone in a ComfyUI process: a fresh one before it, and a fresh one left behind it.
 
@@ -195,14 +197,14 @@ def render_alone(
     (docs/comfyui_h3.md). A failed render keeps its own error, with a failed restart attached as a note.
     """
     with timed("comfy_restart_seconds"):
-        restart_comfyui(host, port)
+        restart_comfyui(host, port, poll_seconds=poll_seconds, quiet_seconds=quiet_seconds)
     with timed("generator_connect_seconds"):
         generator = connect()
 
     def leave_clean() -> None:
         generator.close()
         with timed("comfy_restart_after_seconds"):
-            restart_comfyui(host, port)
+            restart_comfyui(host, port, poll_seconds=poll_seconds, quiet_seconds=quiet_seconds)
 
     try:
         yield generator

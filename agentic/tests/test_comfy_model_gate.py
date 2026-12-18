@@ -6,7 +6,6 @@ prompts with the add-on's real guard.
 from __future__ import annotations
 
 import json
-import subprocess
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -17,7 +16,7 @@ from urllib import error, request
 from comfy_fake import PICTURE, FakeComfy, graph
 
 from agentic.tools.comfyui.client import AgenticMediaGenerator
-from agentic.tools.comfyui.matte import ComfySubjectMatteToolset
+from agentic.tools.comfyui.process import render_alone
 
 KREA = graph("krea2_turbo.safetensors", "qwen_text_encoder.safetensors")
 KLEIN = graph("flux2_klein.gguf")
@@ -206,65 +205,31 @@ class ModelSwitchTests(_Studio):
         self.assertEqual(comfy.accepted, [])
 
 
-class _ChunkFailsThenComfyStaysStuck:
-    """The matte's generator: the chunk render fails, and from then on ComfyUI cannot restart."""
+class RenderAloneFailureTests(_Studio):
+    """Video and matte renders run alone: a fresh ComfyUI before them and a fresh one left behind."""
 
-    def __init__(self, comfy: FakeComfy) -> None:
-        self.comfy = comfy
+    def _alone(self, comfy: FakeComfy):
+        return render_alone("127.0.0.1", comfy.port, lambda: SimpleNamespace(close=lambda: None),
+                            poll_seconds=0.01, quiet_seconds=0)
 
-    def close(self) -> None:
-        pass
-
-    def build_generator(self, **_options: object) -> "_ChunkFailsThenComfyStaysStuck":
-        return self
-
-    def get_object_info(self, node_type: str) -> dict:
-        return {node_type: {}}
-
-    def upload_image(self, _path: str) -> SimpleNamespace:
-        return SimpleNamespace(comfy_path="working.mp4")
-
-    def generate(self, **_job: object) -> list[str]:
-        self.comfy.can_restart = False
-        raise RuntimeError("the matte chunk ran out of memory")
-
-
-class _CutsNothingThenComfyStaysStuck(_ChunkFailsThenComfyStaysStuck):
-    """The matte's generator: the chunk renders, and from then on ComfyUI cannot restart."""
-
-    def generate(self, **job: object) -> list[str]:
-        self.comfy.can_restart = False
-        matte = Path(str(job["output_dir"])) / "chunk.mp4"
-        matte.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=white:size=64x64:rate=24:duration=0.5",
-                        "-pix_fmt", "yuv420p", str(matte)], check=True)
-        return [str(matte)]
-
-
-class MatteFailureTests(_Studio):
-    def _clip(self) -> Path:
-        clip = self.folder / "clip.mp4"
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=24:duration=0.5",
-                        "-f", "lavfi", "-i", "sine=duration=0.5", "-shortest", "-pix_fmt", "yuv420p", str(clip)], check=True)
-        return clip
-
-    def test_user_cuts_out_a_subject_given_the_render_succeeds_and_comfyui_then_cannot_restart_when_the_run_reports_then_it_fails_naming_the_restart(self) -> None:
-        """User cuts a subject out of a clip Given the matte renders and ComfyUI then cannot restart When the run reports Then it fails naming the restart, instead of leaving a loaded model behind unnoticed."""
-        comfy = self.comfy(down_seconds=2.5)
-        matte = ComfySubjectMatteToolset("127.0.0.1", comfy.port, adapter=_CutsNothingThenComfyStaysStuck(comfy))
+    def test_user_renders_a_video_alone_given_the_render_succeeds_and_comfyui_then_cannot_restart_when_the_run_reports_then_it_fails_naming_the_restart(self) -> None:
+        """User renders a video alone Given the render succeeds and ComfyUI then cannot restart When the run reports Then it fails naming the restart, instead of leaving a loaded model behind unnoticed."""
+        comfy = self.comfy()
 
         with self.assertRaisesRegex(RuntimeError, "restart after render failed"):
-            matte.execute({"video_path": str(self._clip()), "run_dir": str(self.folder / "run")})
+            with self._alone(comfy):
+                comfy.can_restart = False
 
         self.assertEqual(comfy.restarts, 1)
 
-    def test_user_cuts_out_a_subject_given_the_render_fails_and_comfyui_then_cannot_restart_when_the_run_reports_then_the_render_failure_is_still_named(self) -> None:
-        """User cuts a subject out of a clip Given the matte render fails and ComfyUI then cannot restart When the run reports the failure Then it names what went wrong with the render, not only the restart."""
-        comfy = self.comfy(down_seconds=2.5)
-        matte = ComfySubjectMatteToolset("127.0.0.1", comfy.port, adapter=_ChunkFailsThenComfyStaysStuck(comfy))
+    def test_user_renders_a_video_alone_given_the_render_fails_and_comfyui_then_cannot_restart_when_the_run_reports_then_the_render_failure_is_still_named(self) -> None:
+        """User renders a video alone Given the render fails and ComfyUI then cannot restart When the run reports the failure Then it names what went wrong with the render, not only the restart."""
+        comfy = self.comfy()
 
         with self.assertRaisesRegex(RuntimeError, "ran out of memory") as failure:
-            matte.execute({"video_path": str(self._clip()), "run_dir": str(self.folder / "run")})
+            with self._alone(comfy):
+                comfy.can_restart = False
+                raise RuntimeError("the render ran out of memory")
 
         self.assertIn("restart", " ".join(failure.exception.__notes__))
 

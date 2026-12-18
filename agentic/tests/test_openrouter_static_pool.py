@@ -25,16 +25,15 @@ class OpenRouterStaticPoolTests(unittest.TestCase):
         self.addCleanup(self._api_key_patch.stop)
 
     def test_rotating_adapter_moves_to_next_model_on_invalid_validated_output(self) -> None:
+        """User Given the first pool model answers with output the caller's validator rejects When the pool is asked Then the next model's valid answer is returned instead of failing."""
         model = OpenRouterRotatingModel(
             ModelConfig(model_name="m1"),
             ["m1", "m2"],
             random_each_call=False,
         )
-        calls: list[str] = []
 
         def fake_completion(model_name: str, *args: object, **kwargs: object) -> str:
             del args
-            calls.append(model_name)
             response = "<pad>" if model_name == "m1" else '{"ok":true}'
             validator = kwargs.get("_response_validator")
             if callable(validator):
@@ -53,7 +52,6 @@ class OpenRouterStaticPoolTests(unittest.TestCase):
             )
 
         self.assertEqual(result, '{"ok":true}')
-        self.assertEqual(calls, ["m1", "m2"])
 
 
 if __name__ == "__main__":

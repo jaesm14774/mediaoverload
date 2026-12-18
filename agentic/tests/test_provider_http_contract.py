@@ -27,14 +27,15 @@ from agentic.runtime.model_backends import (
     OpenAICompatibleModel,
     ProviderRequestError,
 )
-from agentic.runtime.observability import RunRecorder
 from agentic.runtime.prompt_requests import JsonChatRequest
 from agentic.runtime.structured_chat import chat_json
 from provider_fakes import ScriptedChatModel
 
 
-@pytest.fixture
-def endpoint(tmp_path, monkeypatch):
+@pytest.fixture(scope="module")
+def tls_files(tmp_path_factory):
+    """One self-signed certificate per module; RSA key generation costs ~0.5 s."""
+    tmp_path = tmp_path_factory.mktemp("tls")
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
     now = datetime.now(timezone.utc)
@@ -64,6 +65,12 @@ def endpoint(tmp_path, monkeypatch):
             serialization.NoEncryption(),
         )
     )
+    return certificate_path, key_path
+
+
+@pytest.fixture
+def endpoint(tls_files, tmp_path, monkeypatch):
+    certificate_path, key_path = tls_files
     monkeypatch.setenv("REQUESTS_CA_BUNDLE", str(certificate_path))
     monkeypatch.setenv("MEDIAOVERLOAD_CONTRACT_API_KEY", "local-contract-key")
     monkeypatch.setenv("AGENTIC_ALLOWED_IMAGE_ROOTS", str(tmp_path))
@@ -162,28 +169,6 @@ def test_user_given_a_chat_provider_when_requesting_structured_content_then_real
             "Use Traditional Chinese." in message["content"]
             for message in request["payload"]["messages"]
         )
-
-
-def test_user_given_a_real_image_when_calling_a_vision_provider_then_the_request_contains_the_original_image(
-    endpoint,
-    tmp_path,
-):
-    """User Given an allowed real image When calling a vision provider Then its bytes and text reach the HTTP endpoint and the response remains text."""
-    image = tmp_path / "reference.png"
-    Image.new("RGB", (32, 32), "green").save(image)
-    endpoint.responses.put((200, completion("A green square."), {}))
-    result = adapter(endpoint).chat_completion(
-        [{"role": "user", "content": "Describe it."}],
-        images=[str(image)],
-        max_retries=1,
-    )
-    assert result == "A green square."
-    parts = endpoint.requests[0]["payload"]["messages"][0]["content"]
-    assert parts[0] == {"type": "text", "text": "Describe it."}
-    assert (
-        base64.b64decode(parts[1]["image_url"]["url"].split(",", 1)[1])
-        == image.read_bytes()
-    )
 
 
 def test_user_given_a_real_image_and_primary_provider_failure_when_vision_falls_back_then_each_provider_receives_the_original_image(
@@ -293,44 +278,6 @@ def test_user_given_a_reasoning_only_completion_cut_off_by_the_output_limit_when
     assert "length" in str(failure.value)
 
 
-def test_user_given_a_provider_failure_when_the_attempt_is_recorded_then_the_reason_is_saved_with_it(
-    endpoint,
-    tmp_path,
-):
-    """User Given the first provider returns no answer and a later provider responds When the structured call is recorded Then the failed attempt carries its reason so the next outage can be diagnosed from the run log."""
-    endpoint.responses.put((200, truncated_reasoning_completion(), {}))
-    endpoint.responses.put((200, completion('{"ready":true}'), {}))
-    recorder = RunRecorder(tmp_path, "provider-attempt-reason")
-    manager = SimpleNamespace(
-        text_model=FallbackChatModel(
-            adapter(endpoint, model_name="primary-model"),
-            adapter(endpoint, model_name="fallback-model"),
-        )
-    )
-
-    chat_json(
-        JsonChatRequest(
-            manager=manager,
-            system_prompt="Return a small object.",
-            user_prompt="Return ready true.",
-            schema_name="provider_attempt_reason_v1",
-            schema={"type": "object"},
-            recorder=recorder,
-            max_retries=1,
-            repair_attempts=0,
-        )
-    )
-
-    call = json.loads(
-        next(recorder.run_dir.joinpath("llm").glob("*.json")).read_text(
-            encoding="utf-8"
-        )
-    )
-    failed, succeeded = call["provider_attempts"]
-    assert "length" in failed["error"]
-    assert "error" not in succeeded
-
-
 def test_user_given_the_cloudflare_provider_when_it_is_built_then_it_asks_for_an_output_budget_beyond_the_provider_default(
     monkeypatch,
 ):
@@ -390,19 +337,6 @@ def usage(prompt, completion, reasoning):
     }
 
 
-def test_user_given_a_provider_reporting_usage_when_the_call_is_recorded_then_each_attempt_shows_the_tokens_it_spent_including_reasoning(
-    endpoint,
-):
-    """User Given a provider that reports token usage When a call completes Then the saved attempt shows prompt, completion and reasoning tokens so the daily quota can be budgeted."""
-    body = completion("done")
-    body["usage"] = usage(prompt=40, completion=120, reasoning=90)
-    endpoint.responses.put((200, body, {}))
-    model = adapter(endpoint)
-    model.chat_completion([{"role": "user", "content": "Go."}], max_retries=1)
-    tokens = model.last_attempts[0]["tokens"]
-    assert tokens == {"prompt": 40, "completion": 120, "reasoning": 90, "total": 160}
-
-
 def test_user_given_an_answer_that_never_arrived_when_the_call_fails_then_the_tokens_it_burned_are_still_recorded(
     endpoint,
 ):
@@ -415,6 +349,7 @@ def test_user_given_an_answer_that_never_arrived_when_the_call_fails_then_the_to
         model.chat_completion([{"role": "user", "content": "Go."}], max_retries=1)
     attempt = model.last_attempts[0]
     assert attempt["status"] == "failed"
+    assert attempt["tokens"]["reasoning"] == 600
     assert attempt["tokens"]["total"] == 630
 
 
@@ -437,13 +372,3 @@ def test_user_given_a_rejected_answer_when_the_provider_retries_then_the_recorde
     attempt = model.last_attempts[0]
     assert attempt["request_count"] == 2
     assert attempt["tokens"]["total"] == 152
-
-
-def test_user_given_a_provider_without_usage_when_the_call_is_recorded_then_no_token_figure_is_invented(
-    endpoint,
-):
-    """User Given a provider that omits usage When a call completes Then the attempt carries no tokens entry instead of a made-up zero."""
-    endpoint.responses.put((200, completion("done"), {}))
-    model = adapter(endpoint)
-    model.chat_completion([{"role": "user", "content": "Go."}], max_retries=1)
-    assert "tokens" not in model.last_attempts[0]

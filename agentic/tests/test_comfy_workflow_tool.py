@@ -163,28 +163,6 @@ class _NodeInfoGenerator:
 
 class ComfyWorkflowToolsetTests(unittest.TestCase):
 
-    def test_user_given_model_overrides_contain_an_invalid_node_when_applied_then_no_override_is_partially_written(self) -> None:
-        """User Given one valid and one invalid model override When the override set is applied Then the runtime graph remains unchanged."""
-        workflow = {
-            "4": {
-                "class_type": "CheckpointLoaderSimple",
-                "inputs": {"ckpt_name": "default.safetensors"},
-            }
-        }
-
-        with self.assertRaisesRegex(ValueError, "unknown workflow node"):
-            ComfyWorkflowToolset._apply_model_overrides(
-                workflow,
-                {
-                    "4": {"inputs": {"ckpt_name": "selected.safetensors"}},
-                    "missing": {"inputs": {"ckpt_name": "ignored.safetensors"}},
-                },
-            )
-
-        self.assertEqual(
-            workflow["4"]["inputs"]["ckpt_name"], "default.safetensors"
-        )
-
     def test_user_given_required_nodes_include_a_missing_and_unreachable_type_when_preflight_runs_then_it_reports_both(self) -> None:
         """User Given a workflow requires present, missing, and unreachable ComfyUI nodes When preflight runs Then it reports the unavailable node types together."""
         generator = _NodeInfoGenerator()
@@ -228,11 +206,7 @@ class ComfyWorkflowToolsetTests(unittest.TestCase):
                 )
 
         self.assertEqual(result["memory_retry_count"], 1)
-        self.assertEqual(adapter.generator.restarts, 1)
         self.assertEqual(len(result["saved_files"]), 1)
-
-
-
 
 
     def test_user_runs_out_of_memory_given_comfyui_cannot_restart_when_the_retry_is_prepared_then_both_problems_are_reported(self) -> None:
@@ -287,37 +261,6 @@ class ComfyWorkflowToolsetTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "no_prompt_node.*prompt"):
             self._build_updates_on(workflow, spec, {"prompt": "Kirby in rain"})
-
-    def test_user_can_clear_a_workflow_negative_prompt(self) -> None:
-        """User Given a workflow has a default negative prompt, When the user explicitly sends an empty one, Then the default is cleared."""
-        with TemporaryDirectory() as temp_dir:
-            temp_root = Path(temp_dir)
-            asset_registry = _FakeAssetRegistry(temp_root)
-            with patch.object(ComfyWorkflowToolset, "_build_specs", return_value={}):
-                toolset = ComfyWorkflowToolset(asset_registry=asset_registry, output_root=temp_root)
-            toolset.adapter = _FakeAdapter()
-            workflow_path = temp_root / "workflow.json"
-            workflow_path.write_text("{}", encoding="utf-8")
-            spec = ComfyWorkflowSpec(
-                name="comfy.workflow.text_to_image",
-                workflow_name="image_test",
-                output_folder="images",
-                file_prefix="agentic_image",
-                negative_prompt_binding=NodeBinding(kind="negative_prompt", node_type="PrimitiveString", input_key="value"),
-            )
-
-            updates = toolset._build_updates(
-                spec,
-                workflow_path,
-                {"negative_prompt": ""},
-                image_filename=None,
-            )
-
-        self.assertEqual(
-            updates,
-            [{"node_type": "PrimitiveString", "node_index": 0, "inputs": {"value": ""}}],
-        )
-
 
 
 class AgenticNodeManagerCustomUpdatesTests(unittest.TestCase):

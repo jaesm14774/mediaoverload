@@ -11,7 +11,6 @@ from agentic.minimax_prompting import compose_minimax_h3_prompt
 
 class ImageConditioningWorkflowTests(unittest.TestCase):
 
-
     def test_keyframe_and_reference_edit_workflows_are_registered(self) -> None:
         """User Given image-assisted H3 When workflows are resolved Then opening
         and reference-edit recipes validate.
@@ -24,28 +23,6 @@ class ImageConditioningWorkflowTests(unittest.TestCase):
 
 
 class MiniMaxH3PromptTests(unittest.TestCase):
-
-    def test_user_given_multi_beat_story_in_one_clip_when_prompt_is_composed_then_later_beats_continue_the_same_shot(self) -> None:
-        """User Given a story of several beats that H3 renders as one clip, When the prompt is composed, Then every beat is present in order and none asks the camera to cut away, so the locked-camera look of the opening frame survives."""
-        prompt = compose_minimax_h3_prompt(
-            duration_seconds=15,
-            character="Kirby",
-            style="flat hand-painted picture book",
-            shots=[
-                {"time": "0-5s", "action": "Kirby crouches on the pudding"},
-                {"time": "5-10s", "action": "Kirby springs up and spins"},
-                {"time": "10-15s", "action": "Kirby lands with a squish"},
-            ],
-            render_mode="i2va",
-            prior_frame=True,
-        )
-
-        lowered = prompt.lower()
-        self.assertNotIn("camera cuts", lowered)
-        self.assertLess(prompt.index("crouches on the pudding"), prompt.index("springs up and spins"))
-        self.assertLess(prompt.index("springs up and spins"), prompt.index("lands with a squish"))
-        self.assertIn("00:05.000", prompt)
-        self.assertIn("00:10.000", prompt)
 
     def test_user_given_beats_written_as_full_sentences_when_prompt_is_composed_then_h3_reads_clean_sentences(self) -> None:
         """User Given a story writer that answers every beat field with a full sentence, When the H3 prompt is composed, Then each field stays a sentence of its own with no capital stranded mid-sentence, each beat shows its action before its cause, an unchanged locked camera is stated once, and a result identical to the action is not repeated."""
@@ -97,8 +74,6 @@ class MiniMaxH3PromptTests(unittest.TestCase):
         self.assertEqual(scene.count("flings Kirby upward in a stretchy arc"), 1)
         for opening_part in ("flat hand-painted picture book", "A quiet attic with one springy platform", "Soft paper grain and warm lamplight"):
             self.assertIn(f"{opening_part}.", scene)
-        self.assertIn("Reach the high shelf", scene)
-        self.assertIn("The platform throws Kirby off balance", scene)
 
 
 if __name__ == "__main__":

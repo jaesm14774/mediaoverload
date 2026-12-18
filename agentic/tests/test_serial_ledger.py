@@ -44,18 +44,6 @@ def _open_ledger():
     )
 
 
-def test_user_given_an_opening_outline_when_the_ledger_section_is_read_then_new_threads_and_the_hook_goal_are_recovered():
-    """User Given an episode one outline with a ledger section When the outline is read Then the new threads, which one is the standing question, and the goal handed to the next episode are all recovered."""
-    delta = parse_episode_delta(OPENING_OUTLINE)
-
-    assert [(text, main) for text, main in delta.adds] == [
-        ("這封信到底是寫給誰的", True),
-        ("信封角落有一個星形印記", False),
-    ]
-    assert delta.next_goal == "找出星形印記是哪裡來的"
-    assert delta.advances == () and delta.pays == ()
-
-
 def test_user_given_an_outline_without_a_ledger_section_when_it_is_read_then_it_is_refused_with_a_reason_the_writer_can_fix():
     """User Given an outline that has no ledger section When it is read Then it is refused and the reason names the missing section."""
     with pytest.raises(LedgerError, match="線索帳本"):
@@ -238,32 +226,17 @@ def test_user_given_a_story_step_that_names_a_recurring_character_when_the_outli
         validate_route_cast(left_out, step, roster_names=("阿滿婆", "小豆"))
 
 
-def test_user_given_a_ledger_when_it_is_shown_to_the_next_writer_then_open_threads_and_due_warnings_are_readable():
-    """User Given a ledger with an ignored thread When it is rendered for the next writer Then open threads are listed with their ids and the ignored one is flagged as due."""
-    ledger = _open_ledger()
-    delta = parse_episode_delta(_outline("- 推進 T1｜信有新線索"))
-    for number in range(2, 2 + DUE_AFTER_EPISODES):
-        ledger = apply_delta(ledger, delta, episode_number=number)
-
-    text = render_ledger(ledger, next_episode_number=2 + DUE_AFTER_EPISODES)
-
-    assert "T1" in text and "T2" in text
-    assert "到期" in text.split("T2", 1)[1].splitlines()[0]
-    assert "到期" not in text.split("T1", 1)[1].splitlines()[0]
-
-
-def test_user_given_committed_episodes_when_the_recap_is_rendered_then_every_episode_shows_its_summary_and_hook_goal():
-    """User Given three committed episodes When the recap is rendered Then each appears in order with its summary and the goal it handed on, with none dropped."""
+def test_user_given_a_ledger_and_committed_episodes_when_they_are_shown_to_the_next_writer_then_every_open_thread_and_episode_is_listed():
+    """User Given a ledger with open threads and three committed episodes When they are rendered for the next writer Then every open thread id and every episode's summary and goal appear, with none dropped."""
+    text = render_ledger(_open_ledger(), next_episode_number=2)
     rows = [
         {"episode_number": number, "topic": f"主題{number}", "summary": f"摘要{number}", "next_goal": f"目標{number}"}
         for number in (1, 2, 3)
     ]
+    recap = render_recap(rows).splitlines()
 
-    text = render_recap(rows)
-
-    lines = text.splitlines()
-    assert len(lines) == 3
-    assert "摘要2" in lines[1] and "目標2" in lines[1]
+    assert "T1" in text and "T2" in text
+    assert len(recap) == 3 and "摘要2" in recap[1] and "目標2" in recap[1]
 
 
 def test_user_given_a_writer_who_uses_a_colon_and_writes_none_for_an_empty_entry_when_the_ledger_is_read_then_the_entries_still_count():

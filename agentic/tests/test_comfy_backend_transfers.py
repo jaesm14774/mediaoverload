@@ -25,7 +25,7 @@ class _TransferServer(ThreadingHTTPServer):
 class ComfyBackendTransferTests(unittest.TestCase):
     def _start_server(self, handler: type[BaseHTTPRequestHandler]) -> tuple[_TransferServer, Thread]:
         server = _TransferServer(("127.0.0.1", 0), handler)
-        thread = Thread(target=server.serve_forever, daemon=True)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         thread.start()
         return server, thread
 

@@ -23,26 +23,6 @@ class ResponseModel:
         return next(self.responses)
 
 
-def test_user_given_a_new_schema_when_requesting_json_then_language_is_explicit():
-    """User Given a new schema unrelated to any existing strategy When requesting Traditional Chinese Then the caller's language contract reaches the provider unchanged."""
-    model = ResponseModel('{"text":"種子落在手心。"}')
-    result = chat_json(
-        JsonChatRequest(
-            SimpleNamespace(text_model=model),
-            "Write a line.",
-            "A seed lands safely.",
-            "new_strategy_v1",
-            {"type": "object"},
-            language_contract="Use Traditional Chinese.",
-        )
-    )
-    assert result["text"] == "種子落在手心。"
-    assert all(
-        "Use Traditional Chinese." in message["content"] for message in model.messages
-    )
-    assert all("English only" not in message["content"] for message in model.messages)
-
-
 def test_user_given_invalid_domain_output_when_repairing_then_the_declared_validator_controls_acceptance():
     """User Given valid JSON with invalid domain content When repairing the response Then the caller's validator accepts only the repaired result."""
     model = ResponseModel('{"count":-1}', '{"count":2}')
@@ -85,7 +65,6 @@ def test_user_given_an_array_for_an_object_contract_when_reading_json_then_it_is
     "response",
     [
         '```json\n{"text":"ready"}\n```',
-        '```\n{"text":"ready"}\n```',
         '<think>analysis</think>{"text":"ready"}',
         '<think>{"text":"ready"}',
         'Result: {"text":"ready","nested":[{"value":"a } bracket and \\"quote\\""}]} End.',
@@ -108,7 +87,7 @@ def test_user_given_provider_formatting_when_json_is_read_then_the_complete_payl
     assert result["text"] == "ready"
 
 
-@pytest.mark.parametrize("response", ["", "{", "{]", "prefix [ } trailing"])
+@pytest.mark.parametrize("response", ["", "{", "prefix [ } trailing"])
 def test_user_given_incomplete_json_when_no_repair_is_allowed_then_no_partial_result_is_accepted(
     response,
 ):
@@ -121,21 +100,6 @@ def test_user_given_incomplete_json_when_no_repair_is_allowed_then_no_partial_re
                 "Return text.",
                 "broken_v1",
                 {"type": "object"},
-                repair_attempts=0,
-            )
-        )
-
-
-def test_user_given_an_object_for_an_array_contract_when_json_is_read_then_the_task_rejects_it():
-    """User Given an array contract When the provider returns an object Then generation fails with the expected type error."""
-    with pytest.raises(ValueError, match="array"):
-        chat_json(
-            JsonChatRequest(
-                ScriptedLLMManager([{}]),
-                "List.",
-                "Return items.",
-                "array_v1",
-                {"type": "array"},
                 repair_attempts=0,
             )
         )

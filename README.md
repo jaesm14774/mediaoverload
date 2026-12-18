@@ -91,7 +91,7 @@ python run_media_interface.py --character kirby --generation-type series_carouse
 
 ```powershell
 python -m ruff check agentic/src agentic/tests scripts scheduler run_media_interface.py --config agentic/pyproject.toml
-python -m pytest agentic/tests -m "not integration" -q
+python -m pytest agentic/tests -m "not integration" -q -n auto --dist worksteal
 python -m pytest agentic/tests/integration --collect-only -q
 ```
 

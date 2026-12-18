@@ -4,12 +4,17 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
+
 from agentic.tools.flow_handoff import FlowHandoffToolset
 
 
-def test_failed_marker_raises_instead_of_hanging(tmp_path: Path, monkeypatch) -> None:
-    import pytest
+@pytest.fixture(autouse=True)
+def _quick_poll(monkeypatch) -> None:
+    monkeypatch.setenv("FLOW_HANDOFF_POLL_SECONDS", "0.02")
 
+
+def test_failed_marker_raises_instead_of_hanging(tmp_path: Path, monkeypatch) -> None:
     handoff = tmp_path / "handoff"
     monkeypatch.setenv("FLOW_HANDOFF_DIR", str(handoff))
     monkeypatch.setenv("FLOW_HANDOFF_TIMEOUT_SECONDS", "30")
@@ -31,8 +36,6 @@ def test_failed_marker_raises_instead_of_hanging(tmp_path: Path, monkeypatch) ->
 def test_render_video_delivers_exact_length_with_stereo_audio(tmp_path: Path, monkeypatch) -> None:
     import shutil
     import subprocess
-
-    import pytest
 
     if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
         pytest.skip("ffmpeg/ffprobe are required")
@@ -67,8 +70,6 @@ def test_render_video_delivers_exact_length_with_stereo_audio(tmp_path: Path, mo
 
 
 def test_render_video_rejects_unreachable_length_before_any_request(tmp_path: Path, monkeypatch) -> None:
-    import pytest
-
     handoff = tmp_path / "handoff"
     monkeypatch.setenv("FLOW_HANDOFF_DIR", str(handoff))
     with pytest.raises(ValueError):

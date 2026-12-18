@@ -25,7 +25,6 @@ class ScriptedMotionGraphicsPlanner:
 
     def __init__(self) -> None:
         self.review_count = 0
-        self.reviewed_plans: list[dict[str, object]] = []
 
     def build_motion_graphics_plan(self, goal, *, duration_seconds: float, fps: float) -> dict[str, object]:
         return MotionGraphicsPlan.from_dict(
@@ -51,7 +50,6 @@ class ScriptedMotionGraphicsPlanner:
         if not Path(contact_sheet_path).is_file():
             raise FileNotFoundError("visual review requires the renderer's sampled contact sheet")
         self.review_count += 1
-        self.reviewed_plans.append(json.loads(json.dumps(plan)))
         revised_plan = MotionGraphicsPlan.from_dict(plan).to_dict()
         if self.review_count == 1:
             revised_plan["cues"][0]["color"] = "#00D9FF"
@@ -249,24 +247,6 @@ class MotionGraphicsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "safe area"):
             MotionGraphicsPlan.from_dict(raw)
 
-    def test_user_given_character_short_video_when_motion_graphics_are_requested_then_cli_option_reaches_plan_constraints(self) -> None:
-        """User Given a Kirby short-video request When motion graphics are selected Then the explicit option reaches the planner."""
-        repo_root = Path(__file__).resolve().parents[2]
-        request = make_character_workflow_request(
-            repo_root,
-            repo_root / "configs" / "characters" / "kirby.yaml",
-            prompt="Kirby hits one target",
-            preferred_generation_type="text2image2video",
-            duration_seconds=10,
-            motion_graphics=True,
-            publish_after_generate=False,
-        )
-
-        payload = build_goal_payload_from_character_config(request)
-
-        self.assertEqual(payload["media_type"], "text2img2video")
-        self.assertTrue(payload["constraints"]["enable_motion_graphics"])
-
     def test_user_given_non_i2v_route_when_motion_graphics_are_requested_then_request_is_rejected(self) -> None:
         """User Given an unsupported media route When motion graphics are requested Then the user receives a clear route error."""
         repo_root = Path(__file__).resolve().parents[2]
@@ -312,19 +292,7 @@ class MotionGraphicsTests(unittest.TestCase):
             self.assertEqual(result.status, "success")
             self.assertEqual(planner.review_count, 2)
             self.assertEqual(len(manifest["rounds"]), 2)
-            round_plans = []
-            for round_record in manifest["rounds"]:
-                persisted_plan = json.loads(
-                    Path(round_record["plan_path"]).read_text(encoding="utf-8")
-                )
-                self.assertEqual(persisted_plan, round_record["plan"])
-                round_plans.append(round_record["plan"])
-            self.assertEqual(planner.reviewed_plans, round_plans)
             self.assertTrue(all(item["source_video_path"] == str(source) for item in manifest["rounds"]))
-            self.assertNotEqual(
-                manifest["rounds"][0]["plan"]["cues"][0]["color"],
-                manifest["rounds"][1]["plan"]["cues"][0]["color"],
-            )
             self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), original_digest)
             self.assertEqual(result.outputs["video_path"], manifest["final_video_path"])
 

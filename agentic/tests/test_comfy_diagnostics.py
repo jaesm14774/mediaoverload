@@ -49,21 +49,6 @@ MISSING_MODEL_REJECTION = {
     },
 }
 
-MISSING_NODE_REJECTION = {
-    "error": {
-        "type": "missing_node_type",
-        "message": "Node 'NoSuchCustomNode' not found. The custom node may not be installed.",
-        "details": "Node ID '#2'",
-        "extra_info": {
-            "node_id": "2",
-            "class_type": "NoSuchCustomNode",
-            "node_title": "NoSuchCustomNode",
-        },
-    },
-    "node_errors": {},
-}
-
-
 def _rejecting_server(status: int, body: bytes) -> tuple[ThreadingHTTPServer, Thread]:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # the add-on identifies the process before anything is submitted
@@ -85,7 +70,7 @@ def _rejecting_server(status: int, body: bytes) -> tuple[ThreadingHTTPServer, Th
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     return server, thread
 
@@ -116,14 +101,6 @@ class ComfyRejectionTests(unittest.TestCase):
         self.assertIn("CheckpointLoaderSimple", message)
         self.assertNotIn("novaAnimeXL", message)
 
-    def test_user_submits_a_workflow_needing_a_missing_custom_node_when_comfy_rejects_it_then_the_failure_names_the_node_type(self) -> None:
-        """User Given a workflow using a custom node ComfyUI lacks When ComfyUI rejects the prompt Then the failure names the node type."""
-        message = _submit_to_rejecting_server(
-            400, json.dumps(MISSING_NODE_REJECTION).encode()
-        )
-
-        self.assertIn("NoSuchCustomNode", message)
-
     def test_user_submits_a_workflow_when_comfy_answers_with_an_unstructured_error_then_status_and_body_are_still_reported(self) -> None:
         """User Given a ComfyUI that answers with a non-JSON error When a prompt is submitted Then the HTTP status and the reply text reach the user."""
         message = _submit_to_rejecting_server(502, b"upstream gateway exploded")
@@ -134,8 +111,10 @@ class ComfyRejectionTests(unittest.TestCase):
 
 class WorkflowGraphTests(unittest.TestCase):
     def test_user_given_a_workflow_with_a_link_to_a_missing_node_when_checked_then_the_broken_link_is_named(self) -> None:
-        """User Given a workflow whose input points at a node that is not in it When it is checked Then the problem names the node, input and missing target."""
+        """User Given a workflow whose input points at a node that is not in it, beside a link by numeric id that resolves When it is checked Then only the broken link is reported, naming the node, input and missing target."""
         workflow = {
+            "1": {"class_type": "LoadImage", "inputs": {"image": "a.png"}},
+            "2": {"class_type": "PreviewImage", "inputs": {"images": [1, 0]}},
             "3": {"class_type": "SaveImage", "inputs": {"images": ["99", 0], "filename_prefix": "x"}},
         }
 
@@ -144,15 +123,6 @@ class WorkflowGraphTests(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         for expected in ("SaveImage", "images", "99"):
             self.assertIn(expected, problems[0])
-
-    def test_user_given_a_consistent_workflow_when_checked_then_no_problem_is_reported(self) -> None:
-        """User Given a workflow whose links all resolve When it is checked Then nothing is reported, whether node ids are text or numbers."""
-        workflow = {
-            "1": {"class_type": "LoadImage", "inputs": {"image": "a.png"}},
-            "2": {"class_type": "SaveImage", "inputs": {"images": [1, 0], "filename_prefix": "x"}},
-        }
-
-        self.assertEqual(validate_workflow_graph(workflow), [])
 
     def test_user_runs_any_shipped_workflow_when_it_is_checked_then_every_link_resolves(self) -> None:
         """User Given each workflow shipped in configs/workflow When it is checked Then no link points at a missing node."""

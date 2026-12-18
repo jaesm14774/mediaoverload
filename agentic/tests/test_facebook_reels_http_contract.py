@@ -87,7 +87,7 @@ def _handler_for(state: _ReelApiState) -> type[BaseHTTPRequestHandler]:
 def _serve(state: _ReelApiState) -> Iterator[str]:
     server = _ReelApiServer(("127.0.0.1", 0), _handler_for(state))
     server.state = state
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     try:
         host, port = server.server_address

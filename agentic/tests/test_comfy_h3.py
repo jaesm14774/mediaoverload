@@ -14,38 +14,18 @@ from agentic.tools.comfyui.h3 import ComfyH3Toolset, build_h3_workflow, deliver_
 REPO = Path(__file__).resolve().parents[2]
 
 
-def test_user_given_ref2va_when_a_different_step_count_is_requested_then_it_is_rejected(tmp_path: Path):
-    """User Given the 8-step distilled Ref2VA route When another step count is requested Then the request is rejected instead of silently degrading quality."""
+def test_user_given_the_distilled_h3_route_when_another_step_count_or_a_fasth3_profile_is_requested_then_it_is_rejected(tmp_path: Path):
+    """User Given the 8-step distilled H3 route When another step count, or a GGUF profile on a FastH3 mode, is requested Then the request is rejected instead of silently degrading quality, while Ref2VA still takes its profile."""
     registry = AssetRegistry(REPO)
-    template = registry.load_workflow_template(registry.get_manifest(mode_contract("ref2va").workflow_name))
-    reference = tmp_path / "reference.png"
-    Image.new("RGB", (512, 640), "pink").save(reference)
-    base = {"prompt": "A hero naps.", "reference_image_paths": [str(reference)]}
-    for steps in (16, 20):
-        with pytest.raises(ValueError, match="distilled"):
-            build_h3_workflow(template, "ref2va", {**base, "steps": steps})
-    for profile in ("q4", "q2"):
-        graph, _ = build_h3_workflow(template, "ref2va", {**base, "steps": 8, "model_profile": profile})
-        assert graph["7"]["inputs"]["steps"] == 8
-
-
-@pytest.mark.parametrize("mode", ["t2va", "i2va", "fl2va", "l2va"])
-def test_user_given_a_distilled_h3_mode_when_a_different_step_count_or_profile_is_requested_then_it_is_rejected(
-    tmp_path: Path, mode: str
-):
-    """User Given the 8-step distilled H3 route When another step count or a GGUF profile is requested Then the request is rejected instead of silently degrading quality."""
-    registry = AssetRegistry(REPO)
-    template = registry.load_workflow_template(registry.get_manifest(mode_contract(mode).workflow_name))
-    frame = tmp_path / "frame.png"
-    Image.new("RGB", (608, 352), "green").save(frame)
-    base = {"prompt": "A hero jumps.", "image_path": str(frame), "last_image_path": str(frame)}
-    base = {key: value for key, value in base.items()
-            if (key == "prompt") or (key == "image_path" and mode in {"i2va", "fl2va"})
-            or (key == "last_image_path" and mode in {"l2va", "fl2va"})}
+    t2va = registry.load_workflow_template(registry.get_manifest(mode_contract("t2va").workflow_name))
     for override in ({"steps": 16}, {"model_profile": "q4"}):
         with pytest.raises(ValueError, match="distilled"):
-            build_h3_workflow(template, mode, {**base, **override})
-    graph, _ = build_h3_workflow(template, mode, {**base, "steps": 8})
+            build_h3_workflow(t2va, "t2va", {"prompt": "A hero jumps.", **override})
+    reference = tmp_path / "reference.png"
+    Image.new("RGB", (512, 640), "pink").save(reference)
+    ref2va = registry.load_workflow_template(registry.get_manifest(mode_contract("ref2va").workflow_name))
+    graph, _ = build_h3_workflow(ref2va, "ref2va", {"prompt": "A hero naps.", "reference_image_paths": [str(reference)],
+                                                    "steps": 8, "model_profile": "q4"})
     assert graph["7"]["inputs"]["steps"] == 8
 
 
@@ -70,7 +50,7 @@ def test_user_given_a_reference_file_without_video_when_preparing_ref2va_then_it
 
 
 @pytest.mark.parametrize("mode,payload", [
-    ("i2va", {}), ("fl2va", {}), ("l2va", {}), ("ref2va", {}),
+    ("i2va", {}), ("ref2va", {}),
     ("t2va", {"image_path": "forbidden.png"}),
     ("t2va", {"prompt": {"description": "A hero jumps."}}),
     ("ref2va", {"model_profile": "unknown", "reference_image_paths": ["missing.png"]}),

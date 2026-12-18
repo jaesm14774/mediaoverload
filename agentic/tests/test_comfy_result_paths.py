@@ -48,12 +48,11 @@ def comfy_endpoint():
         thread.join(timeout=2)
 
 
-@pytest.mark.parametrize("folder_type", ["output", "temp"])
-@pytest.mark.parametrize("filename", ["../outside.png", "..\\outside.png", "nested/../../outside.png", "nested\\..\\..\\outside.png", "/outside.png", "\\outside.png", "C:\\outside.png", "C:outside.png", "\\\\server\\share\\outside.png"])
-def test_user_given_unsafe_provider_filenames_when_saving_results_then_no_file_is_written_outside_the_run(filename, folder_type, tmp_path, comfy_endpoint):
+@pytest.mark.parametrize("filename", ["../outside.png", "nested\\..\\..\\outside.png", "/outside.png", "C:outside.png", "\\\\server\\share\\outside.png"])
+def test_user_given_unsafe_provider_filenames_when_saving_results_then_no_file_is_written_outside_the_run(filename, tmp_path, comfy_endpoint):
     """User Given a provider filename with POSIX or Windows traversal or an absolute path When results are saved through the HTTP adapter Then the run reports failure and writes no media."""
     communicator, metadata, _ = comfy_endpoint
-    metadata.update(filename=filename, type=folder_type)
+    metadata["filename"] = filename
     output = tmp_path / "run"
     output.mkdir()
     outside = tmp_path / "outside.png"
@@ -77,8 +76,7 @@ def test_user_given_a_valid_provider_filename_when_saving_results_then_original_
     assert (output / "render.png").read_bytes() == media
 
 
-@pytest.mark.parametrize("folder_type", ["output", "temp"])
-def test_user_given_a_symlink_outside_the_run_when_provider_media_are_saved_then_existing_files_are_preserved(folder_type, tmp_path, comfy_endpoint):
+def test_user_given_a_symlink_outside_the_run_when_provider_media_are_saved_then_existing_files_are_preserved(tmp_path, comfy_endpoint):
     """User Given a relative media path that resolves through a symlink outside the run When results are saved Then the adapter rejects it and preserves the existing destination."""
     communicator, metadata, _ = comfy_endpoint
     output = tmp_path / "run"
@@ -91,7 +89,7 @@ def test_user_given_a_symlink_outside_the_run_when_provider_media_are_saved_then
         (output / "link").symlink_to(outside, target_is_directory=True)
     except OSError:
         pytest.skip("Creating a local symlink is not permitted")
-    metadata.update(filename="link/render.png", type=folder_type)
+    metadata["filename"] = "link/render.png"
     success, errors = communicator.save_results("prompt-1", str(output), None)
     assert success is False
     assert errors

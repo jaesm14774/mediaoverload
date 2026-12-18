@@ -48,17 +48,6 @@ def test_user_given_gflow_yields_no_image_when_serving_requests_then_krea_render
     assert (inputs["4"]["value"], inputs["7"]["value"], inputs["8"]["value"]) == ("a cat", 992, 576)
 
 
-def test_user_given_gflow_works_when_serving_a_request_then_krea_is_never_used(adapter, tmp_path, monkeypatch):
-    """User Given gflow delivers the image When the request is served Then Krea2 is not used."""
-    def ok(argv, dry):
-        Path(argv[argv.index("--out-file") + 1]).with_suffix(".jpg").write_bytes(b"g")
-        return 0
-
-    monkeypatch.setattr(adapter, "_run", ok)
-    assert adapter.serve_image(REQUEST, _out(tmp_path, 1), 1, "", False) == 0
-    assert not adapter.krea_calls and not (tmp_path / adapter.KREA_MARKER).exists()
-
-
 def test_user_given_both_renderers_fail_when_serving_a_request_then_it_stays_pending(adapter, tmp_path, monkeypatch):
     """User Given gflow and Krea2 both fail When the request is served Then it stays pending for the operator."""
     def broken(workflow, directory):

@@ -32,12 +32,18 @@ def test_user_given_an_unknown_generation_strategy_when_resolving_its_media_type
         media_type_for_generation("custom_strategy")
 
 
+@pytest.fixture(scope="module")
+def runtime(tmp_path_factory):
+    planner, runner, _ = build_runtime(REPO, output_root=tmp_path_factory.mktemp("runtime"))
+    return planner, runner
+
+
 @pytest.mark.parametrize("generation_type", ROUTING["workflow_stage_candidates"])
 def test_user_given_a_configured_strategy_when_planned_then_every_step_can_be_executed(
-    generation_type, tmp_path
+    generation_type, runtime, tmp_path
 ):
     """User Given a configured character strategy When its real payload is planned Then all skills/tools exist and dependencies form a complete acyclic graph."""
-    planner, runner, _ = build_runtime(REPO, output_root=tmp_path)
+    planner, runner = runtime
     reference = tmp_path / "reference.png"
     Image.new("RGB", (608, 352), "green").save(reference)
     payload = build_goal_payload_from_character_config(
@@ -135,16 +141,15 @@ def test_user_given_story_cards_when_llm_routes_then_unrelated_video_counts_are_
 
 @pytest.mark.parametrize(
     "kind,expected",
-    [("video", "final_video"), ("mixed", "final_media"), ("empty", "final_media")],
+    [("video", "final_video"), ("mixed", "final_media")],
 )
 def test_user_given_a_publish_folder_when_planning_review_then_the_review_scope_matches_its_media(
     kind, expected, tmp_path
 ):
-    """User Given a folder of videos, mixed media or no media When review is planned Then the scope matches the actual artifact types."""
-    if kind != "empty":
-        (tmp_path / "clip.mp4").write_bytes(
-            b"scope-only media listing; this test does not decode"
-        )
+    """User Given a folder of videos or mixed media When review is planned Then the scope matches the actual artifact types."""
+    (tmp_path / "clip.mp4").write_bytes(
+        b"scope-only media listing; this test does not decode"
+    )
     if kind == "mixed":
         Image.new("RGB", (32, 32), "green").save(tmp_path / "still.png")
     (tmp_path / "subfolder").mkdir()

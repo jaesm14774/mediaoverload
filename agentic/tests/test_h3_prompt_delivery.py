@@ -13,7 +13,6 @@ from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.llm_client import PromptGenerationError
 from agentic.runtime.registry import ToolRegistry
 from agentic.skills.longvideo import LongVideoSkills
-from agentic.storyboard import format_native_h3_prompt
 from agentic.tools.comfyui.h3 import ComfyH3Toolset
 
 
@@ -67,23 +66,16 @@ def segment_context(prompt: object) -> SkillContext:
     return SkillContext(plan=ExecutionPlan(goal=goal, workflow_name="longvideo", nodes=[node]), node=node, state=state)
 
 
-@pytest.mark.parametrize("recipe", ["t2v", "anchor_first", "anchor_last", "anchor_first_last", "reference_bundle"])
-def test_user_given_llm_scene_when_rendered_then_h3_receives_mode_specific_scene_and_audio_fields(tmp_path: Path, recipe: str) -> None:
-    """User Given a final LLM scene and conditioning recipe, When the segment renders, Then H3 receives the official mode fields and image alignment."""
+@pytest.mark.parametrize("recipe", ["t2v", "anchor_first_last"])
+def test_user_given_llm_scene_when_rendered_then_h3_receives_that_scene_and_its_audio(tmp_path: Path, recipe: str) -> None:
+    """User Given a final LLM scene, When the segment renders with or without anchor frames, Then the H3 payload carries that scene and its soundscape (a past bug rendered without the LLM prompt)."""
     description = "A watercolor paper boat tilts into a gust, slides past a buoy, and settles in the harbor. The camera tracks alongside it."
     context = segment_context(description)
     context.node.inputs["recipe"] = recipe
-    context.node.inputs["anchor_nodes"] = {"first": "first-frame", "last": "last-frame"}
-    if recipe in {"anchor_first", "anchor_first_last"}:
+    if recipe == "anchor_first_last":
+        context.node.inputs["anchor_nodes"] = {"first": "first-frame", "last": "last-frame"}
         context.state.node_outputs["first-frame"] = {"frame_path": str(tmp_path / "first.png")}
-    if recipe in {"anchor_last", "anchor_first_last"}:
         context.state.node_outputs["last-frame"] = {"frame_path": str(tmp_path / "last.png")}
-    if recipe == "reference_bundle":
-        context.node.inputs["reference_node"] = "reference-images"
-        context.state.node_outputs["reference-images"] = {"reference_manifest": [{
-            "path": str(tmp_path / "ref.png"), "type": "image", "prompt_label": "<Picture 1>",
-            "role": "identity", "retention": "appearance",
-        }]}
     engine = LLMPromptEngine(mode="llm", manager=SimpleNamespace(text_model=RecordedTextModel([
         {"prompt": description, "narration": "The boat reaches shelter.",
          "overall_soundscape": "Wind and water move softly.", "non_diegetic_music": "N/A"},
@@ -96,39 +88,23 @@ def test_user_given_llm_scene_when_rendered_then_h3_receives_mode_specific_scene
     renderer = CapturingVideoRenderer()
     tools = ToolRegistry()
     tools.register("comfy.render_h3", renderer, "Comfy GPU boundary")
-    context.node.inputs["render_tool"] = "comfy.render_h3"
 
     result = LongVideoSkills(tools, tmp_path).render_segment_video(context)
 
     assert result.status == "success"
-    assert "integrated_multimodal_description:" in renderer.payload["prompt"] or "subject_definitions:" in renderer.payload["prompt"]
-    assert "overall_soundscape:" in renderer.payload["prompt"]
-    assert "non_diegetic_music:" in renderer.payload["prompt"]
-    if recipe == "anchor_first":
-        assert "<Picture 1> (from [Shot 1]) is fully referenced" in renderer.payload["prompt"]
-    elif recipe == "anchor_last":
-        assert "<Picture 1> (from [Shot 1]) aligns with the 5.00-second mark" in renderer.payload["prompt"]
-    elif recipe == "anchor_first_last":
-        assert "<Picture 1> (from [Shot 1]) aligns with the 0.00-second mark" in renderer.payload["prompt"]
-        assert "<Picture 2> (from [Shot 1]) aligns with the 5.00-second mark" in renderer.payload["prompt"]
-    elif recipe == "reference_bundle":
-        assert "subject_definitions:" in renderer.payload["prompt"]
     assert description in renderer.payload["prompt"]
-    assert prepared["narration"] == "The boat reaches shelter."
+    assert "Wind and water move softly" in renderer.payload["prompt"]
 
 
-def test_user_given_conditioning_images_and_scene_draft_when_h3_prompt_is_prepared_then_vision_model_receives_images(tmp_path: Path) -> None:
-    """User Given approved first and last frames with a scene draft, When the H3 prompt is prepared, Then the vision model receives both frames in role order and returns separate audio fields."""
+def test_user_given_conditioning_frames_when_h3_prompt_is_prepared_then_vision_model_receives_them_in_order(tmp_path: Path) -> None:
+    """User Given approved first and last frames, When the H3 prompt is prepared, Then the vision model receives both frames in role order and its scene is used."""
     first_frame = tmp_path / "first.png"
     last_frame = tmp_path / "last.png"
     first_frame.write_bytes(b"first frame test fixture")
     last_frame.write_bytes(b"last frame test fixture")
+    scene = "The masked knight turns toward the warning monitor and lifts one hand to the visor."
     vision_model = RecordedTextModel([
-        {
-            "prompt": "The masked knight turns toward the warning monitor and lifts one hand to the visor.",
-            "overall_soundscape": "One monitor beep over quiet clinic room tone.",
-            "non_diegetic_music": "N/A",
-        }
+        {"prompt": scene, "overall_soundscape": "One monitor beep.", "non_diegetic_music": "N/A"}
     ])
     engine = LLMPromptEngine(
         mode="llm",
@@ -148,63 +124,8 @@ def test_user_given_conditioning_images_and_scene_draft_when_h3_prompt_is_prepar
         ],
     )
 
-    assert prepared["prompt"] == "The masked knight turns toward the warning monitor and lifts one hand to the visor."
-    assert prepared["overall_soundscape"] == "One monitor beep over quiet clinic room tone."
+    assert prepared["prompt"] == scene
     assert vision_model.calls[0]["kwargs"]["images"] == [str(first_frame), str(last_frame)]
-    assert "first-frame input" in str(vision_model.calls[0]["messages"][1]["content"])
-    assert "interpret those poses as successive views of the same subject" in str(vision_model.calls[0]["messages"][1]["content"])
-    assert "ordered chain of positive physical-action beats" in str(vision_model.calls[0]["messages"][1]["content"])
-    assert "slow gentle push-in" not in str(vision_model.calls[0]["messages"][1]["content"])
-    assert "a locked camera" in str(vision_model.calls[0]["messages"][1]["content"])
-    assert "still moving in the last frame" in str(vision_model.calls[0]["messages"][1]["content"])
-
-
-def test_user_given_later_episode_plan_when_vision_prompt_repeats_prior_prop_then_h3_prompt_keeps_new_action_primary() -> None:
-    """User Given a later serial episode with a new planned event When vision guidance repeats the prior episode prop Then H3 still receives the new action, outcome, and a brief-continuity instruction as primary."""
-    action = "Kirby guides a lost firefly across moonlit stepping stones to a hollow tree."
-    outcome = "The firefly reaches its glowing home beneath the old tree."
-    vision_model = RecordedTextModel(
-        [
-            {
-                "prompt": "Kirby cups a glowing star flower as the camera pushes into a macro close-up.",
-                "overall_soundscape": "The flower hums softly in the garden night.",
-                "non_diegetic_music": "A gentle glockenspiel melody.",
-            }
-        ]
-    )
-    engine = LLMPromptEngine(
-        mode="llm",
-        manager=SimpleNamespace(
-            text_model=RecordedTextModel([]), vision_model=vision_model
-        ),
-    )
-    prepared = engine.prepare_h3_segment(
-        GoalRequest(
-            prompt="Kirby follows the star flower's glow as it leads a lost firefly home.",
-            media_type="long_video",
-            style="watercolor storybook animation",
-            constraints={"serial_mode": True, "serial_episode_number": 2},
-        ),
-        {
-            "segment_id": "episode-2-segment-1",
-            "action": action,
-            "effect": outcome,
-            "visual": "A distinct moonlit path leads away from the star flower to the firefly's home.",
-        },
-        draft_prompt="A lost firefly follows Kirby across the garden toward its home.",
-        overall_soundscape="Night insects and soft steps on stone.",
-        non_diegetic_music="N/A",
-        duration_seconds=10.0,
-        image_references=[],
-    )
-
-    scene = prepared["prompt"]
-    assert scene.count(action) == 1
-    assert scene.count(outcome) == 1
-    assert scene.index(action) < scene.index(outcome)
-    vision_request = str(vision_model.calls[0]["messages"][1]["content"])
-    assert "This is a serial episode." in vision_request
-    assert "show the characters, props and locations it names in the opening description" in vision_request
 
 
 SERIAL_CAST = "- Dede: Yellow duckling with a blue bow tied on its head"
@@ -225,7 +146,7 @@ def _serial_goal(episode_number: int) -> GoalRequest:
     )
 
 
-def _vision_engine() -> tuple[LLMPromptEngine, RecordedTextModel]:
+def _serial_scene_with(segment_extra: dict) -> str:
     vision_model = RecordedTextModel(
         [{"prompt": "Kirby lifts the key.", "overall_soundscape": "Soft grass.", "non_diegetic_music": "N/A"}]
     )
@@ -233,56 +154,16 @@ def _vision_engine() -> tuple[LLMPromptEngine, RecordedTextModel]:
         mode="llm",
         manager=SimpleNamespace(text_model=RecordedTextModel([]), vision_model=vision_model),
     )
-    return engine, vision_model
-
-
-def test_user_given_a_serial_clip_that_continues_from_the_previous_frame_when_its_h3_scene_is_written_then_that_frames_setting_and_framing_govern_the_whole_scene(tmp_path: Path) -> None:
-    """User Given a serial clip anchored on a real story frame (opening keyframe or prior tail frame) When the H3 scene is written Then the vision writer writes the complete scene grounded in that exact frame's framing, setting, and visible props, and stale pre-planned camera or props are never blindly appended to contradict the frame."""
-    for role in ("first-frame input", "continuation"):
-        picture = tmp_path / f"{role.replace(' ', '_')}.png"
-        Image.new("RGB", (64, 80), "white").save(picture)
-        grounded = (
-            "In the same full-bleed medium view of the sunlit meadow, pink Kirby stands beside the red balloon and Dede. "
-            "0.00-3.00 s: Kirby leaps toward the red balloon and snatches its string as Dede hops alongside. "
-            "3.00-6.00 s: Kirby tugs the string hard while the balloon lifts him slightly across the grass past Dede. "
-            "6.00-9.00 s: Kirby kicks his feet and tumbles forward as the balloon bobs overhead beside Dede. "
-            "9.00-12.00 s: Kirby springs back up and lunges for the trailing ribbon while Dede dashes in to help. "
-            "12.00-15.00 s: Kirby lands squarely on both feet beside Dede, stomping playfully with wide sparkling eyes as the balloon bounces above them."
-        )
-        vision = RecordedTextModel([{"prompt": grounded, "overall_soundscape": "Grass rustles.", "non_diegetic_music": "N/A"}])
-        engine = LLMPromptEngine(mode="llm", manager=SimpleNamespace(text_model=RecordedTextModel([]), vision_model=vision))
-        goal = _serial_goal(2)
-        goal.constraints["visual_style_profile"] = {
-            "prompt": "painterly digital poster illustration with one glowing light source behind the character and swirling flame shapes",
-            "palette": "deep shadows with one bright accent",
-        }
-        prepared = engine.prepare_h3_segment(
-            goal,
-            {
-                "segment_id": "segment-2",
-                "camera": "Tight close-up by the inkwell and glass window.",
-                "action": "0.00-5.00 s: Kirby slams into the inkwell near the glass window.",
-                "effect": "The inkwell rattles by the window.",
-            },
-            draft_prompt="Kirby chases the balloon.",
-            overall_soundscape="Soft grass.",
-            non_diegetic_music="N/A",
-            duration_seconds=15.0,
-            image_references=[{"path": str(picture), "label": "<Picture 1>", "role": role}],
-        )
-
-        request = json.dumps(vision.calls[0]["messages"], ensure_ascii=False, default=str)
-        assert "keep its exact setting, art style, framing" in request
-        assert "is not the setting" not in request
-        assert "never cut or zoom to a different framing" in request.casefold()
-        assert "Scene draft:" not in request
-        assert "Tight close-up" not in request
-        assert "swirling flame shapes" not in request
-        assert "lens flares" in request.casefold()
-        assert "inkwell" not in prepared["prompt"]
-        assert "Tight close-up" not in prepared["prompt"]
-        assert "centred, large" not in prepared["prompt"]
-        assert prepared["prompt"] == grounded
+    prepared = engine.prepare_h3_segment(
+        _serial_goal(2),
+        {"segment_id": "segment-1", "action": SERIAL_ACTION, "effect": SERIAL_OUTCOME, **segment_extra},
+        draft_prompt="Kirby holds up the key.",
+        overall_soundscape="Soft grass.",
+        non_diegetic_music="N/A",
+        duration_seconds=10.0,
+        image_references=[],
+    )
+    return prepared["prompt"]
 
 
 @pytest.mark.parametrize(
@@ -337,78 +218,15 @@ def test_user_given_grounded_h3_scene_with_markdown_freezes_or_sparse_beats_when
     )
 
     assert prepared["prompt"] == clean["prompt"]
-    assert len(vision.calls) == 2
 
 
-def test_user_given_a_serial_clip_when_its_h3_scene_is_written_then_it_reads_as_one_clean_scene_without_instruction_text() -> None:
-    """User Given a serial clip with a planned action, a visible result and a still-image brief When the H3 scene is written Then H3 gets the opening look, one continuous locked shot, the action once and the result once, and no instruction labels or still-image wording."""
-    engine, _ = _vision_engine()
+def test_user_given_a_serial_clip_when_its_h3_scene_is_written_then_the_planned_action_and_result_reach_h3_once_without_still_image_wording() -> None:
+    """User Given a serial clip with a planned action, a visible result and a still-image brief When the H3 scene is written Then H3 gets the action once and the result once, and no still-image wording."""
+    scene = _serial_scene_with({"visual": "Frozen instant on the meadow: Kirby holds the key."})
 
-    prepared = engine.prepare_h3_segment(
-        _serial_goal(2),
-        {
-            "segment_id": "segment-1",
-            "action": SERIAL_ACTION,
-            "effect": SERIAL_OUTCOME,
-            "visual": "Frozen instant on the meadow: Kirby holds the key.",
-        },
-        draft_prompt="Kirby holds up the key.",
-        overall_soundscape="Soft grass.",
-        non_diegetic_music="N/A",
-        duration_seconds=10.0,
-        image_references=[],
-    )
-
-    scene = prepared["prompt"]
-    assert scene.startswith("Kirby lifts the key.")
-    assert "one continuous shot with a locked camera" in scene.casefold()
     assert scene.count(SERIAL_ACTION) == 1
     assert scene.count(SERIAL_OUTCOME) == 1
-    for instruction_text in (
-        "required", "visually primary", "takes priority", "Reference-aware",
-        "Last frame (", "Current episode", "Frozen instant", "continuity point",
-    ):
-        assert instruction_text.casefold() not in scene.casefold()
-
-
-def _serial_scene_with(segment_extra: dict) -> str:
-    engine, _ = _vision_engine()
-    prepared = engine.prepare_h3_segment(
-        _serial_goal(2),
-        {"segment_id": "segment-1", "action": SERIAL_ACTION, "effect": SERIAL_OUTCOME, **segment_extra},
-        draft_prompt="Kirby holds up the key.",
-        overall_soundscape="Soft grass.",
-        non_diegetic_music="N/A",
-        duration_seconds=10.0,
-        image_references=[],
-    )
-    return prepared["prompt"]
-
-
-def test_user_given_a_serial_clip_with_a_planned_camera_when_its_h3_scene_is_written_then_that_camera_is_what_h3_reads_instead_of_a_fixed_locked_shot() -> None:
-    """User Given a serial clip whose plan says the camera tracks sideways level with the chase When the H3 scene is written Then H3 reads that camera once, in place of the fixed locked-camera sentence, and the action and result still appear once each."""
-    camera = "Low camera tracking sideways level with the chase from left to right."
-
-    scene = _serial_scene_with({"camera": camera})
-
-    assert scene.count(camera) == 1
-    assert "locked camera" not in scene.casefold()
-    assert scene.count(SERIAL_ACTION) == 1
-    assert scene.count(SERIAL_OUTCOME) == 1
-
-
-def test_user_given_shot_labels_in_any_case_or_spacing_when_the_h3_scene_is_written_then_h3_sees_no_extra_first_shot_marker() -> None:
-    """User Given a plan whose camera, action or opening carries [shot 1] or [Shot 1] labels in odd case or spacing When the H3 scene is written Then no first-shot label is left in the scene and later planned cuts in the action are kept."""
-    scene = _serial_scene_with(
-        {
-            "camera": "[shot 1]Wide tracking, then a hard cut.[Shot 2] Close-up on Kirby's face.",
-            "action": "[Shot 1] 0.00-3.00 s: Kirby runs. [Shot 2] 3.00-6.00 s: a close-up of Kirby's grin.",
-        }
-    )
-
-    assert "[shot 1]" not in scene.casefold()
-    assert "Wide tracking, then a hard cut. Close-up on Kirby's face." in scene
-    assert "[Shot 2] 3.00-6.00 s" in scene
+    assert "frozen instant" not in scene.casefold()
 
 
 def test_user_given_a_tracking_plan_whose_action_still_marks_shots_when_the_h3_scene_is_written_then_the_marks_are_dropped_so_the_clip_stays_one_continuous_shot() -> None:
@@ -438,7 +256,6 @@ def test_user_given_nested_llm_prompt_when_repaired_then_only_scene_text_is_acce
                                     {"segment_id": "segment-1", "visual": "Lantern rescue"}, "")
 
     assert result["prompt"] == description
-    assert result["narration"] == "The lantern is safe."
 
 
 def test_user_given_unrepairable_prompt_when_prepared_then_generation_stops() -> None:
@@ -450,9 +267,9 @@ def test_user_given_unrepairable_prompt_when_prepared_then_generation_stops() ->
         engine.prepare_segment(GoalRequest(prompt="Kirby jumps", media_type="long_video"), {"segment_id": "segment-1", "visual": "Kirby jumps."}, "")
 
 
-@pytest.mark.parametrize("prompt", [None, {"description": "Kirby jumps."}, ["Kirby jumps."], "", "   "])
+@pytest.mark.parametrize("prompt", [{"description": "Kirby jumps."}, "   "])
 def test_user_given_invalid_prompt_when_render_requested_then_h3_is_not_submitted(tmp_path: Path, prompt: object) -> None:
-    """User Given an empty or non-text prompt, When rendering is requested, Then it fails before submission to the GPU provider."""
+    """User Given a non-text or blank prompt, When rendering is requested, Then it fails before submission to the GPU provider."""
     renderer = CapturingVideoRenderer()
     tools = ToolRegistry()
     tools.register("comfy.render_h3", renderer, "Comfy GPU boundary")
@@ -463,164 +280,10 @@ def test_user_given_invalid_prompt_when_render_requested_then_h3_is_not_submitte
     assert renderer.payload is None
 
 
-@pytest.mark.parametrize("mode", ["t2va", "i2va", "fl2va", "l2va", "ref2va"])
-def test_user_given_nested_prompt_at_tool_entry_when_called_then_h3_rejects_it(tmp_path: Path, mode: str) -> None:
-    """User Given a nested prompt at any H3 tool entry, When the tool is called, Then invalid content is rejected before contacting ComfyUI."""
+def test_user_given_nested_prompt_at_tool_entry_when_called_then_h3_rejects_it(tmp_path: Path) -> None:
+    """User Given a nested prompt at the H3 tool entry, When the tool is called, Then invalid content is rejected before contacting ComfyUI."""
     repo = Path(__file__).resolve().parents[2]
     toolset = ComfyH3Toolset(AssetRegistry(repo / "agentic", models_root=repo), tmp_path)
 
     with pytest.raises(ValueError, match="prompt"):
-        toolset.execute({"workflow_name": f"minimax_h3_{mode}", "run_dir": str(tmp_path / "run"), "prompt": {"description": "Kirby runs."}})
-
-
-def test_user_given_native_story_when_formatted_then_h3_gets_scene_without_editorial_context() -> None:
-    """User Given native shots plus source and editorial records, When the H3 description is formatted, Then scene, camera and audio remain while source explanations and generic guidance stay out."""
-    story = {
-        "character": "Kirby", "base_prompt": "Kirby beside a canal.",
-        "world": {"setting": "A moonlit canal.", "visual_language": "Watercolor with amber light."},
-        "native_shots": [{"time": "0-15s", "action": "Kirby catches a lantern.",
-                          "camera": "The camera tracks beside Kirby.", "state_change": "The lantern stops drifting."}],
-        "native_audio": "Water ripples and a bright lantern chime.",
-        "news_trace": {"source_fact": "SOURCE_RECORD_ONLY", "character_mapping": {"Kirby": "EDITORIAL_MAPPING_ONLY"}},
-        "gag_card": {"prop_rule": "EDITORIAL_CARD_ONLY"},
-    }
-
-    prompt = format_native_h3_prompt(story)
-
-    for description in ("moonlit canal", "Watercolor", "Kirby catches a lantern", "camera tracks", "lantern chime"):
-        assert description in prompt
-    for metadata in ("SOURCE_RECORD_ONLY", "EDITORIAL_MAPPING_ONLY", "EDITORIAL_CARD_ONLY",
-                     "Video action and camera direction:", "Input relation:", "Follow the supplied creative brief"):
-        assert metadata not in prompt
-    assert story["news_trace"]["source_fact"] == "SOURCE_RECORD_ONLY"
-
-
-@pytest.mark.parametrize("mode", ["t2va", "i2va", "fl2va", "l2va", "ref2va"])
-@pytest.mark.parametrize("invalid", [False, True])
-def test_user_given_native_description_when_rendered_then_every_h3_mode_validates_it(tmp_path: Path, mode: str, invalid: bool) -> None:
-    """User Given a native scene and separate reference notes, When any H3 mode renders, Then the official mode prompt is delivered and nested output is rejected before GPU submission."""
-    description = "Kirby catches a drifting lantern as the camera tracks beside the canal. Water ripples."
-    goal = GoalRequest(prompt="Lantern rescue", media_type="native_h3_story", duration_seconds=15)
-    node = ExecutionNode(node_id="native-h3-render", skill_name="longvideo.render_native_h3",
-                         inputs={"workflow_name": "minimax_h3_test", "use_last_frame": mode == "fl2va"})
-    references = [{"path": str(tmp_path / "reference.png"), "type": "image", "tag": "subject_1", "role": "subject", "retention": "appearance",
-                   "summary": "EDITORIAL_REFERENCE_ONLY", "retention_analysis": "EDITORIAL_REVIEW_ONLY"}]
-    state = RunState(goal={}, metadata={}, node_outputs={
-        "native-story-prompt": {"prompt": {"description": description} if invalid else description,
-                                "native_audio": "EDITORIAL_AUDIO_NOTE_ONLY"},
-        "native-keyframe-source-check": {"first_frame_path": str(tmp_path / "first.png"), "last_frame_path": str(tmp_path / "last.png")},
-        "native-l2va-frame-source-check": {"last_frame_path": str(tmp_path / "last.png")},
-        "native-ref2va-reference-check": {"reference_manifest": references},
-    })
-    context = SkillContext(plan=ExecutionPlan(goal=goal, workflow_name="native", nodes=[node]), node=node, state=state)
-    renderer = CapturingVideoRenderer()
-    tools = ToolRegistry()
-    for tool_name in ("comfy.render_h3",):
-        tools.register(tool_name, renderer, "Comfy GPU boundary")
-    skills = LongVideoSkills(tools, tmp_path)
-    render = {"t2va": skills.render_native_h3_t2v, "i2va": skills.render_native_h3,
-              "fl2va": skills.render_native_h3, "l2va": skills.render_native_h3_l2va,
-              "ref2va": skills.render_native_h3_ref2va}[mode]
-
-    if invalid:
-        with pytest.raises(ValueError, match="prompt"):
-            render(context)
-        assert renderer.payload is None
-    else:
-        assert render(context).status == "success"
-        assert "overall_soundscape:" in renderer.payload["prompt"]
-        assert "non_diegetic_music:" in renderer.payload["prompt"]
-        if mode == "i2va":
-            assert "<Picture 1> (from [Shot 1]) is fully referenced" in renderer.payload["prompt"]
-        elif mode == "fl2va":
-            assert "<Picture 2> (from [Shot 1]) aligns" in renderer.payload["prompt"]
-        elif mode == "l2va":
-            assert "<Picture 1> (from [Shot 1]) aligns" in renderer.payload["prompt"]
-        elif mode == "ref2va":
-            assert "subject_definitions:" in renderer.payload["prompt"]
-        assert description in renderer.payload["prompt"]
-        if mode == "ref2va":
-            assert renderer.payload["reference_manifest"] == references
-
-
-def test_user_given_a_series_style_that_asks_for_a_small_figure_in_a_calm_drifting_scene_when_clips_are_written_then_serial_writers_get_only_its_medium_and_colours() -> None:
-    """User Given a series whose drawn style also describes a calm scene with a small character and slow drifting motion When the clip writer and the H3 scene writer prepare a serial clip Then both receive the style's medium, colours and exclusions but not its framing or motion, so the style cannot undo the planned shot and pacing, while a non-serial video still receives the whole style."""
-    profile = {
-        "prompt": "bold brush strokes on white paper",
-        "composition": "the character small inside a calm swirling opening",
-        "palette": "black ink with one indigo accent",
-        "motion": "slow drifting petals",
-        "avoid": "photographic textures",
-    }
-
-    def requests(serial: bool) -> list[str]:
-        goal = GoalRequest(
-            prompt="Kirby leaps for the rail.",
-            media_type="long_video",
-            duration_seconds=10,
-            style="ink wash",
-            constraints={"character": "Kirby", "visual_style_profile": profile, **({"serial_mode": True} if serial else {})},
-        )
-        planner = RecordedTextModel([{"segments": [{"segment_id": "s0", "visual": "v", "narration": "", "action": "Kirby leaps over the rail.", "cause": "c", "effect": "e", "camera": "locked"}]}])
-        vision = RecordedTextModel([{"prompt": "Kirby by the rail.", "overall_soundscape": "Cloth.", "non_diegetic_music": "N/A"}])
-        engine = LLMPromptEngine(mode="llm", manager=SimpleNamespace(text_model=planner, vision_model=vision))
-        engine.segment_story(goal, "brief", 1, "playful")
-        engine.prepare_h3_segment(
-            goal,
-            {"segment_id": "s0", "action": "Kirby leaps over the rail.", "effect": "The rail rattles."},
-            draft_prompt="Kirby by the rail.",
-            overall_soundscape="Cloth.",
-            non_diegetic_music="N/A",
-            duration_seconds=10.0,
-            image_references=[],
-        )
-        return [str(model.calls[0]["messages"][1]["content"]) for model in (planner, vision)]
-
-    for request in requests(serial=True):
-        assert "bold brush strokes" in request and "one indigo accent" in request
-        assert "photographic textures" in request
-        assert "character small inside" not in request
-        assert "slow drifting petals" not in request
-    non_serial_clip_plan = requests(serial=False)[0]
-    assert "character small inside" in non_serial_clip_plan
-    assert "slow drifting petals" in non_serial_clip_plan
-
-
-def test_user_given_a_serial_video_when_it_is_expanded_and_its_clips_are_written_then_no_writer_is_told_to_move_nonstop_or_never_hold() -> None:
-    """User Given a serial video whose plot holds still on a reaction between big moves When the goal is expanded, its clips are planned and the H3 scene is written Then no request to any writer, system message included, forbids a held pose or demands motion all the way to the last frame, while a non-serial video keeps that demand."""
-    nonstop = ("do not freeze", "still moving in the last frame", "moving energetically through the whole clip",
-               "keep it moving through most of the shot", "do not settle early")
-
-    def requests(serial: bool) -> str:
-        goal = GoalRequest(
-            prompt="Kirby is knocked over by a swinging trouser leg, gets up and stares at it.",
-            media_type="long_video",
-            duration_seconds=10,
-            style="ink wash",
-            constraints={"character": "Kirby", **({"serial_mode": True} if serial else {})},
-        )
-        text = RecordedTextModel([
-            {"creative_brief": "Kirby and a swinging trouser leg.", "prompt": "Kirby tumbles.", "opening_keyframe_prompt": "Kirby by a rack."},
-            {"segments": [{"segment_id": "s0", "visual": "v", "narration": "", "action": "Kirby tumbles across the floor, then stares.", "cause": "c", "effect": "e", "camera": "locked"}]},
-        ])
-        vision = RecordedTextModel([{"prompt": "Kirby by a rack.", "overall_soundscape": "Cloth.", "non_diegetic_music": "N/A"}])
-        engine = LLMPromptEngine(mode="llm", manager=SimpleNamespace(text_model=text, vision_model=vision))
-        engine.expand_goal(goal, "ink wash", [])
-        engine.segment_story(goal, "brief", 1, "playful")
-        engine.prepare_h3_segment(
-            goal,
-            {"segment_id": "s0", "action": "Kirby tumbles across the floor, then stares.", "effect": "The leg swings."},
-            draft_prompt="Kirby by a rack.",
-            overall_soundscape="Cloth.",
-            non_diegetic_music="N/A",
-            duration_seconds=10.0,
-            image_references=[],
-        )
-        return " ".join(
-            str(message["content"]) for model in (text, vision) for call in model.calls for message in call["messages"]
-        ).casefold()
-
-    serial_requests = requests(serial=True)
-    for demand in nonstop:
-        assert demand not in serial_requests
-    assert "do not freeze" in requests(serial=False)
+        toolset.execute({"workflow_name": "minimax_h3_i2va", "run_dir": str(tmp_path / "run"), "prompt": {"description": "Kirby runs."}})

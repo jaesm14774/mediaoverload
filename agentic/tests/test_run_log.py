@@ -324,7 +324,7 @@ def start_run(project, runtime, run_log, *, prompt="Fixture scene", dry_run=Fals
 def test_user_given_a_run_published_after_review_when_it_finishes_then_the_run_log_shows_the_accepted_run_and_where_it_was_published(
     project, run_log, ledger, review_environment
 ):
-    """User Given a run whose opening frame and final media are both accepted in Discord When it publishes to Twitter Then the run log records the strategy, prompt, an accepted verdict backed by both reviews, and the platform post with its id and time."""
+    """User Given a run whose opening frame and final media are both accepted in Discord When it publishes to Twitter Then the run log records the strategy, prompt, an accepted verdict backed by both reviews, the platform post with its id and time, and project-relative media paths."""
     started = utc_now() - timedelta(seconds=1)
     runtime = RuntimeBoundary(
         ReviewTransportBoundary(["Accept", "Accept"]), stage_review=True
@@ -349,7 +349,10 @@ def test_user_given_a_run_published_after_review_when_it_finishes_then_the_run_l
     assert publications[0]["dispatched_at"] >= run["started_at"]
     assert publications[0]["dispatched_at"] <= run["finished_at"]
     assert publications[0]["caption"]
-    assert publications[0]["media_paths"]
+    # The media is found from the project folder, with the same relative path on Windows and in Docker.
+    root, _ = project
+    assert_project_relative(root, stored_paths(run["output_paths"]))
+    assert_project_relative(root, stored_paths(publications[0]["media_paths"]))
 
 
 def test_user_given_a_final_review_when_the_reviewer_rejects_then_the_run_is_rejected_and_nothing_is_published(
@@ -436,26 +439,10 @@ def test_user_given_a_dry_run_publish_when_the_final_media_is_accepted_then_the_
     assert platforms.published == []
 
 
-def test_user_given_a_platform_that_refuses_the_post_when_publishing_then_the_run_log_shows_the_failed_platform_and_why(
-    project, run_log, ledger, review_environment
-):
-    """User Given an accepted final review When the platform refuses the post Then the run is failed and the publication row shows the platform as failed with its error."""
-    platforms = PlatformBoundary(accept=False)
-    runtime = RuntimeBoundary(ReviewTransportBoundary(["Accept"]), platforms=platforms)
-    result = start_run(project, runtime, run_log)
-    run = ledger.run(result["run_id"])
-    assert run["status"] == "failed"
-    assert run["review_outcome"] == "accepted"
-    publication = ledger.publications(run["run_id"])[0]
-    assert publication["platform"] == "twitter"
-    assert publication["outcome"] == "failed"
-    assert "Publishing returned false for twitter" in publication["error"]
-
-
 def test_user_given_a_run_that_crashes_when_generation_raises_then_the_run_log_shows_it_failed_and_the_error_still_surfaces(
     project, run_log, ledger, review_environment
 ):
-    """User Given a run whose generation backend raises When the run aborts Then the caller still sees the error and the run log shows the run failed with the reason."""
+    """User Given a run whose generation backend raises When the run aborts Then the caller still sees the error and the run log shows the run failed with the reason and no media."""
 
     def broken_runtime(root, **values):
         raise RuntimeError("ComfyUI is unreachable")
@@ -467,6 +454,7 @@ def test_user_given_a_run_that_crashes_when_generation_raises_then_the_run_log_s
     assert "ComfyUI is unreachable" in run["failure_reason"]
     assert run["finished_at"] is not None
     assert run["review_outcome"] == "unreviewed"
+    assert stored_paths(run["output_paths"]) == []
 
 
 def test_user_given_a_published_run_when_the_run_log_database_disappears_then_the_published_run_still_reports_success(
@@ -507,12 +495,15 @@ def test_user_given_run_log_settings_in_the_environment_when_an_entry_point_buil
 
 
 @pytest.fixture
-def unreachable_run_log(monkeypatch):
-    """media_overload.env settings that enable the run log against a MySQL nobody listens on."""
-    monkeypatch.setenv("mysql_host", "127.0.0.1")
-    monkeypatch.setenv("mysql_port", "1")
+def unreachable_run_log(monkeypatch, mysql_options):
+    """media_overload.env settings that enable the run log against a MySQL that refuses the run log account.
+
+    The real server answers at once; a closed port would make Windows retry the connect for seconds.
+    """
+    monkeypatch.setenv("mysql_host", mysql_options["host"])
+    monkeypatch.setenv("mysql_port", str(mysql_options["port"]))
     monkeypatch.setenv("run_log_mysql_database", f"{TEST_DATABASE_PREFIX}unreachable")
-    monkeypatch.setenv("run_log_mysql_user", "nobody")
+    monkeypatch.setenv("run_log_mysql_user", f"nobody_{uuid.uuid4().hex[:8]}")
     monkeypatch.setenv("run_log_mysql_password", "nothing")
 
 
@@ -613,18 +604,10 @@ def test_user_given_a_serial_series_run_when_it_completes_then_the_run_log_lists
 @pytest.mark.parametrize(
     ("decisions", "outcome"),
     [
+        # The end-to-end runs above cover accepted, rejected, approved-then-rejected, timed out and regenerate.
         ([], "unreviewed"),
         (["automatic"], "unreviewed"),
-        (["approved"], "accepted"),
-        (["approved", "approved"], "accepted"),
-        (["rejected"], "rejected"),
-        (["approved", "rejected"], "partial"),
-        (["approved", "timed_out"], "partial"),
-        (["approved", "invalid_selection"], "partial"),
         (["approved", "unavailable"], "partial"),
-        (["timed_out"], "unreviewed"),
-        (["unavailable"], "unreviewed"),
-        (["regenerate"], "regenerated"),
         (["approved", "regenerate"], "regenerated"),
     ],
 )
@@ -685,10 +668,8 @@ def review_node_outputs(
 @pytest.mark.parametrize(
     ("status", "scope", "policy", "media_count", "decision"),
     [
-        ("accept", "final_media", None, 1, "approved"),
-        ("reject", "final_media", None, 1, "rejected"),
-        ("regenerate", "final_media", None, 1, "regenerate"),
-        ("timeout", "final_media", None, 1, "timed_out"),
+        # Plain accept, reject, regenerate and timeout are driven end to end above.
+        # A fallback policy may still pick an asset, but the decision stays a timeout, not an approval.
         ("timeout", "final_media", {"pre_video_review_failure_policy": "fallback_to_top"}, 1, "timed_out"),
         # Accepting two opening-frame candidates without picking one is not a usable verdict.
         ("accept", "first_frame", None, 2, "invalid_selection"),
@@ -754,43 +735,15 @@ def assert_project_relative(root, paths):
         assert (root / path).is_file(), f"{path} is not a file under the project root"
 
 
-def test_user_given_a_published_run_when_it_finishes_then_the_run_log_points_to_the_media_inside_the_project(
-    project, run_log, ledger, review_environment
-):
-    """User Given an accepted run that was published When I read the run log Then I can find the produced media from the project folder, with the same relative path on Windows and in Docker."""
-    runtime = RuntimeBoundary(ReviewTransportBoundary(["Accept"]))
-    result = start_run(project, runtime, run_log)
-    root, _ = project
-    run = ledger.run(result["run_id"])
-    assert_project_relative(root, stored_paths(run["output_paths"]))
-    (publication,) = ledger.publications(run["run_id"])
-    assert_project_relative(root, stored_paths(publication["media_paths"]))
-
-
-def test_user_given_a_run_that_crashes_before_producing_media_when_it_fails_then_the_run_log_lists_no_media(
-    project, run_log, ledger, review_environment
-):
-    """User Given a run that fails before any media exists When I read the run log Then it lists no media instead of a missing path."""
-
-    def broken_runtime(root, **values):
-        raise RuntimeError("ComfyUI is unreachable")
-
-    with pytest.raises(RuntimeError):
-        start_run(project, broken_runtime, run_log)
-    (run,) = ledger.rows("SELECT * FROM runs")
-    assert stored_paths(run["output_paths"]) == []
-
-
 @pytest.mark.parametrize(
     ("root", "raw", "expected"),
     [
         (PureWindowsPath("C:/work/mediaoverload"), "C:\\work\\mediaoverload\\output\\kirby\\a.png", "output/kirby/a.png"),
         (PurePosixPath("/app"), "/app/output/kirby/a.png", "output/kirby/a.png"),
-        (PurePosixPath("/app"), "output/kirby/a.png", "output/kirby/a.png"),
         (PurePosixPath("/app"), "output\\kirby\\a.png", "output/kirby/a.png"),
         (PurePosixPath("/app"), "/data/elsewhere/a.png", "/data/elsewhere/a.png"),
     ],
-    ids=["windows-host", "docker-container", "already-relative", "windows-style-relative", "outside-project-kept"],
+    ids=["windows-host", "docker-container", "windows-style-relative", "outside-project-kept"],
 )
 def test_user_given_the_same_output_seen_from_windows_or_docker_when_it_is_recorded_then_both_store_the_same_project_relative_path(
     root, raw, expected
