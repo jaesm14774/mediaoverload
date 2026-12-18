@@ -427,7 +427,15 @@ class AgentSocialSkills:
                 dispatch_status=dispatch_status,
             )
         skill_status = "success" if dispatch_status in {"success", "dry_run"} else "failed"
-        return SkillResult(status=skill_status, outputs=outputs, logs=["Dispatched a social publishing action."])
+        # The run log keeps the first log line as the failure reason, so a failed dispatch says what failed.
+        log = "Dispatched a social publishing action."
+        if skill_status == "failed":
+            results = outputs.get("results") if isinstance(outputs.get("results"), dict) else {}
+            errors = outputs.get("errors") if isinstance(outputs.get("errors"), dict) else {}
+            posted = ", ".join(platform for platform, ok in results.items() if ok) or "no platform"
+            failed = "; ".join(f"{platform}: {error}" for platform, error in errors.items()) or "no error reported"
+            log = f"Publishing {dispatch_status or 'failed'}: posted to {posted}; failed on {failed}"
+        return SkillResult(status=skill_status, outputs=outputs, logs=[log])
 
     def select_best_assets(self, context: SkillContext) -> SkillResult:
         result = self._select_reviewed_assets(context)

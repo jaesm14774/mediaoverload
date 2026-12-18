@@ -167,6 +167,32 @@ def _annotate_subject_selection(
     return resolved
 
 
+# Strategies that tell one protagonist's story. A scheduled run draws its cast before the strategy is routed,
+# so a drawn pair reaching one of these keeps only its primary subject (12-17: an intruder clip described
+# Tropius beside Waddle Dee though the story never used it).
+SINGLE_PROTAGONIST_GENERATION_TYPES = frozenset(
+    {"story_card", "series_carousel", "game_sprite", "real_world_intruder"}
+)
+
+
+def single_protagonist_selection(selection: dict[str, Any]) -> dict[str, Any]:
+    """The pair's primary subject as a single selection; the partner and its candidates are dropped."""
+    primary = dict(selection["subjects"][0])
+    single = {
+        key: value
+        for key, value in selection.items()
+        if key not in {"subjects", "is_same_group", "secondary_candidates", "secondary_candidate_count"}
+    }
+    single.update(
+        mode="group",
+        subject_mode=SUBJECT_MODE_SINGLE,
+        group_name=str(primary.get("group_name") or selection.get("group_name") or "").strip(),
+        selected_character=str(primary.get("name") or "").strip(),
+        selected_profile=dict(primary.get("profile") or {}),
+    )
+    return single
+
+
 def _subject_context_from_selection(
     *,
     subject_mode: str,

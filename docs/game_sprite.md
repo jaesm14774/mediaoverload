@@ -152,6 +152,11 @@ Now:
   cannot add scenery or turn the frame into a sheet.
 - The video prompt is one short paragraph plus a compact choreography
   contract, because the H3 text encoder reads every word.
+- The run casts one character. When the scheduler draws a pair and then
+  routes it to game_sprite, only the pair's first subject and its own
+  description are kept (`character_selection.SINGLE_PROTAGONIST_GENERATION_TYPES`,
+  shared with story_card, series_carousel and real_world_intruder), so the
+  partner's description never reaches the prompt.
 
 These are prompt contracts, not guarantees. Krea can still ignore them, so
 review the keyframe before trusting the atlas.

@@ -118,7 +118,8 @@ class PlanningContext:
             "video_count": PlanningContext.constraint_int(goal, "video_count", 1),
         }
 
-    STILL_IMAGE_MEDIA_TYPES = frozenset({"image", "text2img2img", "series_carousel", "sticker_pack"})
+    # Goal media types, not strategy names: the series_carousel strategy plans as "carousel".
+    STILL_IMAGE_MEDIA_TYPES = frozenset({"image", "text2img2img", "carousel", "sticker_pack"})
 
     @classmethod
     def canvas_dimensions(

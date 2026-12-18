@@ -26,6 +26,8 @@ from agentic.runtime.strategies import (
 from agentic.runtime.series_carousel import select_series_members
 from agentic.runtime.story_cards import STORY_CARD_PAGE_COUNT_DEFAULT, story_card_canvas
 from agentic.app.character_selection import (
+    SINGLE_PROTAGONIST_GENERATION_TYPES,
+    single_protagonist_selection,
     _fixed_character_selection,
     _replace_character_identity,
     _selection_subject_mode,
@@ -37,6 +39,7 @@ from agentic.app.character_selection import (
 from agentic.app.character_requests import (
     SUBJECT_MODE_INTERACTION,
     SUBJECT_MODE_RANDOM,
+    SUBJECT_MODE_SINGLE,
     SUPPORTED_SUBJECT_MODES,
 )
 from agentic.app.character_config import (
@@ -220,6 +223,18 @@ def build_goal_payload_from_character_config(
             raise ValueError("image_count must be a positive integer")
         routing.setdefault("count_plan", {})["image_count"] = image_count
     config_generation_type = str(routing["generation_type"])
+    if (
+        subject_mode == SUBJECT_MODE_INTERACTION
+        and config_generation_type in SINGLE_PROTAGONIST_GENERATION_TYPES
+    ):
+        character_selection = single_protagonist_selection(character_selection)
+        subject_mode = SUBJECT_MODE_SINGLE
+        subject_context = _subject_context_from_selection(
+            subject_mode=subject_mode,
+            character_name=character_name,
+            character_selection=character_selection,
+            configured_group_name=configured_group_name,
+        )
     if config_generation_type == "serial_video":
         return {
             "source_generation_type": config_generation_type,

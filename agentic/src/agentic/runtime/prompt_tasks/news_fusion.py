@@ -37,11 +37,14 @@ def missing_features(character_profile: str) -> tuple[str, ...]:
 
 
 # What a video model draws a part for: a live render gave a mouthless character a wide mouth
-# for "cheers out loud, laughs, sings", even with the profile in the prompt. Whole words only.
+# for "cheers out loud, laughs, sings", even with the profile in the prompt, and the 12-16 loops gave
+# Kracko and Bandana Waddle Dee teeth for "look delighted" (12-17 intruder payoff: "a broad, delighted
+# rolling loop"). Whole words only, so a "delightful" cafe or sunlight "beaming" in stays allowed.
 FEATURE_ACTIONS = {
     "mouth": (
         r"laugh\w*", r"sing", r"sings", r"singing", r"sang", r"shout\w*", r"cheer", r"cheers", r"cheered", r"cheering",
         r"yell\w*", r"scream\w*", r"gasp\w*", r"smil\w*", r"grin", r"grins", r"grinned", r"grinning", r"giggl\w*",
+        r"delighted\w*",
         r"chuckl\w*", r"eat\w*", r"chew\w*", r"bite\w*", r"kiss\w*", r"talk\w*", r"speak\w*", r"whistl\w*",
         r"voice\w*", r"exclaim\w*", r"hum", r"hums", r"humming", r"lips?", r"teeth", r"tongue",
     ),

@@ -23,10 +23,12 @@ from agentic.skills.shared import VIDEO_SUFFIXES, build_run_dir, first_file
 
 FRAME_KEYS = ("selected_frame_path", "selected_assets", "saved_files")
 # The reference clips lose their charm when the camera drifts or the intruder swells to fill the frame.
+# The lock holds for the whole clip: when it covered only the first two shots, 3 of 5 clips reframed onto
+# the character as the payoff began at ten seconds.
 LOCKED_SCENE = (
     "Real photograph look with one flat 2D cartoon character; locked-off static tripod shot, the camera never moves and "
-    "never zooms in the first two shots, and nothing in the real photo moves except the character and what it touches; "
-    "the character stays small, about one fifth of the frame height, until the third shot; "
+    "never zooms for the whole clip, and nothing in the real photo moves except the character and what it touches; "
+    "the character stays small, about one fifth of the frame height, for the whole clip; "
     "the character acts cutely and curiously with its whole body, and the real things it touches visibly respond; "
     "large, fast, lively whole-body motion in the second and third shots that covers real distance across the frame, "
     "and the real things it touches move a long way, until the last frame, ending in the middle of a motion and never in a calm pose."
@@ -35,7 +37,7 @@ LOCKED_SCENE = (
 
 # Live run: with the reaction buried in a long sentence, H3 animated the event and left the character standing.
 PAYOFF_TAIL = (
-    "The character's own reaction fills the whole shot: its body leaves its pose, "
+    "The character's own reaction lasts the whole shot: its body leaves its pose, "
     "and it is still mid-reaction on the last frame."
 )
 

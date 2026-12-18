@@ -94,13 +94,24 @@ def test_user_given_an_anchor_not_in_the_article_when_the_story_is_written_then_
         write_story(payload)
 
 
-def test_user_given_a_mouthless_character_when_the_story_needs_a_mouth_then_it_is_rejected():
-    """User Given a character whose profile says it has no mouth, When a gag line makes it laugh, Then the story is rejected so no video is asked to draw a mouth."""
+@pytest.mark.parametrize("act", ["laughs out loud", "looks delighted", "whirls into a broad, delighted rolling loop"])
+def test_user_given_a_mouthless_character_when_the_story_needs_a_mouth_then_it_is_rejected(act):
+    """User Given a character whose profile says it has no mouth, When a gag line makes it laugh or look delighted, Then the story is rejected so no video is asked to draw a mouth."""
     payload = story_payload()
-    payload["payoff_beat"] += " and it laughs out loud"
+    payload["payoff_beat"] += f" and it {act}"
 
     with pytest.raises(ValueError, match="mouth"):
         write_story(payload, profile=MOUTHLESS)
+
+
+def test_user_given_a_mouthless_character_when_the_real_scene_is_a_delightful_place_then_the_story_is_kept():
+    """User Given a character whose profile says it has no mouth, When the real scene is a delightful café with sunlight beaming in, Then the story is kept, because only a character that looks delighted makes the video model draw a mouth."""
+    payload = story_payload()
+    payload["real_scene"] += " in a delightful corner café with sunlight beaming through the window"
+
+    story = write_story(payload, profile=MOUTHLESS)
+
+    assert "delightful corner café" in story["real_scene"]
 
 
 @pytest.mark.parametrize(

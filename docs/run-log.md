@@ -58,7 +58,7 @@ Run Log 是寫進 MySQL 的營運帳本，回答「跑了什麼、人有沒有�
 | `caption` / `media_paths` | 實際送出的文案與媒體 |
 | `dispatched_at` | 該次平台派送結束的時間（UTC），不論成功、失敗或跳過 |
 
-dry run 不會有 `run_publications` 列。派送本身丟出例外（沒有逐平台結果）時，也不會有列，原因在 `runs.failure_reason`。
+dry run 不會有 `run_publications` 列。派送本身丟出例外（沒有逐平台結果）時，也不會有列，原因在 `runs.failure_reason`。只有部分平台成功時，`runs.status` 仍是 `failed`，`failure_reason` 會寫出已發佈的平台，以及失敗的平台與各自的錯誤（例如 `Publishing partial_failure: posted to facebook, instagram; failed on twitter: BrowserCdpError: ...`）。
 
 ## 成品路徑
 

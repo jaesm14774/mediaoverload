@@ -148,6 +148,19 @@ def goal(*, seed=610110, members=CAST):
     )
 
 
+def test_user_given_a_small_video_canvas_and_a_large_still_canvas_when_a_series_is_planned_then_its_pages_render_at_the_still_canvas():
+    """User Given a run whose creative profile pairs a small video canvas with a large still canvas, When a series carousel is planned, Then its pages render at the still canvas like every other still image instead of the video size."""
+    series = goal()
+    series.constraints.update(
+        {"canvas_width": 512, "canvas_height": 640, "still_canvas_width": 896, "still_canvas_height": 1120}
+    )
+
+    plan = TaskPlanner(AssetRegistry(REPO)).build_plan(series)
+
+    render = next(node for node in plan.nodes if node.node_id == "render-carousel")
+    assert (render.inputs["width"], render.inputs["height"]) == (896, 1120)
+
+
 def test_user_given_a_cast_and_a_scene_when_series_carousel_runs_then_every_member_gets_its_own_page_in_the_same_world(
     tmp_path,
 ):

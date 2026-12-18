@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -151,6 +152,66 @@ class CharacterGroupSelectionTests(unittest.TestCase):
         context = payload["constraints"]["subject_context"]
         self.assertEqual([item["name"] for item in context["subjects"]], ["Kirby", "Kirby"])
         self.assertTrue(context["interaction_contract"]["required"])
+
+    def test_user_given_a_drawn_pair_when_a_single_protagonist_strategy_is_routed_then_only_the_primary_is_cast(self) -> None:
+        """User Given a random cast that drew Waddle Dee and Tropius, When the run goes to a strategy that tells one protagonist's story, Then the run casts only Waddle Dee with Waddle Dee's own profile, and Tropius appears nowhere in what the strategy is given."""
+        selection = {
+            "mode": "two_character_interaction",
+            "subject_mode": "two_character_interaction",
+            "group_name": "Kirby",
+            "is_same_group": False,
+            "candidate_count": 5,
+            "candidates": [
+                {"name": name, "status": 1, "weight": 1.0}
+                for name in ("Waddle Dee", "Kirby", "MetaKnight", "KingDedede", "Magolor")
+            ],
+            "secondary_candidate_count": 1,
+            "secondary_candidates": [{"name": "Tropius", "status": 1, "weight": 1.0}],
+            "subjects": [
+                {
+                    "role": "primary",
+                    "name": "Waddle Dee",
+                    "group_name": "Kirby",
+                    "profile": {"role_description": "an orange creature with no mouth", "keywords": "orange, bandana"},
+                },
+                {
+                    "role": "secondary",
+                    "name": "Tropius",
+                    "group_name": "Pokemon",
+                    "profile": {"role_description": "a green quadruped Pokemon with leaf wings", "keywords": "leaves"},
+                },
+            ],
+            "selection_source": "pair_weighted_random_with_replacement",
+        }
+        for generation_type in ("real_world_intruder", "game_sprite", "story_card", "series_carousel"):
+            with self.subTest(generation_type=generation_type), tempfile.TemporaryDirectory() as temp_dir:
+                config = Path(temp_dir) / "pair.yaml"
+                config.write_text(
+                    "character:\n"
+                    "  name: Kirby\n"
+                    "  group_name: Kirby\n"
+                    "generation:\n"
+                    "  subject_mode: two_character_interaction\n"
+                    "  generation_type_weights:\n"
+                    f"    {generation_type}: 1\n",
+                    encoding="utf-8",
+                )
+                payload = build_goal_payload_from_character_config(
+                    make_character_workflow_request(
+                        self.repo_root,
+                        config,
+                        prompt="Waddle Dee wanders into the day's news",
+                        preferred_generation_type=generation_type,
+                        character_selection=selection,
+                        publish_after_generate=False,
+                    )
+                )
+
+                constraints = payload["constraints"]
+                self.assertEqual(constraints["subject_mode"], "single")
+                self.assertEqual([subject["name"] for subject in constraints["subjects"]], ["Waddle Dee"])
+                self.assertEqual(constraints["character_profile"]["role_description"], "an orange creature with no mouth")
+                self.assertNotIn("Tropius", json.dumps(constraints, ensure_ascii=False, default=str))
 
 
 if __name__ == "__main__":
