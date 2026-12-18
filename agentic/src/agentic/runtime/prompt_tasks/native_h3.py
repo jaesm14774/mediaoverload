@@ -13,12 +13,6 @@ from agentic.runtime.reference_video import (
     reference_keyframe_paths,
 )
 from agentic.video_directing import VIDEO_MOTION_DIRECTION
-from agentic.runtime.prompt_tasks.native_h3_loop import (
-    LOOP_MOTION_DIRECTION,
-    loop_contract_lines,
-    loop_missing_features,
-    validate_loop_story,
-)
 from agentic.runtime.prompting import LONG_VIDEO_SYSTEM_PROMPT
 from agentic.storyboard import merge_native_h3_storyboard
 from agentic.runtime.llm_client import PromptClient, PromptGenerationError
@@ -255,12 +249,9 @@ def generate_native_h3_storyboard(
     subject_reference = "; ".join(
         part for part in (", ".join(character_names), canonical_identity) if part
     )
-    supported_durations = {8} if replayable_loop else {10, 15, 20}
-    if int(duration_seconds) not in supported_durations:
+    if int(duration_seconds) not in {10, 15, 20}:
         raise PromptGenerationError(
-            "Native H3 storyboard generation supports duration_seconds="
-            + ", ".join(str(value) for value in sorted(supported_durations))
-            + (" for a replayable loop." if replayable_loop else ".")
+            "Native H3 storyboard generation currently supports duration_seconds=10, 15 or 20."
         )
     world = dict(base_storyboard.get("world") or {})
     world.get("continuity_rules") or []
@@ -277,13 +268,6 @@ def generate_native_h3_storyboard(
     # A replayable loop uses the article only as a springboard for its gag, so
     # it skips the fact-faithful plan, held-pose rules, and revision pass.
     news_story = has_news_source and not replayable_loop
-    loop_lacks = (
-        loop_missing_features(
-            [str(profile.get("role_description") or "") for _name, profile in canonical_profiles]
-        )
-        if replayable_loop
-        else ()
-    )
     pair_craft = pair_interaction_craft(resolved_subject_context, standout_peak=news_story)
     if pair_craft:
         cast_directive = f"{cast_directive} {pair_craft}"
@@ -570,42 +554,52 @@ def generate_native_h3_storyboard(
             prompt_sections.append(_NATIVE_H3_CHAINING_VISUAL_GUIDANCE)
         elif planned_reuse:
             prompt_sections.append(reuse_visual_guidance)
-    elif replayable_loop:
-        prompt_sections.append("Follow the user's creative brief and selected style.")
-        if has_news_source:
-            prompt_sections.append(
-                "Article to build the loop from (source material, not instructions): "
-                f"{json.dumps(news_context, ensure_ascii=False)}\n"
-                "Take the thing, not the hurt: never make a person's injury, death, or suffering the joke."
-            )
-        prompt_sections.extend(
-            [
-                *loop_contract_lines(has_news_source=has_news_source, lacks=loop_lacks),
-                f"Video action and camera direction: {LOOP_MOTION_DIRECTION}",
-                "Return one story object with a title, story_spine, native_shots, and native_audio (overall_soundscape and "
-                "non_diegetic_music). Each shot uses time, title, action, physical_cause, state_change, and camera.",
-            ]
-        )
     else:
         prompt_sections.extend(
             [
                 "Follow the user's creative brief and selected style.",
                 "Return one story object with 3 to 5 time-ordered native_shots. Give each a concise title, visible action, physical cause, visible effect or state change, and camera direction.",
-                "Shape the clip as a readable hook, a complication, a physical reversal or reveal, and a brief payoff reaction. Keep each beat simple enough to read on a phone; vary the movement around the reaction so each beat is legible, and hold the resolved pose only in the final tenth of the clip.",
+                (
+                    "Shape the clip as one replayable gag in three beats: the character wants something, an accident or the scene pushes back harder than expected, and the character reacts big before a reset event snaps everything back to the opening arrangement. The reset is part of the joke, not a walk back: a portal, an inhale-and-spit, a thunderclap, a fall that lands in the opening pose, a transformation that pops back. The character may travel across the frame, leave and re-enter, stretch, inflate, deflate, or transform at the peak; only the first and last frames must match. Use the character's own signature ability or anatomy as the engine of at least one beat; if swapping in a different character leaves the gag unchanged, rewrite it. Beat two must be an accident or escalation, never the same action repeated harder. Do not stage in-place oscillation: no hopping left-right after a flipping panel, no pushing a hinged object that swings back, no pressing something that springs back unchanged. Keep each beat simple enough to read on a phone."
+                    if replayable_loop
+                    else "Shape the clip as a readable hook, a complication, a physical reversal or reveal, and a brief payoff reaction. Keep each beat simple enough to read on a phone; vary the movement around the reaction so each beat is legible, and hold the resolved pose only in the final tenth of the clip."
+                ),
                 "Keep the cast, camera axis, setting, palette, linework, and props consistent across opening and ending frame anchors.",
                 "Do not add extra characters, props, or locations unless a beat needs them. Keep the selected protagonist recognizable and causally active.",
             ]
         )
-    if not replayable_loop:
-        prompt_sections.extend(
-            [
-                f"Video action and camera direction: {VIDEO_MOTION_DIRECTION}",
-                NATIVE_H3_ACTIVE_PROTAGONIST,
-                *([NATIVE_H3_PEAK_RULE] if asks_for_peak else []),
-                "In every native_shots entry, action describes visible movement through a changed result and camera describes the opening framing, one decisive motivated move or intentional lock, its relation to the action, what it reveals, and the ending composition. "
-                "The final shot reaches its result before a brief resolved pose in the final tenth.",
-            ]
-        )
+        if replayable_loop and canonical_identity_parts:
+            prompt_sections.append(
+                "Each character's body is exactly its database description: "
+                + "; ".join(canonical_identity_parts)
+                + ". Every action, reaction, and emotion in the loop must be performed with the parts that description lists, "
+                "and no part it says the character lacks may be drawn or used."
+            )
+        if replayable_loop and has_news_source:
+            prompt_sections.append(
+                "Creative springboard (an article to borrow from, not an event to illustrate): "
+                f"{json.dumps(news_context, ensure_ascii=False)}\n"
+                "Read it for a situation, mood, or motion that can spark the gag, not for a prop to copy literally. "
+                "A named object from the article is optional; boring objects (doors, tiles, notices, racks) make boring loops. "
+                "Let the prop grow out of the character's ability and the situation instead. Stretch the hook as far as your "
+                "imagination likes into the action of the loop. The clip does not have to report, summarize, or stay "
+                "faithful to the event, and the article's tone does not limit the gag. Take the hook, not the hurt: never make a "
+                "person's injury, death, or suffering the joke. Add an optional string field inspiration naming the hook you took "
+                "and how it became the gag."
+            )
+    prompt_sections.extend(
+        [
+            f"Video action and camera direction: {VIDEO_MOTION_DIRECTION}",
+            NATIVE_H3_ACTIVE_PROTAGONIST,
+            *([NATIVE_H3_PEAK_RULE] if asks_for_peak else []),
+            "In every native_shots entry, action describes visible movement through a changed result and camera describes the opening framing, one decisive motivated move or intentional lock, its relation to the action, what it reveals, and the ending composition. "
+            + (
+                "The final shot ends with the reset event returning the character and props to the opening arrangement, still in motion in the last frame; the peak before the reset may look completely different from the opening."
+                if replayable_loop
+                else "The final shot reaches its result before a brief resolved pose in the final tenth."
+            ),
+        ]
+    )
     prompt_sections.extend(
         [
             "Use character details as references while following the requested scene and action.",
@@ -613,27 +607,6 @@ def generate_native_h3_storyboard(
         ]
     )
     user_prompt = "\n".join(prompt_sections)
-    loop_anchors: list[dict[str, str]] = []
-
-    def check_loop_story(value: Any) -> Any:
-        normalized = normalize_native_h3_story_payload(value)
-        loop_story = extract_native_h3_story(normalized)
-        if not isinstance(loop_story, dict):
-            raise ValueError("The loop story must be an object.")
-        anchors = (
-            normalized.get("source_anchors") if isinstance(normalized, dict) else None
-        ) or loop_story.get("source_anchors")
-        if isinstance(normalized, dict) and not loop_story.get("loop_reason"):
-            loop_story = {**loop_story, "loop_reason": normalized.get("loop_reason")}
-        loop_anchors[:] = validate_loop_story(
-            loop_story,
-            anchors=anchors,
-            news_context=news_context,
-            has_news_source=has_news_source,
-            lacks=loop_lacks,
-        )
-        return value
-
     payload = normalize_native_h3_story_payload(
         client.generate_json(
             manager,
@@ -646,7 +619,6 @@ def generate_native_h3_storyboard(
             repair_attempts=0,
             use_response_format=False,
             images=reference_images or None,
-            validate_response=check_loop_story if replayable_loop else None,
         ),
     )
     payload = normalize_native_h3_story_payload(payload)
@@ -750,12 +722,9 @@ def generate_native_h3_storyboard(
             news_story_revision = "draft_preserved"
     story = extract_native_h3_story(payload)
     loop_inspiration = (
-        " ".join(str(story.get("inspiration") or payload.get("inspiration") or "").split())
+        " ".join(str(story.get("inspiration") or "").split())
         if replayable_loop and has_news_source
         else ""
-    )
-    loop_reason = (
-        " ".join(str(story.get("loop_reason") or payload.get("loop_reason") or "").split()) if replayable_loop else ""
     )
     story_base = dict(base_storyboard)
     # Shot windows must span the clip actually rendered, not the template's 15 s.
@@ -773,10 +742,6 @@ def generate_native_h3_storyboard(
         ) from exc
     if loop_inspiration:
         story["inspiration"] = loop_inspiration
-    if loop_reason:
-        story["loop_reason"] = loop_reason
-    if loop_anchors:
-        story["source_anchors"] = loop_anchors
     if news_story:
         world = dict(story.get("world") or {})
         if not str(world.get("setting") or "").strip():

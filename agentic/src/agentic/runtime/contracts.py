@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
@@ -9,8 +10,8 @@ class ContractError(RuntimeError):
 
 
 MIN_VIDEO_DURATION_SECONDS = 10
-# A replayable loop reads best as a short sticker-like cycle; the creator's reference loops run about 8 s.
-LOOP_MIN_VIDEO_DURATION_SECONDS = 8
+# H3 renders 17k+5 frames at 24 fps; this is the shortest such length that lasts the minimum duration.
+MIN_H3_VIDEO_LENGTH = math.ceil((MIN_VIDEO_DURATION_SECONDS * 24 - 5) / 17) * 17 + 5
 # Frame rate of the code-drawn notebook film that can wrap a native story clip.
 NOTEBOOK_FPS = 24
 DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS = 1800
@@ -36,17 +37,10 @@ VIDEO_OUTPUT_MEDIA_TYPES = frozenset(
 )
 
 
-def minimum_video_duration(media_type: str) -> int:
-    """Shortest clip a video media type may render; only the replayable loop goes below ten seconds."""
-    if str(media_type or "").strip().lower() == "native_h3_loop_story":
-        return LOOP_MIN_VIDEO_DURATION_SECONDS
-    return MIN_VIDEO_DURATION_SECONDS
-
-
 def normalize_video_duration(media_type: str, duration_seconds: int) -> int:
     duration = int(duration_seconds)
     if str(media_type or "").strip().lower() in VIDEO_OUTPUT_MEDIA_TYPES:
-        return max(minimum_video_duration(media_type), duration)
+        return max(MIN_VIDEO_DURATION_SECONDS, duration)
     return duration
 
 

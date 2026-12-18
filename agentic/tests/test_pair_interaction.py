@@ -165,7 +165,7 @@ def _native_prompts(context: dict, character: str, *, loop: bool, news: dict | N
         character=character,
         subject_context=context,
         style="polished 2D anime",
-        duration_seconds=8 if loop else 15,
+        duration_seconds=10 if loop else 15,
         base_storyboard=load_storyboard(REPO_ROOT / "configs/storyboards/native_h3_15s.yaml"),
         news_context=news or {},
         replayable_loop=loop,

@@ -115,8 +115,8 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         self.assertFalse(plan.metadata["native_h3"]["use_last_frame"])
         self.assertIn("native_h3", plan.metadata)
 
-    def test_user_given_a_loop_story_when_it_is_planned_then_one_approved_frame_opens_and_closes_an_eight_second_clip(self) -> None:
-        """User Given a character whose only enabled strategy is the loop story, When the plan is built, Then one reviewed keyframe is both the first and last frame of an eight second FL2VA clip and no second ending frame is made."""
+    def test_user_given_a_loop_story_when_it_is_planned_then_one_approved_frame_opens_and_closes_a_ten_second_clip(self) -> None:
+        """User Given a character whose only enabled strategy is the loop story, When the plan is built, Then one reviewed keyframe is both the first and last frame of a ten second FL2VA clip and no second ending frame is made."""
         import random
 
         import yaml
@@ -158,7 +158,7 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         nodes = {node.node_id: node for node in plan.nodes}
 
         self.assertEqual(payload["source_generation_type"], "native_h3_loop_story")
-        self.assertEqual(goal.duration_seconds, 8)
+        self.assertEqual(goal.duration_seconds, 10)
         self.assertEqual(plan.workflow_name, "minimax_h3_fl2va")
         self.assertNotIn("native-ending-keyframe", nodes)
         self.assertNotIn("native-ending-review", nodes)
@@ -169,9 +169,10 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         render = nodes["native-h3-render"]
         self.assertEqual(render.inputs["h3_mode"], "fl2va")
         self.assertTrue(render.inputs["use_last_frame"])
-        self.assertGreaterEqual(render.inputs["length"], 8 * 24)
-        self.assertLess(render.inputs["length"], 10 * 24)
-        self.assertEqual(nodes["native-h3-qa"].inputs["minimum_duration"], 8.0)
+        self.assertGreaterEqual(render.inputs["length"], 10 * 24)
+        self.assertLess(render.inputs["length"], 11 * 24)
+        self.assertEqual((render.inputs["length"] - 5) % 17, 0)
+        self.assertEqual(nodes["native-h3-qa"].inputs["minimum_duration"], 10.0)
         self.assertEqual(nodes["native-story-prompt"].inputs["render_mode"], "image_to_video")
 
     def test_user_given_a_news_article_and_the_loop_story_when_the_goal_is_built_then_the_article_is_inspiration_not_a_fidelity_requirement(self) -> None:
@@ -439,7 +440,7 @@ class NativeH3StoryPlanTests(unittest.TestCase):
                 goal=SimpleNamespace(
                     prompt="",
                     media_type="native_h3_loop_story",
-                    duration_seconds=8,
+                    duration_seconds=10,
                     style="hand-drawn paper storybook animation",
                     constraints=constraints,
                 )
@@ -447,7 +448,7 @@ class NativeH3StoryPlanTests(unittest.TestCase):
             node=SimpleNamespace(
                 inputs={
                     "storyboard_path": str(self.repo_root / "configs/storyboards/native_h3_15s.yaml"),
-                    "duration_seconds": 8,
+                    "duration_seconds": 10,
                     "style": "hand-drawn paper storybook animation",
                     "render_mode": "image_to_video",
                 }
@@ -456,64 +457,51 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         )
         return skills.prepare_native_h3_story(context), prompts
 
-    def test_user_given_a_loop_story_when_it_is_prepared_then_a_thing_from_the_article_drives_an_eight_second_loop(self) -> None:
-        """User Given a loop story run and a news service with one article, When the story is prepared, Then the article is selected, the loop is eight seconds with three beats, and its prop is quoted from the article."""
+    def test_user_given_a_loop_story_when_it_is_prepared_then_the_article_is_the_springboard_of_a_ten_second_loop(self) -> None:
+        """User Given a loop story run and a news service with one article, When the story is prepared, Then the article is selected and the loop is ten seconds with three beats."""
         import re
 
         result, _prompts = self._prepare_loop([self.GOOD_LOOP])
 
         self.assertEqual(result.status, "success")
-        self.assertEqual(result.outputs["duration_seconds"], 8)
+        self.assertEqual(result.outputs["duration_seconds"], 10)
         self.assertEqual(result.outputs["news_context"]["title"], self.LOOP_ARTICLE["title"])
         story = result.outputs["generated_storyboard"]
-        self.assertEqual(story["source_anchors"][0]["source_excerpt"], "The lamp turns again")
         windows = [tuple(float(v) for v in re.findall(r"[\d.]+", shot["time"])) for shot in story["native_shots"]]
         self.assertEqual(len(windows), 3)
-        self.assertLessEqual(windows[-1][0], 8.0 - 1.0)
-        self.assertEqual(windows[-1][1], 8.0)
+        self.assertLessEqual(windows[-1][0], 10.0 - 1.0)
+        self.assertEqual(windows[-1][1], 10.0)
 
-    def test_user_given_a_loop_when_the_prop_carries_the_character_back_then_that_story_is_rewritten(self) -> None:
-        """User Given a loop story run, When the writer first lets the prop carry the character back with no reason of its own, Then that answer is refused and the story used has the character walk back for a reason."""
-        bad = json.loads(json.dumps(self.GOOD_LOOP))
-        bad["story"]["native_shots"][1]["action"] = "The lighthouse lamp shutter swings and carries Kirby back to the start."
+    def test_user_given_a_too_short_configured_length_when_a_native_clip_is_planned_then_it_is_raised_to_a_renderable_ten_seconds(self) -> None:
+        """User Given a native story configured with a clip length under ten seconds, When the render is planned, Then the planned length lasts at least ten seconds and is a frame count the video model can render exactly."""
+        from agentic.runtime.contracts import GoalRequest
+        from agentic.runtime.planning.common import PlanningContext
 
-        result, prompts = self._prepare_loop([bad, self.GOOD_LOOP])
-
-        self.assertEqual(result.status, "success")
-        story = result.outputs["generated_storyboard"]
-        actions = " ".join(shot["action"] for shot in story["native_shots"])
-        self.assertNotIn("carries Kirby back", actions)
-        self.assertTrue(story["loop_reason"])
-        self.assertIn("does its own moving", prompts[-1])
-
-    def test_user_given_a_mouthless_character_when_the_loop_writer_gives_it_a_delighted_face_then_that_story_is_rewritten(self) -> None:
-        """User Given a character whose profile says it has no mouth, When the loop writer first answers with a delighted, smiling face, Then that answer is refused and the clean retry is the story used, so no facial change reaches the video."""
-        bad = json.loads(json.dumps(self.GOOD_LOOP))
-        bad["story"]["native_shots"][1]["action"] = (
-            "The lighthouse lamp shutter swings back; Waddle Dee's eyes widen and it smiles, delighted."
-        )
-        good = json.loads(json.dumps(self.GOOD_LOOP).replace("Kirby", "Waddle Dee"))
-
-        result, prompts = self._prepare_loop(
-            [bad, good],
-            character="Waddle Dee",
-            role="Waddle Dee is an orange creature with tall dark oval eyes, no mouth, and orange-yellow feet.",
+        goal = GoalRequest(
+            prompt="Kirby chases a berry",
+            media_type="native_h3_story",
+            constraints={"native_h3_length": 107},
         )
 
-        self.assertEqual(result.status, "success")
-        actions = " ".join(shot["action"] for shot in result.outputs["generated_storyboard"]["native_shots"])
-        self.assertNotRegex(actions.casefold(), r"smil|delight|widen|mouth")
-        self.assertIn("no mouth", prompts[0])
+        length = PlanningContext.native_h3_render_config(
+            goal, SimpleNamespace(recommended_defaults={})
+        )["length"]
 
-    def test_user_given_a_loop_story_when_its_prop_is_not_taken_from_the_article_then_the_run_stops(self) -> None:
-        """User Given a loop writer that keeps inventing a generic prop with no quote from the article, When the story is prepared, Then the run stops before any keyframe instead of rendering a loop the news played no part in."""
-        no_anchor = json.loads(json.dumps(self.GOOD_LOOP))
-        no_anchor["source_anchors"] = [
-            {"source_excerpt": "A bouncy spring platform", "visual_mapping": "lighthouse lamp shutter"}
-        ]
+        self.assertGreaterEqual(length / 24, 10)
+        self.assertEqual((length - 5) % 17, 0)
 
-        with self.assertRaisesRegex(ValueError, "must quote the supplied article"):
-            self._prepare_loop([no_anchor])
+    def test_user_given_two_characters_when_a_loop_is_written_then_each_is_limited_to_its_own_database_body(self) -> None:
+        """User Given two characters whose database descriptions differ, When a loop story is prepared for each, Then each writer prompt limits that character to its own described body and never carries the other's."""
+        mouthless = "Waddle Dee is an orange creature with tall dark oval eyes, no mouth, and orange-yellow feet."
+        footless = "Magolor is a small floating wizard with a dark face, no feet, and detached hands."
+
+        _result, waddle_prompts = self._prepare_loop([self.GOOD_LOOP], character="Waddle Dee", role=mouthless)
+        _result, magolor_prompts = self._prepare_loop([self.GOOD_LOOP], character="Magolor", role=footless)
+
+        self.assertIn("no mouth", waddle_prompts[0])
+        self.assertNotIn("no feet", waddle_prompts[0])
+        self.assertIn("no feet", magolor_prompts[0])
+        self.assertNotIn("no mouth", magolor_prompts[0])
 
     def test_user_given_news_when_editorial_rewrite_fails_then_renderable_draft_is_preserved(self) -> None:
         """User Given source planning and a draft missing drawable world details When the optional editorial rewrite fails Then the draft keeps its source, setting, and selected style for the keyframe."""
