@@ -18,6 +18,8 @@ from PIL import Image, ImageDraw
 
 from agentic.app.character_publishing import _resolve_publish_prompt
 from agentic.app.main import build_runtime
+from agentic.character_anatomy import anatomy_canon
+from agentic.minimax_prompting import extract_h3_scene_description
 from agentic.runtime.contracts import MIN_VIDEO_DURATION_SECONDS, RunState
 from agentic.runtime.llm_client import PromptClient
 from agentic.runtime.prompt_tasks.real_world_intruder import (
@@ -26,7 +28,7 @@ from agentic.runtime.prompt_tasks.real_world_intruder import (
     keyframe_prompt,
     sketch_prompt,
 )
-from agentic.skills.real_world_intruder import RealWorldIntruderSkills
+from agentic.skills.real_world_intruder import LOCKED_SCENE, RealWorldIntruderSkills
 from agentic.tools.ffmpeg_adapter import FFmpegAdapter
 from agentic.tools.sketch_inset_adapter import SketchInsetAdapter
 from provider_fakes import ScriptedLLMManager
@@ -94,13 +96,24 @@ def test_user_given_an_anchor_not_in_the_article_when_the_story_is_written_then_
         write_story(payload)
 
 
-def test_user_given_a_mouthless_character_when_the_story_needs_a_mouth_then_it_is_rejected():
-    """User Given a character whose profile says it has no mouth, When a gag line makes it laugh, Then the story is rejected so no video is asked to draw a mouth."""
+@pytest.mark.parametrize("act", ["laughs out loud", "looks delighted", "whirls into a broad, delighted rolling loop"])
+def test_user_given_a_mouthless_character_when_the_story_needs_a_mouth_then_it_is_rejected(act):
+    """User Given a character whose profile says it has no mouth, When a gag line makes it laugh or look delighted, Then the story is rejected so no video is asked to draw a mouth."""
     payload = story_payload()
-    payload["payoff_beat"] += " and it laughs out loud"
+    payload["payoff_beat"] += f" and it {act}"
 
     with pytest.raises(ValueError, match="mouth"):
         write_story(payload, profile=MOUTHLESS)
+
+
+def test_user_given_a_mouthless_character_when_the_real_scene_is_a_delightful_place_then_the_story_is_kept():
+    """User Given a character whose profile says it has no mouth, When the real scene is a delightful café with sunlight beaming in, Then the story is kept, because only a character that looks delighted makes the video model draw a mouth."""
+    payload = story_payload()
+    payload["real_scene"] += " in a delightful corner café with sunlight beaming through the window"
+
+    story = write_story(payload, profile=MOUTHLESS)
+
+    assert "delightful corner café" in story["real_scene"]
 
 
 @pytest.mark.parametrize(
@@ -234,6 +247,27 @@ def test_user_given_a_keyframe_when_the_clip_is_rendered_then_h3_animates_that_f
     assert tool == "comfy.render_h3"
     assert payload["h3_mode"] == "i2va" and payload["image_path"] == "k.png"
     assert "shoves one strawberry" in payload["prompt"] and "night-market chatter" in payload["prompt"]
+
+
+def test_user_given_a_mouthless_character_when_the_intrusion_is_drawn_and_animated_then_both_prompts_say_it_has_no_mouth_and_the_clip_opens_one_first_shot(tmp_path):
+    """User Given a character whose description says it has no mouth, When the keyframe is described and the clip is rendered, Then both prompts say on their own that it has no mouth, and the clip prompt opens a single first shot that carries the locked scene."""
+    tools = RecordingTools()
+    story = write_story(story_payload(), profile=MOUTHLESS)
+    context = skill_context(
+        tmp_path,
+        {"kind": "clip", "workflow_name": "minimax_h3_i2va", "story_node": "intruder-story",
+         "anchor_node": "intruder-keyframe", "width": 448, "height": 768, "length": 242},
+        {"intruder-story": story, "intruder-keyframe": {"selected_assets": ["k.png"]}},
+        profile=MOUTHLESS,
+    )
+
+    RealWorldIntruderSkills(tools, tmp_path).render_clip(context)
+
+    canon = anatomy_canon("Kirby", MOUTHLESS)
+    scene = extract_h3_scene_description(tools.calls[0][1]["prompt"])
+    assert canon and canon in scene
+    assert scene.count("[Shot 1]") == 1 and LOCKED_SCENE in scene
+    assert canon in keyframe_prompt(story, character="Kirby", character_profile=MOUTHLESS)
 
 
 def test_user_given_a_finished_run_when_publish_copy_is_prepared_then_it_tells_the_intrusion():

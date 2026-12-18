@@ -4,6 +4,8 @@ from collections.abc import Mapping, Sequence
 import re
 from typing import Any
 
+from agentic.character_anatomy import anatomy_canon
+
 
 def require_h3_prompt(value: Any) -> str:
     """Require non-empty text for the H3 prompt field."""
@@ -107,6 +109,7 @@ def subject_reference(
     subjects = [item for item in (context.get("subjects") or []) if isinstance(item, Mapping)]
     if subjects:
         descriptions: list[str] = []
+        canons: list[str] = []
         for item in subjects:
             name = clean_prompt_text(item.get("name"))
             if not name:
@@ -116,8 +119,9 @@ def subject_reference(
             keywords = clean_prompt_text(profile.get("keywords"))
             details = role_description or keywords
             descriptions.append(f"{name}{f' ({details})' if details else ''}")
+            canons.append(anatomy_canon(name, role_description))
         if descriptions:
-            return "Character references: " + "; ".join(descriptions) + "."
+            return " ".join(["Character references: " + "; ".join(descriptions) + ".", *filter(None, canons)])
     subject = clean_prompt_text(character)
     profile = dict(context.get("character_profile") or {})
     if not profile and subjects:
@@ -126,7 +130,8 @@ def subject_reference(
     keywords = clean_prompt_text(profile.get("keywords"))
     if role_description:
         supplemental = f" Supplemental visual keywords: {keywords}." if keywords else ""
-        return f"Character reference: {subject} — {role_description}.{supplemental}"
+        canon = anatomy_canon(subject, role_description)
+        return f"Character reference: {subject} — {role_description}.{supplemental}{f' {canon}' if canon else ''}"
     if keywords:
         return f"Character reference: {subject}. Visual keywords: {keywords}."
     return f"Character: {subject}." if subject else ""
@@ -148,8 +153,12 @@ def compose_minimax_h3_prompt(
     prior_frame: bool = False,
     subject_context: Mapping[str, Any] | None = None,
     media_type: str | None = None,
+    closing: str = "",
 ) -> str:
-    """Compose a compact H3 scene, then apply the official audiovisual fields."""
+    """Compose a compact H3 scene, then apply the official audiovisual fields.
+
+    closing is direction for the whole clip, placed after the last shot.
+    """
     spine = dict(story_spine or {})
     context = dict(subject_context or {})
     identity = subject_reference(character, context)
@@ -189,11 +198,16 @@ def compose_minimax_h3_prompt(
         if camera and camera.casefold() != previous_camera.casefold():
             shot_parts.append(as_sentence(camera))
             previous_camera = camera
-        if effect:
+        # A writer that answers only with an effect has it copied into
+        # state_change when the story is merged, so the same result would be
+        # read twice (2026-12-18 loop, every beat).
+        if effect and effect.casefold() not in {state_change.casefold(), action.casefold()}:
             shot_parts.append(f"Next: {as_sentence(effect)}")
         prompt_parts.append(" ".join(shot_parts))
     if not prompt_parts:
         prompt_parts.append("[Shot 1] " + " ".join(part for part in opening if part))
+    if clean_prompt_text(closing):
+        prompt_parts.append(as_sentence(clean_prompt_text(closing)))
     mode = render_mode or ("i2va" if prior_frame else "t2va")
     soundscape = overall_soundscape or "Sound follows the scene's visible physical actions and setting."
     return format_h3_video_prompt(

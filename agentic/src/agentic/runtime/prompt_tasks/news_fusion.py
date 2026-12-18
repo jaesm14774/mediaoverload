@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from agentic.character_anatomy import FEATURE_ACTIONS, banned_words, missing_features
 from agentic.runtime.llm_client import PromptClient
 from agentic.runtime.news_themes import season_theme_clause
 from agentic.runtime.model_backends import scoped_model_sequence
@@ -26,43 +27,6 @@ SYSTEM_PROMPT = (
 
 def clean_text(value: Any) -> str:
     return " ".join(str(value or "").split())
-
-
-_LACKS = re.compile(r"\bno ([a-z][a-z -]*?)(?=[,;.]|$)", re.IGNORECASE)
-
-
-def missing_features(character_profile: str) -> tuple[str, ...]:
-    """Body parts the profile says the character does not have, such as 'no mouth' or 'no feet'."""
-    return tuple(dict.fromkeys(found.split()[-1].casefold() for found in _LACKS.findall(character_profile)))
-
-
-# What a video model draws a part for: a live render gave a mouthless character a wide mouth
-# for "cheers out loud, laughs, sings", even with the profile in the prompt. Whole words only.
-FEATURE_ACTIONS = {
-    "mouth": (
-        r"laugh\w*", r"sing", r"sings", r"singing", r"sang", r"shout\w*", r"cheer", r"cheers", r"cheered", r"cheering",
-        r"yell\w*", r"scream\w*", r"gasp\w*", r"smil\w*", r"grin", r"grins", r"grinned", r"grinning", r"giggl\w*",
-        r"chuckl\w*", r"eat\w*", r"chew\w*", r"bite\w*", r"kiss\w*", r"talk\w*", r"speak\w*", r"whistl\w*",
-        r"voice\w*", r"exclaim\w*", r"hum", r"hums", r"humming", r"lips?", r"teeth", r"tongue",
-    ),
-    "feet": (
-        r"foot", r"footsteps?", r"kick\w*", r"stomp\w*", r"tiptoe\w*", r"walk\w*", r"run", r"runs", r"running",
-        r"ran", r"sprint\w*", r"hop", r"hops", r"hopping", r"hopped", r"skip\w*", r"jog\w*", r"danc\w*",
-    ),
-}
-
-
-def banned_words(lacks: tuple[str, ...]) -> str:
-    """Every word `reject_missing_features` rejects, shown to the writer so the request and the check agree.
-
-    The check matches whole words, so inflected forms are listed one by one; `x*` stands for any word that continues x.
-    """
-    shown: list[str] = []
-    for feature in lacks:
-        for pattern in (feature, *FEATURE_ACTIONS.get(feature, ())):
-            word = pattern.replace(r"\w*", "*")
-            shown.extend((word.replace("?", ""), re.sub(r"\w\?", "", word)) if "?" in word else (word,))
-    return ", ".join(dict.fromkeys(shown))
 
 
 def anatomy_rule_lines(lacks: tuple[str, ...], fields: str) -> list[str]:

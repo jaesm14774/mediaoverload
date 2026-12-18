@@ -453,18 +453,21 @@ def ensure_story_card_written_not_pasted(story: dict[str, Any], source: dict[str
     size = STORY_CARD_BRIEF_COPY_CHARS
     source_text = "".join("".join(str(value).split()) for value in source.values())
     # The parable and the insight are already written as scenes and sayings; the rest are directions.
+    # The message quotes the copied words and never says "scene": the writer's repair turns any mention of
+    # a scene into a new picture, and run 1c9e649910b2 failed after four redrawn pictures kept the copied text.
     for key in ("turn", "echo", "reader_reason", "source_limits"):
         field = "".join(str(brief.get(key) or "").split())
-        grams = {
+        grams = [
             gram for i in range(len(field) - size + 1)
             if (gram := field[i : i + size]) not in source_text
-        }
+        ]
         for index, page in enumerate(story.get("pages") or [], start=1):
             text = "".join(str(page.get("text") or "").split())
-            if any(gram in text for gram in grams):
+            copied = next((gram for gram in grams if gram in text), "")
+            if copied:
                 raise ValueError(
-                    f"Story-card page {index} repeats the editorial brief's {key} word for word; "
-                    "the brief is internal direction, so rewrite that page as its own scene in new sentences"
+                    f"Story-card page {index} repeats the editorial brief's {key} word for word: 「{copied}」; "
+                    "the brief is internal direction, so rewrite that page's text in new sentences of your own"
                 )
 
 
@@ -520,7 +523,7 @@ def validate_story_card_payload(
             )
         if STORY_CARD_PAGE_TALK_RE.search(text):
             raise ValueError(
-                f"Story-card page {index} text talks about pages or the reader instead of telling the scene; "
+                f"Story-card page {index} text talks about pages or the reader instead of telling the story; "
                 "write the image or question itself"
             )
         if not _CJK_RE.search(text):

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from agentic.character_anatomy import anatomy_canon
 from agentic.minimax_prompting import format_h3_video_prompt, h3_continuation
 from agentic.runtime.contracts import SkillContext, SkillResult
 from agentic.runtime.llm_engine import LLMPromptEngine
@@ -23,10 +24,12 @@ from agentic.skills.shared import VIDEO_SUFFIXES, build_run_dir, first_file
 
 FRAME_KEYS = ("selected_frame_path", "selected_assets", "saved_files")
 # The reference clips lose their charm when the camera drifts or the intruder swells to fill the frame.
+# The lock holds for the whole clip: when it covered only the first two shots, 3 of 5 clips reframed onto
+# the character as the payoff began at ten seconds.
 LOCKED_SCENE = (
     "Real photograph look with one flat 2D cartoon character; locked-off static tripod shot, the camera never moves and "
-    "never zooms in the first two shots, and nothing in the real photo moves except the character and what it touches; "
-    "the character stays small, about one fifth of the frame height, until the third shot; "
+    "never zooms for the whole clip, and nothing in the real photo moves except the character and what it touches; "
+    "the character stays small, about one fifth of the frame height, for the whole clip; "
     "the character acts cutely and curiously with its whole body, and the real things it touches visibly respond; "
     "large, fast, lively whole-body motion in the second and third shots that covers real distance across the frame, "
     "and the real things it touches move a long way, until the last frame, ending in the middle of a motion and never in a calm pose."
@@ -35,16 +38,16 @@ LOCKED_SCENE = (
 
 # Live run: with the reaction buried in a long sentence, H3 animated the event and left the character standing.
 PAYOFF_TAIL = (
-    "The character's own reaction fills the whole shot: its body leaves its pose, "
+    "The character's own reaction lasts the whole shot: its body leaves its pose, "
     "and it is still mid-reaction on the last frame."
 )
 
 
-def timed_shots(story: dict[str, Any]) -> str:
-    """The three beats as H3 shots of one unbroken take, each cut at its start time."""
+def timed_shots(story: dict[str, Any], *, opening: str = "") -> str:
+    """The three beats as H3 shots of one unbroken take, each cut at its start time; opening leads the first shot."""
     shots = []
     for number, (field, start) in enumerate(zip(BEAT_FIELDS, BEAT_STARTS), start=1):
-        cut = "" if number == 1 else f"{h3_continuation(str(start))} "
+        cut = (f"{opening} " if opening else "") if number == 1 else f"{h3_continuation(str(start))} "
         tail = f" {PAYOFF_TAIL}" if number == len(BEAT_FIELDS) else ""
         shots.append(f"[Shot {number}] {cut}{story[field]}{tail}")
     return " ".join(shots)
@@ -127,9 +130,14 @@ class RealWorldIntruderSkills:
         if not first:
             raise RuntimeError("Intruder clip did not resolve its keyframe")
         length = int(inputs["length"])
-        # The video model only knows the picture and this text, so the character's anatomy rides along.
+        # The video model only knows the picture and this text, so the character's anatomy rides along, and the
+        # parts its description says it lacks are named once more on their own. All of it opens the first shot:
+        # placed before the shot marker, it made the prompt open with a second "[Shot 1]".
+        goal = context.plan.goal
+        canon = anatomy_canon(str(goal.constraints.get("character") or "the protagonist"), selected_role_description(goal))
+        opening = " ".join(part for part in (include_role_description(LOCKED_SCENE, goal), canon) if part)
         prompt = format_h3_video_prompt(
-            include_role_description(f"{LOCKED_SCENE} {timed_shots(story)}", context.plan.goal),
+            timed_shots(story, opening=opening),
             mode="i2va",
             duration_seconds=length / 24,
             overall_soundscape=story["soundscape"],

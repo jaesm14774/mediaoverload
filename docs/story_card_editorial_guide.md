@@ -139,7 +139,7 @@
 `agentic/src/agentic/runtime/story_cards.py` 保存寫作原則、頁數規則、格式檢查與 Pillow 排版。`LLMPromptEngine.build_story_card`（定義在 `runtime/prompt_tasks/story_cards.py`）分兩步：
 
 1. **選看點**：只交編輯提要。除了 `evidence_anchor`（指向實際存在的標題、摘要或正文欄位，並用自己的話標示來源訊號），提要要有 `source_limits`、`lens`、`reader_reason`，以及五個敘事承諾：`planted_detail`、`insight`、`parable`、`turn`、`echo`。缺少任何一欄就在寫作前失敗。
-2. **寫字卡**：依提要與來源直接寫成完整頁面，只交標題與各頁 `role`（只能是 hook、assumption、parable、turn、echo，最後一頁必須是 echo）、`text`、`scene`（英文，一句話描述該頁的小插畫）。全篇只用一個比方、一件物件，一到兩頁說完；hook 頁可順手帶出讀者的「以為」。頁少時合併步驟，但仍以回扣收尾。頁數範圍依證據決定；寫作 schema 不設字數上限，避免解碼器把句子截成一半，每頁 50–120 字由驗證檢查，過長、過薄時最多三次帶著具體違規原因回到同一個寫作者重新分頁。提示詞不放任何具體的示範物件或示範句，只給帶括號的節奏骨架，因為具體示範會被模型原句抄進正文與插畫。
+2. **寫字卡**：依提要與來源直接寫成完整頁面，只交標題與各頁 `role`（只能是 hook、assumption、parable、turn、echo，最後一頁必須是 echo）、`text`、`scene`（英文，一句話描述該頁的小插畫）。全篇只用一個比方、一件物件，一到兩頁說完；hook 頁可順手帶出讀者的「以為」。頁少時合併步驟，但仍以回扣收尾。頁數範圍依證據決定；寫作 schema 不設字數上限，避免解碼器把句子截成一半，每頁 50–120 字由驗證檢查，過長、過薄時最多三次帶著具體違規原因回到同一個寫作者重新分頁。某頁逐字照抄提要（`turn`、`echo`、`reader_reason`、`source_limits` 連續 16 字，來源本身的字句除外）時，退回原因會引出被照抄的那段字，並只要求重寫該頁文字；原因裡不出現 scene，因為修正指令遇到 scene 會要寫作者換掉插畫（1c9e649910b2 的修正連續四次卡在同一個照抄錯誤，最後失敗）。提示詞不放任何具體的示範物件或示範句，只給帶括號的節奏骨架，因為具體示範會被模型原句抄進正文與插畫。
 
 成品保存 `editorial_brief`、`source_context` 與 `writing_process.plan`，recorder 保留實際輸入輸出。`evidence_anchor` 只能檢查所指欄位確實存在且有非空訊號，不能證明整篇推論正確；語意與情感仍須閱讀。正文必須含中文、不得含 hashtag 或標記，每頁的 `scene`、`vignette_prompt` 與整篇的 `negative_prompt` 只接受英文；缺 `scene` 的頁面會被退回寫作者補上。簡繁檢查只攔常見簡體字，不把「皇后」這類正體用字當錯字。產稿時將模型誤輸出的字面 `\n` 還原為段落換行，再交給人審閱。
 

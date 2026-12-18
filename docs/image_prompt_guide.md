@@ -100,7 +100,7 @@ AIMediaPrompt 範本對 Krea2 的適用度（範例原文、單 seed、1024×102
 
 實測：正式畫布 512×640 與 1024×1280 的質感差異不大（細毛、筆觸都在），所以精緻感的差距主因是 prompt，不是解析度。例外是遠景小角色：角色只佔畫面一小塊時，512×640 的臉和道具會糊掉（2026-12-11），原生故事片的靜態圖因此改為先構圖再放大重繪（見 [comfyui_h3.md](comfyui_h3.md)）。
 
-靜圖畫布：`image`、`text2img2img`、`series_carousel`、`sticker_pack` 用角色 `generation.creative_profile.still_canvas`（kirby 約 1MP，三種比例，與 `canvas` 各自獨立抽）；沒設定 `still_canvas` 的角色沿用 `canvas`。影片與連載一律用較小的 `canvas`，VRAM 用量不變。這只適用角色工作流程；直接執行 `python -m agentic.app.main` 時靜圖仍用 `canvas`。
+靜圖畫布：`image`、`text2img2img`、`series_carousel`（規劃時的 media type 是 `carousel`；2026-12-18 前名稱對不上，輪播實際用的是影片畫布 512×640）、`sticker_pack` 用角色 `generation.creative_profile.still_canvas`（kirby 約 1MP，三種比例，與 `canvas` 各自獨立抽）；沒設定 `still_canvas` 的角色沿用 `canvas`。影片與連載一律用較小的 `canvas`，VRAM 用量不變。這只適用角色工作流程；直接執行 `python -m agentic.app.main` 時靜圖仍用 `canvas`。
 
 已知限制（2026-12-09 十則新聞對照）：抽象新聞（股價、費率）靠日常物件才讀得懂；「搜救犬退役」這類有兩個關鍵事實的新聞，寫手可能只抓「全數過關」而丟掉狗；16:9 畫布容易讓近景被裁得擁擠。
 
@@ -365,7 +365,7 @@ explicitly required.
 - 新聞驅動、沒有使用者自訂場景的 text2img 改走「六個不同的點子」（`IMAGE_MOMENT_SET_CONTRACT`）：第一個 LLM 呼叫只寫出文章的關鍵事實（關鍵字、數字或物件）和它變成的一個可觸摸的東西（`NEWS_IMAGE_THING_CONTRACT`，不寫構圖與尺度）；第二個呼叫為同一個關鍵事實寫六張圖，每張把它變成不同的東西（被它抱著、裝在裡面、穿戴、騎乘、疊成一排、或在它畫成的世界裡縮成一點），不得重複東西或關係，至少兩張角色大於畫面高度一半（臉與腮紅負責可愛）、至少兩張是細節豐富的廣角，每張依實際畫布形狀（呼叫端把 `Canvas: WxH (aspect)` 傳給寫手）填滿整個畫面；抽象事實（價格、指數、規則）改用人們最常聯想到的日常物件。每張 prompt 依序寫：媒材與三個色名、東西與關係與尺寸、姿勢與表情、前中後景各自屬於那個東西的細節、單一光源。這條路線沒有模板 fallback，LLM 不可用時直接報錯。
 - Text2Image2Video、啟用首幀審核的 Text2Video，以及 Native H3 Story／FL2VA 在產生多張首幀候選時，會用同一個 `agent.image.prompt_variants` 為候選各寫一份構圖 prompt，再交給 `media.image.render_batch`。變體維持相同角色、場景與凍結起始狀態；既有影片 prompt 繼續單獨描述後續動作。審核重試會沿用這個首幀流程並套用審核意見。
 - Native H3 L2VA 的文字生圖圖像是末幀生成的身份來源，Ref2VA 的自動生圖圖像是參考素材；兩者不當成影片首幀候選處理。
-- 貼圖寫手（`sticker_expressions`，`sticker_pack` 與 `animated_sticker` 共用）在新聞驅動時讀的是報導的事件（第一階段 `source_anchors` 的 visual_mapping 加標題），不讀第一階段那段為單張插畫寫、夾帶畫風與留白規則的場景 prompt；沒有新聞時才用 prompt 本身。寫手先選出一個「主題物件」（新聞的核心物件、食物、交通工具、服裝或場所的一部分，1–6 個英文字），每張貼圖都是角色和這個物件之間不同的一個有趣或可愛的片刻，情緒從那個片刻來；物件與身體的位置、大小、互動方式每張都要不同，物件可以畫得比角色大。每張的 `body` 必須用同樣的字點名主題物件，沒點名就退回重寫。整表 prompt 開頭點名這個物件，各格描述排在角色身份描述之前（避免身份裡的眼睛描述把每格拉回同一張臉），白色描邊包住角色和它玩的物件，只清掉背景場景。
+- 貼圖寫手（`sticker_expressions`，`sticker_pack` 與 `animated_sticker` 共用）在新聞驅動時讀的是報導的事件（第一階段 `source_anchors` 的 visual_mapping 加標題），不讀第一階段那段為單張插畫寫、夾帶畫風與留白規則的場景 prompt；沒有新聞時才用 prompt 本身。寫手先選出一個「主題物件」（新聞的核心東西，1–6 個英文字）：縮成拇指大小時光看輪廓就認得的單一物件；場所、場景，或要靠文字標示才看得懂的東西都不算，新聞講的是場所時，改取場所裡最會被拿起或指著的那樣東西（2026-12 以「narrow training lane」與化石標本為主題的兩包被要求重做，通過的是「Santa suit」「rain puddle」）。每張貼圖都是角色和這個物件之間不同的一個有趣或可愛的片刻，情緒從那個片刻來；物件與身體的位置、大小、互動方式每張都要不同，物件可以畫得比角色大。每張的 `body` 必須用同樣的字點名主題物件，沒點名就退回重寫。整表 prompt 開頭點名這個物件，各格描述排在角色身份描述之前（避免身份裡的眼睛描述把每格拉回同一張臉），白色描邊包住角色和它玩的物件，只清掉背景場景。
 - `sticker_pack` 的張數是 4、6、8、9、12 時只生成一張整表圖，讓同一包貼圖維持同一個角色與畫風；畫布依格數調整（例如 8 張是 2×4 的橫圖），每格是正方形，總像素約維持原本的預算；目前沒有切格，成品就是整張表。其他張數逐張生成。`animated_sticker` 要拿單張圖做動畫，一律逐張生成。
 - `agentic/src/agentic/skills/comfy_image.py`、與 `agentic/src/agentic/skills/agent_primitives.py`
   - 所有 runtime 的文字生圖入口（含影片首幀、原生 H3 keyframe 與 story-card 小插畫）會把精簡品質要求附在實際靜態圖 prompt；品質要求不強迫三層景深或單一光源，`sticker_pack`、`animated_sticker`、`game_sprite` 保留各自的素材規格，影片 motion prompt 維持獨立。

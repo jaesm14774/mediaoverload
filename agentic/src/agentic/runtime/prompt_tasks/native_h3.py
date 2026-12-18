@@ -12,7 +12,8 @@ from agentic.runtime.reference_video import (
     format_reference_video_directive,
     reference_keyframe_paths,
 )
-from agentic.video_directing import VIDEO_MOTION_DIRECTION
+from agentic.character_anatomy import banned_words, missing_features
+from agentic.video_directing import LOOP_MOTION_DIRECTION, VIDEO_MOTION_DIRECTION
 from agentic.runtime.prompting import LONG_VIDEO_SYSTEM_PROMPT
 from agentic.storyboard import merge_native_h3_storyboard
 from agentic.runtime.llm_client import PromptClient, PromptGenerationError
@@ -54,8 +55,8 @@ _NATIVE_H3_CHAINING_VISUAL_GUIDANCE = (
 
 _NATIVE_H3_READABLE_ENDING_RULE = (
     "For every final frame, use a three-quarter front view with every selected face visible. Preserve the exact "
-    "contact, task result, and chosen emotion. Name what each character's eyes and mouth are doing and where their "
-    "gaze lands; keep their pupils on the partner or story event instead of posing together for the viewer. For "
+    "contact, task result, and chosen emotion. Name what each character's face is doing, never with a feature its "
+    "description says it lacks, and where their gaze lands; keep their pupils on the partner or story event instead of posing together for the viewer. For "
     "curiosity, give each selected character a distinct, source-consistent facial or body reaction that respects "
     "their canonical anatomy; do not invent facial features a character does not have. Name the exact reaction "
     "in that pose. Do not add a hand gesture or body contact unless the story beat names it. "
@@ -245,6 +246,20 @@ def generate_native_h3_storyboard(
         "Canonical role descriptions: " + "; ".join(canonical_identity_parts)
         if canonical_identity_parts
         else ""
+    )
+    # A video model draws whatever part the story names, so the writer hears what each body lacks, and only that:
+    # "each body is exactly its database description" read as a whitelist that also took away the parts a
+    # description leaves out (Kirby's smile and inhale), and repeated every description a second time.
+    lacking_by_name: dict[str, tuple[str, ...]] = {}
+    for profile_name, profile in canonical_profiles:
+        lacks = missing_features(str(profile.get("role_description") or ""))
+        if profile_name and lacks:
+            lacking_by_name.setdefault(profile_name, lacks)
+    body_rule = " ".join(
+        f"{name} has no {' and no '.join(lacks)}: never write an action, expression, or sound for {name} that needs "
+        f"one, not even to deny it. A video model draws the missing part for any of these words, so never use them for "
+        f"{name} (* stands for any ending): {banned_words(lacks)}."
+        for name, lacks in lacking_by_name.items()
     )
     subject_reference = "; ".join(
         part for part in (", ".join(character_names), canonical_identity) if part
@@ -515,7 +530,7 @@ def generate_native_h3_storyboard(
                 "Preserve the article's defining subject, stated consequence, factual actors, and causal order. A character's desire may motivate a response but may not replace the source event. If the article reports an automatic change, show the existing item changing on its own before any character acts; a character or ability must not trigger that reported change.",
                 "Use the planned source_prop consistently; if it is null, invent no physical prop. Keep one clear, continuous source-to-character cause-and-effect chain, consistent setting, and 3 to 5 silent-readable native_shots. A symbolic object changing shape alone is not a character payoff.",
                 "Keep every shot on the selected primary news mechanism and omit later-mentioned secondary features from the visual analogy. Each shot must advance a distinct visible state or character action; do not repeat a row of characters watching the same object with only stronger adjectives. Avoid decorative glow, particles, and sparkles unless the source reports them.",
-                "Translate recommended_scene's hook, escalation, payoff, emotional_shift, and held_reaction into ordered shots without changing the article's trigger into a different kind of action or cause. Give each selected character a distinct, drawable response suited to the source stakes; active intervention is appropriate only when the fictional role and source support it. For serious public news, let posture, attention, distance, and the environment carry the response. Keep the visual thesis specific enough that it could not illustrate unrelated news; show the reported trigger, its consequence, and the planned reveal through visible cause and effect. For platform- or default-driven adoption, carry the source-owned change across a connected field of endpoints, show the reported coverage contrast in the environment, and let the character witness it rather than operate a switch. The last shot's state_change describes the pose its action arrives at. Its final state_change must be directly drawable: name each character's relative position, body orientation, important limb placement, exact body-part contact, eyes and mouth expression, gaze target, and source_prop location. Replace vague endings such as 'sit in a heap' with that specific pose, and keep the final action's physical consequence consistent with it. Follow the three-quarter front camera rule so neither face disappears behind the task; keep their gaze on the partner or event instead of posing together for the viewer.",
+                "Translate recommended_scene's hook, escalation, payoff, emotional_shift, and held_reaction into ordered shots without changing the article's trigger into a different kind of action or cause. Give each selected character a distinct, drawable response suited to the source stakes; active intervention is appropriate only when the fictional role and source support it. For serious public news, let posture, attention, distance, and the environment carry the response. Keep the visual thesis specific enough that it could not illustrate unrelated news; show the reported trigger, its consequence, and the planned reveal through visible cause and effect. For platform- or default-driven adoption, carry the source-owned change across a connected field of endpoints, show the reported coverage contrast in the environment, and let the character witness it rather than operate a switch. The last shot's state_change describes the pose its action arrives at. Its final state_change must be directly drawable: name each character's relative position, body orientation, important limb placement, exact body-part contact, each character's facial expression without any feature its description says it lacks, gaze target, and source_prop location. Replace vague endings such as 'sit in a heap' with that specific pose, and keep the final action's physical consequence consistent with it. Follow the three-quarter front camera rule so neither face disappears behind the task; keep their gaze on the partner or event instead of posing together for the viewer.",
                 "Honor recommended_scene.payoff_kind. For comedy, make one specific character habit lead to an understandable setup, a surprising but physically earned reversal, and a held reaction that completes the joke; a smile or wide eyes alone is not a punchline. For curiosity, tenderness, sadness, awe, concern, tension, solemnity, or relief, make the chosen feeling visible in a source-appropriate posture, gaze, and environment. Serious real-world stakes rule out comedy even when the selected style is cozy or playful. Never make victims, injury, death, or grief funny.",
                 "Return world.setting as one specific drawable place and world.visual_language as a clear medium and surface, palette and light, composition, and compatible motion or transition rule that carry this article's chosen emotion across every shot; use the selected profile for texture, not for a preset subject, palette, or mood. The news source sets the emotional tone and visual structure. Keep the source mechanism and selected character in one integrated focal relationship, not a character portrait beside a separate news icon; use camera, depth, scale, environment, and one coherent medium to make the article-specific trigger and consequence readable without text. Keep the character's body and expression lively when the scene's honest tone allows, while preserving the article's cause and consequence. Do not replace a reported language or policy condition with a numeric or manual control. For high-stakes news, stage the characters as witnesses unless the source supports another role, and do not turn public danger into a harmless gag. Keep character reactions visible and avoid a sales-style product mockup. Do not omit either world field. Preserve source dates, account audience, and consequences, and label a rumor as a rumor rather than a confirmed event. If the source says the new feature is similar, do not call it identical or say all functionality is preserved. Do not infer complete feature parity from a saved-item migration or invent shutdowns, lost work, outages, guarantees, or real-world harm. Do not show a readable headline, interface, label, or logo.",
                 "Return one story object with a specific visual title, required world {setting, visual_language}, story_spine, and native_shots. Each shot uses time, title, action, physical_cause, state_change, and camera. Only include gag_card for payoff_kind=comedy, with character_signature, character_desire, source_prop, prop_rule, expectation, physical_escalation, surprising_harmless_reversal, and held_expressive_reaction; omit gag_card for every other payoff_kind.",
@@ -558,7 +573,15 @@ def generate_native_h3_storyboard(
         prompt_sections.extend(
             [
                 "Follow the user's creative brief and selected style.",
-                "Return one story object with 3 to 5 time-ordered native_shots. Give each a concise title, visible action, physical cause, visible effect or state change, and camera direction.",
+                (
+                    # The loop's camera is locked by the render prompt; a per-shot camera note only invited moves.
+                    "Return one story object with 3 to 5 time-ordered native_shots. Give each a concise title, visible action, physical cause, and visible effect or state change. "
+                    "Also give world.setting: the one place the whole loop happens in, concrete enough to draw, and opening_frame: one sentence for the still "
+                    "a split second before the first beat, saying where the character is in that place, facing the camera, and where the prop of the gag "
+                    "sits beside it, with nothing yet moving; the reset returns to exactly this arrangement."
+                    if replayable_loop
+                    else "Return one story object with 3 to 5 time-ordered native_shots. Give each a concise title, visible action, physical cause, visible effect or state change, and camera direction."
+                ),
                 (
                     "Shape the clip as one replayable gag in three beats: the character wants something, an accident or the scene pushes back harder than expected, and the character reacts big before a reset event snaps everything back to the opening arrangement. The reset is part of the joke, not a walk back: a portal, an inhale-and-spit, a thunderclap, a fall that lands in the opening pose, a transformation that pops back. The character may travel across the frame, leave and re-enter, stretch, inflate, deflate, or transform at the peak; only the first and last frames must match. Use the character's own signature ability or anatomy as the engine of at least one beat; if swapping in a different character leaves the gag unchanged, rewrite it. Beat two must be an accident or escalation, never the same action repeated harder. Do not stage in-place oscillation: no hopping left-right after a flipping panel, no pushing a hinged object that swings back, no pressing something that springs back unchanged. Keep each beat simple enough to read on a phone."
                     if replayable_loop
@@ -568,35 +591,36 @@ def generate_native_h3_storyboard(
                 "Do not add extra characters, props, or locations unless a beat needs them. Keep the selected protagonist recognizable and causally active.",
             ]
         )
-        if replayable_loop and canonical_identity_parts:
-            prompt_sections.append(
-                "Each character's body is exactly its database description: "
-                + "; ".join(canonical_identity_parts)
-                + ". Every action, reaction, and emotion in the loop must be performed with the parts that description lists, "
-                "and no part it says the character lacks may be drawn or used."
-            )
         if replayable_loop and has_news_source:
+            # Told to treat the article as a mood and avoid its objects, the 12-18 Kracko loop on a sea-turtle
+            # net rescue became an abstract mist curl in an unnamed place; gags built on the article's own thing
+            # (a giant cat plush, a plastic-bag sheep) read at once even on H3.
             prompt_sections.append(
                 "Creative springboard (an article to borrow from, not an event to illustrate): "
                 f"{json.dumps(news_context, ensure_ascii=False)}\n"
-                "Read it for a situation, mood, or motion that can spark the gag, not for a prop to copy literally. "
-                "A named object from the article is optional; boring objects (doors, tiles, notices, racks) make boring loops. "
-                "Let the prop grow out of the character's ability and the situation instead. Stretch the hook as far as your "
-                "imagination likes into the action of the loop. The clip does not have to report, summarize, or stay "
-                "faithful to the event, and the article's tone does not limit the gag. Take the hook, not the hurt: never make a "
-                "person's injury, death, or suffering the joke. Add an optional string field inspiration naming the hook you took "
-                "and how it became the gag."
+                "Build the gag on the article's most distinctive physical thing, an object, creature, or place a viewer "
+                "would recognize from the article, and set the loop where that thing is; when the article names nothing "
+                "physical, use the most concrete object its situation implies. The character's own ability decides what "
+                "happens to that thing. The clip does not have to report, summarize, or stay faithful to the event, and the "
+                "article's tone does not limit the gag. Take the hook, not the hurt: never make a person's injury, death, or "
+                "suffering the joke. Add a string field inspiration naming the article's thing you took and how it became the gag."
             )
+    if body_rule:
+        prompt_sections.append(body_rule)
     prompt_sections.extend(
         [
-            f"Video action and camera direction: {VIDEO_MOTION_DIRECTION}",
+            f"Video action and camera direction: {LOOP_MOTION_DIRECTION if replayable_loop else VIDEO_MOTION_DIRECTION}",
             NATIVE_H3_ACTIVE_PROTAGONIST,
             *([NATIVE_H3_PEAK_RULE] if asks_for_peak else []),
-            "In every native_shots entry, action describes visible movement through a changed result and camera describes the opening framing, one decisive motivated move or intentional lock, its relation to the action, what it reveals, and the ending composition. "
-            + (
-                "The final shot ends with the reset event returning the character and props to the opening arrangement, still in motion in the last frame; the peak before the reset may look completely different from the opening."
+            (
+                "In every native_shots entry, action describes visible movement through a changed result; write no camera field, "
+                "because the camera never moves. The final shot ends with the reset event returning the character and props to the "
+                "opening arrangement, still in motion in the last frame; the character and props at the peak may look completely "
+                "different from the opening."
                 if replayable_loop
-                else "The final shot reaches its result before a brief resolved pose in the final tenth."
+                else "In every native_shots entry, action describes visible movement through a changed result and camera describes the "
+                "opening framing, one decisive motivated move or intentional lock, its relation to the action, what it reveals, and the "
+                "ending composition. The final shot reaches its result before a brief resolved pose in the final tenth."
             ),
         ]
     )
@@ -642,6 +666,8 @@ def generate_native_h3_storyboard(
             _NATIVE_H3_SOURCE_PROP_RULE,
             cast_directive,
         ]
+        if body_rule:
+            revision_guidance.append(body_rule)
         if asks_for_peak:
             revision_guidance.extend([NATIVE_H3_ACTIVE_PROTAGONIST, NATIVE_H3_PEAK_RULE])
         if planned_news_category == "product_or_service":

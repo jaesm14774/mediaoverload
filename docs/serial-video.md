@@ -334,7 +334,7 @@ python -m agentic.app.main --goal "Kirby guides a lost firefly home with the sta
 python run_media_interface.py --character kirby --generation-type serial_video
 ~~~
 
-不指定 `--generation-type` 時，入口會依角色 YAML 的 `generation.generation_type_weights` 隨機選策略。Kirby 的 `serial_video` 權重為 3；若抽中連載，會直接交給同一個連載 runner，執行故事、角色與首集大綱的 Discord 審核，再接續影片流程。審核遭拒、逾時或生成失敗時，入口會回報 blocked／failed，不會假裝整個流程成功。
+不指定 `--generation-type` 時，入口會依角色 YAML 的 `generation.generation_type_weights` 隨機選策略。Kirby 的權重表目前沒有 `serial_video`（v0.36.0 移出隨機抽選），只能用 `--generation-type serial_video` 指定；權重表列入時，若抽中連載，會直接交給同一個連載 runner，執行故事、角色與首集大綱的 Discord 審核，再接續影片流程。審核遭拒、逾時或生成失敗時，入口會回報 blocked／failed，不會假裝整個流程成功。
 
 預設 `simple` 是連載短劇模式：全系列最多 7 集，第 7 集收掉主線，創作者也可提早按「完成系列並發布本集」收尾；每集是一件小事、最多兩位常駐角色和簡單結果，單集最多一個小反轉；分集路線以 7 集為上限，且會把人審核准的狀態和線索帳本帶到下一集。要提高故事層次時可加 `--story-complexity cinematic`；也能在角色 YAML 的 `generation.serial_video.story_complexity` 設定預設值。`episodes_per_run` 控制一次生成的集數，和故事規劃集數分開。
 

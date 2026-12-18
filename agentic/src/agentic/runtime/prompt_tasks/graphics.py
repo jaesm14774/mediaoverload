@@ -139,9 +139,13 @@ def sticker_expressions(
             f"Character features: {selected_role_description(goal) or character}",
             f"Theme: {theme}",
             f"Write exactly {target_count} sticker reactions.",
+            # Packs built on a place ("narrow training lane") or a specimen were sent back for a redo; the
+            # accepted ones played with a thing read at a glance ("Santa suit", "rain puddle").
             "First pick the subject: the one concrete thing at the centre of the theme that a viewer would recognise "
-            "the theme by, such as the object, food, vehicle, outfit, or piece of a place it is about, named as a "
-            "drawable thing in one to six words. Every sticker in the set plays with that same subject.",
+            "the theme by, named as a drawable thing in one to six words. It is a single thing a viewer knows by its "
+            "outline alone when the sticker is the size of a thumbnail; a place or a scene is not a subject, nor is "
+            "anything that needs writing or a label to be understood, so for a place take the one thing in it a "
+            "viewer would pick up or point at. Every sticker in the set plays with that same subject.",
             "Each reaction is a different funny or sweet moment between the character and the subject, the kind a "
             "person would send in a chat, and its feeling comes out of that moment, so the feelings differ in kind "
             "and are not several shades of happy. Where the subject sits against the body, how big it is drawn, and "

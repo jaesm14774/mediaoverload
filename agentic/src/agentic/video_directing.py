@@ -1,6 +1,16 @@
 from __future__ import annotations
 
 
+# H3 draws a mouth for any named change of expression, even on a character whose profile says it has none
+# (12-16 loops: "eyes widen, then look delighted" gave Kracko and Bandana Waddle Dee teeth), so feeling
+# is asked of the body and never of a part the description says is missing. Only what a description says is
+# missing is forbidden: descriptions leave parts out (Kirby's names no mouth), and a rule limited to the listed
+# parts took away Kirby's smile and inhale.
+FEELING_IN_THE_BODY = (
+    "Feeling is carried by the whole body, and no face feature the character's description says it lacks is drawn or used."
+)
+_NO_WRITING = "Any sign, board, paper, or screen in the scene stays blank or shows only a simple icon, with no writing."
+
 VIDEO_MOTION_DIRECTION = (
     "Honor an explicitly still or solemn brief. Otherwise make the clip a lively, charming, readable loop. "
     "The camera stays locked, with no push-in, pan, orbit, or cut, and the speed comes from the character's fast, big movement; "
@@ -8,15 +18,32 @@ VIDEO_MOTION_DIRECTION = (
     "The illustrated look of the frame stays exactly the same, with the same colors, line quality, and painted surfaces; "
     "nothing morphs and no new objects appear. The character is in constant, energetic motion for the whole clip with no "
     "still pause: anticipation with a squat or wind-up, a big action with stretch and squash, then the same action chained "
-    "into two or three connected moves with the expression changing from determined to delighted. Props and the "
+    f"into two or three connected moves. {FEELING_IN_THE_BODY} Props and the "
     "scene's existing elements, such as ripples, rain, leaves, or a swaying umbrella, respond on every beat. The character "
     "is still moving in the last frame. The action stays inside the visible scene: the character bounces, hops, or "
     "moves around within the frame and never travels to a new place that the opening frame does not show. "
     "The character keeps the same size and faces the camera: its hops and moves go up, down, and side to side, "
     "never toward or away from the camera, so it never shrinks into the distance or turns its back. "
-    "Any sign, board, paper, or screen in the scene stays blank or shows only a simple icon, with no writing. "
+    f"{_NO_WRITING} "
     "Do not add a second goal, obstacle, or subplot. "
     "Ground the action in the brief and the character identity."
+)
+
+# The replayable loop is a want -> accident -> reset-event gag: the character may cross the frame, leave and
+# re-enter, inflate or transform, so it gets none of the chained-bounce, stay-put, or no-obstacle rules above.
+# The place still never changes: a 12-18 loop told only that the camera was locked cut to a new snowy forest
+# at 2.5 s and came back at 8 s (run 5d6ae215381f). The render prompt carries this text after the last shot.
+# Props stay objects: in a 12-18 lab loop the giant cat plush that squashed Kracko grew angry brows.
+LOOP_MOTION_DIRECTION = (
+    "Make the clip a lively, charming, readable loop. The camera stays locked, with no push-in, pan, orbit, or cut, "
+    "and the speed comes from the character's fast, big movement. The place, the background, and the illustrated look "
+    "stay exactly the opening frame's for the whole clip, with the same colors, line quality, and painted surfaces; "
+    "only the character and the props and reset event that the story names change. Props stay lifeless objects that "
+    "move only when something pushes them; no prop comes alive or changes its expression. "
+    "The character is in constant, energetic motion for the whole clip with no still pause, and props and the scene's "
+    f"existing elements respond on every beat. {FEELING_IN_THE_BODY} The character keeps facing the camera and moves "
+    "up, down, and side to side, never toward or away from the camera, so it never shrinks into the distance or turns "
+    f"its back. {_NO_WRITING} Ground the action in the character identity."
 )
 
 VIDEO_MOTION_DIRECTION_MARKER = "Video action and camera direction:"
