@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import json
 import shutil
 import socket
@@ -12,7 +11,6 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
-from unittest.mock import Mock, patch
 
 from PIL import Image
 
@@ -107,12 +105,51 @@ class PublishingDeliveryVariantTests(unittest.TestCase):
                 self.assertGreater(rgb.getpixel((160, 160))[0], 170)
                 self.assertGreater(min(rgb.getpixel((480, 160))), 235)
 
+_PREVIEW = {"filename": "ComfyUI_temp_preview_00001_.png", "subfolder": "", "type": "temp"}
+_PREVIEW_BYTES = b"preview-bytes"
+_COMFY_HISTORY = {
+    "/history/prompt-history-success": {"prompt-history-success": {"status": {"completed": True, "status_str": "success"}}},
+    "/history/prompt-1": {"prompt-1": {"outputs": {"preview": {"images": [_PREVIEW]}}}},
+}
+
+
+class _ComfyHistoryHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        if self.path in _COMFY_HISTORY:
+            body, content_type = json.dumps(_COMFY_HISTORY[self.path]).encode(), "application/json"
+        elif self.path.startswith("/view?"):
+            body, content_type = _PREVIEW_BYTES, "image/png"
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args: object) -> None:
+        return
+
+
 class AgenticComfyCommunicatorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), _ComfyHistoryHandler)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        cls.thread.start()
 
-    def test_wait_for_completion_recovers_when_terminal_websocket_event_is_lost(self) -> None:
-        communicator = AgenticComfyCommunicator(host="127.0.0.1", port=8188, timeout=1)
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=2)
 
-        class FakeSocket:
+    def test_user_given_comfyui_drops_the_final_websocket_event_when_waiting_then_history_still_finishes_the_render(self) -> None:
+        """User Given ComfyUI finished a render but its last websocket event never arrives When the run waits Then the finished history ends the wait instead of hanging."""
+        communicator = AgenticComfyCommunicator(host="127.0.0.1", port=self.server.server_port, timeout=1)
+
+        class SilentSocket:
             connected = True
             sock = None
 
@@ -122,66 +159,17 @@ class AgenticComfyCommunicatorTests(unittest.TestCase):
             def recv(self):
                 raise socket.timeout()
 
-        communicator.ws = FakeSocket()  # type: ignore[assignment]
-        with patch.object(
-            communicator,
-            "get_history",
-            return_value={"prompt-history-success": {"status": {"completed": True, "status_str": "success"}}},
-        ):
-            communicator.wait_for_completion("prompt-history-success")
+        communicator.ws = SilentSocket()  # type: ignore[assignment]
+        communicator.wait_for_completion("prompt-history-success")
 
     def test_save_results_uses_preview_when_comfy_history_has_no_persistent_media(self) -> None:
         """User Given ComfyUI history contains only a temporary preview When results are saved Then the preview is downloaded into the run directory."""
-        preview = {
-            "filename": "ComfyUI_temp_preview_00001_.png",
-            "subfolder": "",
-            "type": "temp",
-        }
-        preview_bytes = b"preview-bytes"
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:
-                if self.path == "/history/prompt-1":
-                    body = json.dumps(
-                        {"prompt-1": {"outputs": {"preview": {"images": [preview]}}}}
-                    ).encode()
-                    content_type = "application/json"
-                elif self.path.startswith("/view?"):
-                    body = preview_bytes
-                    content_type = "image/png"
-                else:
-                    self.send_error(404)
-                    return
-                self.send_response(200)
-                self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            def log_message(self, *_args: object) -> None:
-                return
-
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            communicator = AgenticComfyCommunicator(
-                host="127.0.0.1", port=server.server_port
-            )
-            with tempfile.TemporaryDirectory() as temp_dir:
-                output_dir = Path(temp_dir) / "outputs"
-                success, saved_files = communicator.save_results(
-                    "prompt-1", str(output_dir), "render"
-                )
-                saved_media = Path(saved_files[0]) if saved_files else None
-                self.assertTrue(success)
-                self.assertEqual(len(saved_files), 1)
-                self.assertIsNotNone(saved_media)
-                self.assertEqual(saved_media.read_bytes(), preview_bytes)
-        finally:
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=2)
+        communicator = AgenticComfyCommunicator(host="127.0.0.1", port=self.server.server_port)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            success, saved_files = communicator.save_results("prompt-1", str(Path(temp_dir) / "outputs"), "render")
+            self.assertTrue(success)
+            self.assertEqual(len(saved_files), 1)
+            self.assertEqual(Path(saved_files[0]).read_bytes(), _PREVIEW_BYTES)
 
 
 class SocialServiceToolsTests(unittest.TestCase):
@@ -342,82 +330,109 @@ class SocialServiceToolsTests(unittest.TestCase):
         self.assertTrue(result["publicly_visible"])
 
 
+class _NoCloudinaryUpload:
+    def upload(self, _path: str) -> None:
+        return None
+
+
 class InstagramGraphPlatformTests(unittest.TestCase):
+    """Reels publishing against a local Graph API that answers like Meta's."""
 
-    @patch.object(InstagramGraphPlatform, "authenticate")
-    @patch.object(InstagramGraphPlatform, "load_config")
-    def test_publish_video_reconciles_transient_error_before_publishing(
-        self, load_config_mock, authenticate_mock
-    ) -> None:
-        del load_config_mock, authenticate_mock
-        platform = InstagramGraphPlatform("configs/social_media/credentials/kirby")
-        platform.ig_user_id = "123"
-        platform.access_token = "token"
-        platform._prepare_reel_canvas = lambda path: path  # type: ignore[method-assign]
-        platform.cloudinary = type(
-            "CloudinaryStub", (), {"upload": staticmethod(lambda _: "https://cdn.example/video.mp4")}
-        )()
+    def setUp(self) -> None:
+        if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+            self.skipTest("ffmpeg and ffprobe are required to build a reel")
+        self.container_statuses: list[dict[str, str]] = []
+        self.published: list[str] = []
+        test = self
 
-        def response(body: dict[str, str]) -> Mock:
-            mocked = Mock()
-            mocked.json.return_value = body
-            mocked.raise_for_status.return_value = None
-            return mocked
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, _format: str, *_args: object) -> None:
+                return
 
-        post_responses = [response({"id": "container-3"}), response({"id": "media-3"})]
-        get_responses = [
-            response({"status_code": "ERROR", "status": "Temporary processing failure"}),
-            response({"status_code": "IN_PROGRESS", "status": "Media is still being processed"}),
-            response({"status_code": "FINISHED", "status": "Media is ready"}),
+            def _write_json(self, body: dict[str, str]) -> None:
+                encoded = json.dumps(body).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(encoded)))
+                self.end_headers()
+                self.wfile.write(encoded)
+
+            def do_GET(self) -> None:
+                path = urlsplit(self.path).path
+                if path.endswith("/me"):
+                    self._write_json({"user_id": "123", "username": "kirby"})
+                elif path.endswith("/container-1"):
+                    status = test.container_statuses.pop(0) if len(test.container_statuses) > 1 else test.container_statuses[0]
+                    self._write_json(status)
+                else:
+                    self.send_error(404)
+
+            def do_POST(self) -> None:
+                path = urlsplit(self.path).path
+                fields = parse_qs(self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode("utf-8"))
+                if path.endswith("/123/media"):
+                    self._write_json({"id": "container-1"})
+                elif path.endswith("/123/media_publish"):
+                    test.published.append(fields["creation_id"][0])
+                    self._write_json({"id": "media-1"})
+                else:
+                    self.send_error(404)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        worker = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        worker.start()
+        self.addCleanup(worker.join, 2)
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        base_url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+        directory = Path(tempfile.mkdtemp(prefix="mediaoverload-ig-"))
+        self.addCleanup(shutil.rmtree, directory, True)
+        (directory / "instagram_graph.env").write_text(
+            "IG_GRAPH_ACCESS_TOKEN=test-access-token\n"
+            f"IG_GRAPH_ACCESS_TOKEN_EXPIRES_AT={int(time.time()) + 45 * 86400}\n"
+            "IG_USER_ID=123\n"
+            f"IG_GRAPH_MEDIA_BASE_URL={base_url}/media\n",
+            encoding="utf-8",
+        )
+        self.reel = directory / "reel.mp4"
+        subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=orange:s=720x1280:r=12:d=1",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y", str(self.reel)],
+            check=True,
+        )
+        local_platform = type(
+            "LocalInstagramGraphPlatform",
+            (InstagramGraphPlatform,),
+            {"GRAPH_API_BASE": base_url, "CONTAINER_POLL_SECONDS": 0.0},
+        )
+        self.platform = local_platform(str(directory))
+        self.platform.cloudinary = _NoCloudinaryUpload()
+
+    def test_user_given_meta_reports_a_transient_container_error_when_publishing_a_reel_then_it_waits_and_publishes(self) -> None:
+        """User Given Meta first reports ERROR for a reel container that later finishes When the reel is published Then the post goes out with the published media id."""
+        self.container_statuses[:] = [
+            {"status_code": "ERROR", "status": "Temporary processing failure"},
+            {"status_code": "IN_PROGRESS", "status": "Media is still being processed"},
+            {"status_code": "FINISHED", "status": "Media is ready"},
         ]
 
-        def post_side_effect(*args, **kwargs):
-            del args, kwargs
-            return post_responses.pop(0)
-
-        def get_side_effect(*args, **kwargs):
-            del args, kwargs
-            return get_responses.pop(0)
-
-        with patch("agentic.tools.social_native.requests.post", side_effect=post_side_effect), patch(
-            "agentic.tools.social_native.requests.get", side_effect=get_side_effect
-        ), patch("agentic.tools.social_native.time.sleep"):
-            result = platform._publish_video_url("sample.mp4", "caption")
+        result = self.platform.upload_post(MediaPost(media_paths=[str(self.reel)], caption="caption"))
 
         self.assertTrue(result)
-        self.assertEqual(platform.last_publish_receipt["external_id"], "media-3")  # type: ignore[index]
+        self.assertEqual(self.published, ["container-1"])
+        self.assertEqual(self.platform.last_publish_receipt["external_id"], "media-1")  # type: ignore[index]
 
-    @patch.object(InstagramGraphPlatform, "authenticate")
-    @patch.object(InstagramGraphPlatform, "load_config")
-    def test_publish_video_reports_last_container_status(
-        self, load_config_mock, authenticate_mock
-    ) -> None:
-        del load_config_mock, authenticate_mock
-        platform = InstagramGraphPlatform("configs/social_media/credentials/kirby")
-        platform.ig_user_id = "123"
-        platform.access_token = "token"
-        platform._prepare_reel_canvas = lambda path: path  # type: ignore[method-assign]
-        platform.cloudinary = type(
-            "CloudinaryStub", (), {"upload": staticmethod(lambda _: "https://cdn.example/video.mp4")}
-        )()
+    def test_user_given_meta_expires_the_reel_container_when_publishing_then_nothing_is_published_and_the_status_is_reported(self) -> None:
+        """User Given Meta reports the reel container EXPIRED When the reel is published Then nothing is published and the error names Meta's last status."""
+        self.container_statuses[:] = [{"status_code": "EXPIRED", "status": "Expired: the container is no longer available"}]
 
-        response = Mock()
-        response.json.return_value = {
-            "status_code": "EXPIRED",
-            "status": "Expired: the container is no longer available",
-        }
-        response.raise_for_status.return_value = None
-        with patch(
-            "agentic.tools.social_native.requests.post", return_value=Mock(
-                json=Mock(return_value={"id": "container-4"}),
-                raise_for_status=Mock(return_value=None),
-            )
-        ), patch("agentic.tools.social_native.requests.get", return_value=response):
-            with self.assertRaisesRegex(
-                RuntimeError,
-                r"container-4 .*status_code=EXPIRED status=Expired: the container is no longer available",
-            ):
-                platform._publish_video_url("sample.mp4", "caption")
+        with self.assertRaisesRegex(
+            RuntimeError,
+            r"container-1 .*status_code=EXPIRED status=Expired: the container is no longer available",
+        ):
+            self.platform.upload_post(MediaPost(media_paths=[str(self.reel)], caption="caption"))
+        self.assertEqual(self.published, [])
 
 
 def _write_fresh_threads_credentials(directory: str) -> None:
@@ -646,14 +661,10 @@ class ThreadsPlatformTests(unittest.TestCase):
                 video_path = str(Path(directory) / "clip.mp4")
                 Path(video_path).write_bytes(b"video fixture")
                 _write_fresh_threads_credentials(directory)
-                with patch.dict(os.environ, {"THREADS_MEDIA_BASE_URL": f"{base_url}/media"}):
-                    platform = LocalThreadsPlatform(directory)
-
-                class NoCloudinaryUpload:
-                    def upload(self, _path: str) -> None:
-                        return None
-
-                platform.cloudinary = NoCloudinaryUpload()
+                with Path(directory, "threads.env").open("a", encoding="utf-8") as credentials:
+                    credentials.write(f"THREADS_MEDIA_BASE_URL={base_url}/media\n")
+                platform = LocalThreadsPlatform(directory)
+                platform.cloudinary = _NoCloudinaryUpload()
                 result = platform.upload_post(
                     MediaPost(
                         media_paths=[video_path],

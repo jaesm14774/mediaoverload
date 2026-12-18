@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 
 from agentic.tools.comfyui.workflow_tool import ComfyWorkflowSpec, ComfyWorkflowToolset, NodeBinding
 from agentic.tools.comfyui.client import ComfyUploadResult
@@ -161,7 +162,34 @@ class _NodeInfoGenerator:
         return {node_type: metadata} if metadata is not None else {}
 
 
+class _ComfyStatsHandler(BaseHTTPRequestHandler):
+    """The one ComfyUI endpoint execute() checks before rendering."""
+
+    def do_GET(self) -> None:
+        body = b"{}" if self.path == "/system_stats" else b""
+        self.send_response(200 if body else 404)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args: object) -> None:
+        pass
+
+
 class ComfyWorkflowToolsetTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.comfy_server = ThreadingHTTPServer(("127.0.0.1", 0), _ComfyStatsHandler)
+        cls.comfy_port = cls.comfy_server.server_port
+        cls.comfy_thread = Thread(target=cls.comfy_server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        cls.comfy_thread.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.comfy_server.shutdown()
+        cls.comfy_thread.join(timeout=2)
+        cls.comfy_server.server_close()
 
     def test_user_given_required_nodes_include_a_missing_and_unreachable_type_when_preflight_runs_then_it_reports_both(self) -> None:
         """User Given a workflow requires present, missing, and unreachable ComfyUI nodes When preflight runs Then it reports the unavailable node types together."""
@@ -184,8 +212,9 @@ class ComfyWorkflowToolsetTests(unittest.TestCase):
         with TemporaryDirectory() as temp_dir:
             temp_root = Path(temp_dir)
             asset_registry = _FakeAssetRegistry(temp_root)
-            with patch.object(ComfyWorkflowToolset, "_build_specs", return_value={}):
-                toolset = ComfyWorkflowToolset(asset_registry=asset_registry, output_root=temp_root)
+            toolset = ComfyWorkflowToolset(
+                asset_registry=asset_registry, output_root=temp_root, comfy_host="127.0.0.1", comfy_port=self.comfy_port
+            )
             adapter = _FakeAdapter()
             adapter.generator = _OomOnceGenerator()
             toolset.adapter = adapter
@@ -198,12 +227,11 @@ class ComfyWorkflowToolsetTests(unittest.TestCase):
                     count_payload_key="video_count",
                 )
             }
-            with patch.object(toolset, "_check_server"):
-                result = toolset.execute(
-                    "comfy.workflow.image_to_video",
-                    {"workflow_name": "demo", "run_dir": str(temp_root), "video_count": 1,
-                     "prompt": "Kirby crosses a meadow. The camera follows his steps."},
-                )
+            result = toolset.execute(
+                "comfy.workflow.image_to_video",
+                {"workflow_name": "demo", "run_dir": str(temp_root), "video_count": 1,
+                 "prompt": "Kirby crosses a meadow. The camera follows his steps."},
+            )
 
         self.assertEqual(result["memory_retry_count"], 1)
         self.assertEqual(len(result["saved_files"]), 1)
@@ -214,8 +242,9 @@ class ComfyWorkflowToolsetTests(unittest.TestCase):
         with TemporaryDirectory() as temp_dir:
             temp_root = Path(temp_dir)
             asset_registry = _FakeAssetRegistry(temp_root)
-            with patch.object(ComfyWorkflowToolset, "_build_specs", return_value={}):
-                toolset = ComfyWorkflowToolset(asset_registry=asset_registry, output_root=temp_root)
+            toolset = ComfyWorkflowToolset(
+                asset_registry=asset_registry, output_root=temp_root, comfy_host="127.0.0.1", comfy_port=self.comfy_port
+            )
             adapter = _FakeAdapter()
             adapter.generator = _OomThenStuckGenerator()
             toolset.adapter = adapter
@@ -228,7 +257,7 @@ class ComfyWorkflowToolsetTests(unittest.TestCase):
                     count_payload_key="video_count",
                 )
             }
-            with patch.object(toolset, "_check_server"), self.assertRaisesRegex(RuntimeError, "out of memory.*restart refused"):
+            with self.assertRaisesRegex(RuntimeError, "out of memory.*restart refused"):
                 toolset.execute(
                     "comfy.workflow.image_to_video",
                     {"workflow_name": "demo", "run_dir": str(temp_root), "video_count": 1,
@@ -238,8 +267,7 @@ class ComfyWorkflowToolsetTests(unittest.TestCase):
     def _build_updates_on(self, workflow: dict[str, object], spec: ComfyWorkflowSpec, payload: dict[str, object], *, image_filename: str | None = None) -> list[dict[str, object]]:
         with TemporaryDirectory() as temp_dir:
             temp_root = Path(temp_dir)
-            with patch.object(ComfyWorkflowToolset, "_build_specs", return_value={}):
-                toolset = ComfyWorkflowToolset(asset_registry=_FakeAssetRegistry(temp_root), output_root=temp_root)
+            toolset = ComfyWorkflowToolset(asset_registry=_FakeAssetRegistry(temp_root), output_root=temp_root)
             return toolset._build_updates(
                 spec,
                 temp_root / f"{spec.workflow_name}.json",

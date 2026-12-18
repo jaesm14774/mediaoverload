@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import os
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from agentic.runtime.claude_brain import (
     BRAIN_DIR_ENV,
@@ -16,6 +14,7 @@ from agentic.runtime.claude_brain import (
     response_path,
 )
 from agentic.runtime.llm_client import PromptClient
+from env_override import set_env
 
 SCHEMA = {
     "type": "object",
@@ -48,9 +47,7 @@ class ClaudeBrainScenarios(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.directory = Path(self._tmp.name) / "brain"
         self.addCleanup(self._tmp.cleanup)
-        env = patch.dict(os.environ, {BRAIN_DIR_ENV: str(self.directory)})
-        env.start()
-        self.addCleanup(env.stop)
+        set_env(self, {BRAIN_DIR_ENV: str(self.directory)})
 
     def _ask(self) -> dict:
         client = PromptClient(mode="llm")

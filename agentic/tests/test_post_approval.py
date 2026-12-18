@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import io
 import json
 import shutil
@@ -10,18 +11,18 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import patch
 
 from agentic.app import main as app_main
+from agentic.app.main import build_runtime
 from agentic.app.cli import parse_args
 from agentic.runtime.contracts import ExecutionNode, ExecutionPlan, GoalRequest, RunState, SkillContext
-from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.post_approval import PostApprovalError, replace_approved_video
 from agentic.runtime.registry import ToolRegistry
 from agentic.skills.agent_social import AgentSocialSkills
 from agentic.tools.context_services import DiscordHumanReviewService
-from agentic.tools.social_services import SocialServiceTools
+from agentic.tools.media_services import register_media_service_tools
+from env_override import set_env
+from test_character_regeneration import CaptionBoundary, ReviewTransportBoundary
 
 PLATFORMS = ["instagram_graph", "facebook", "threads", "youtube", "twitter"]
 
@@ -62,18 +63,9 @@ FAKE_COMMAND = textwrap.dedent(
 )
 
 
-def approved_decision(**request: object) -> SimpleNamespace:
-    return SimpleNamespace(
-        review_mode="discord",
-        status="approved",
-        selected_paths=request["media_paths"],
-        reviewer="creator",
-        session_id="review-1",
-        session_path="",
-        edited_text="Approved caption\n\n#kirby",
-        edit_requested=False,
-        delivery={"status": "sent"},
-    )
+async def review_times_out(**request: object) -> tuple[object, ...]:
+    """Discord delivers the review but nobody answers before the deadline."""
+    return ("timeout", None, request["text"], None, {"status": "timeout"})
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg is required")
@@ -100,6 +92,11 @@ class PostApprovalTests(unittest.TestCase):
         self.script = self.root / "fake_upscale.py"
         self.script.write_text(FAKE_COMMAND, encoding="utf-8")
         self.marker = self.root / "ran.marker"
+        set_env(self, {
+            "discord_review_bot_token": "contract-fake",
+            "discord_review_channel_id": "123",
+            "discord_review_allowed_user_ids": "42",
+        })
 
     def command(self, mode: str) -> list[str]:
         return [sys.executable, str(self.script), mode]
@@ -122,73 +119,61 @@ class PostApprovalTests(unittest.TestCase):
         with self.assertRaisesRegex(PostApprovalError, "longer than 1s"):
             replace_approved_video(str(self.draft), self.command("sleep"), self.root / "work", timeout_seconds=1)
 
-    def run_publish(self, mode: str, decision=approved_decision) -> tuple[Path, list[dict[str, object]]]:
+    def run_publish(self, mode: str, review: str = "Accept") -> tuple[Path, dict[str, object] | None]:
+        """Run the publish_review CLI with a scripted Discord click; return its dry-run dispatch, if any."""
         output = self.root / "out"
         output.mkdir()
         draft = output / "draft.mp4"
         shutil.copyfile(self.draft, draft)
-        dispatched: list[dict[str, object]] = []
-        real_publish = SocialServiceTools.publish_social
-
-        def record_publish(service, payload):
-            self.assertTrue(payload["dry_run"])
-            result = real_publish(service, payload)
-            dispatched.append({"payload": payload, "result": result})
-            return result
-
+        runtime_builder = functools.partial(
+            build_runtime,
+            prompt_engine=CaptionBoundary(),
+            discord_review=DiscordHumanReviewService(output, feedback_process=ReviewTransportBoundary([review])),
+        )
         argv = ["--media-type", "publish_review", "--media-path", str(draft), "--goal", "a short loop",
                 "--output-dir", str(output), "--character", "kirby", "--dry-run-publish", "--execute"]
         for platform in PLATFORMS:
             argv += ["--platform", platform]
         argv += ["--post-approval-command", *self.command(mode)]
-        with patch.object(app_main, "load_dotenv"), patch.object(
-            DiscordHumanReviewService, "review_candidates", lambda service, **request: decision(**request)
-        ), patch.object(
-            LLMPromptEngine, "prepare_publish_caption",
-            lambda *args, **kwargs: {"caption": "Draft", "hashtags": "#kirby"},
-        ), patch.object(SocialServiceTools, "publish_social", record_publish), contextlib.redirect_stdout(io.StringIO()):
-            app_main.main(argv)
-        return output, dispatched
+        with contextlib.redirect_stdout(io.StringIO()):
+            app_main.main(argv, runtime_builder=runtime_builder)
+        summary_path = next(output.rglob("publish_review_summary.json"), None)
+        if summary_path is None:
+            return output, None
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        return output, summary["dependency_outputs"].get("dispatch-publish")
 
     def test_user_given_discord_approval_when_publishing_then_every_platform_gets_only_the_replacement(self) -> None:
-        output, dispatched = self.run_publish("ok")
+        output, dispatch = self.run_publish("ok")
 
-        self.assertEqual(len(dispatched), 1)
-        replacement = dispatched[0]["payload"]["media_paths"]
+        assert dispatch is not None
+        self.assertEqual(dispatch["status"], "dry_run")
+        replacement = dispatch["media_paths"]
         self.assertEqual(len(replacement), 1)
         self.assertTrue(replacement[0].endswith("_upgraded.mp4"), replacement)
-        plan = dispatched[0]["result"]["dispatch_plan"]
-        self.assertEqual(set(plan), set(PLATFORMS))
+        self.assertEqual(set(dispatch["dispatch_plan"]), set(PLATFORMS))
         for platform in PLATFORMS:
-            self.assertEqual(plan[platform]["media_paths"], replacement, platform)
-        variants = dispatched[0]["payload"]["delivery_variants"]
-        for platform, variant in variants.items():
+            self.assertEqual(dispatch["dispatch_plan"][platform]["media_paths"], replacement, platform)
+        for platform, variant in dispatch["delivery_variants"].items():
             self.assertNotIn(str(output / "draft.mp4"), variant["media_paths"], platform)
-        summary_path = next(output.rglob("publish_review_summary.json"))
-        summary = json.loads(summary_path.read_text(encoding="utf-8"))
-        evidence = summary["dependency_outputs"]["review-select"]["post_approval"]
-        self.assertEqual(evidence["replacement_path"], replacement[0])
 
     def test_user_given_a_failing_replacement_when_approved_then_nothing_is_published(self) -> None:
-        _, dispatched = self.run_publish("exit")
+        _, dispatch = self.run_publish("exit")
 
-        self.assertEqual(dispatched, [])
+        self.assertIsNone(dispatch)
         self.assertTrue(self.marker.exists())
 
     def test_user_given_a_rejected_review_when_publishing_then_the_command_never_runs(self) -> None:
-        def rejected(**request):
-            decision = approved_decision(**request)
-            decision.status = "rejected"
-            decision.selected_paths = []
-            return decision
+        _, dispatch = self.run_publish("ok", "Reject")
 
-        _, dispatched = self.run_publish("ok", rejected)
-
-        self.assertEqual(dispatched, [])
+        self.assertIsNone(dispatch)
         self.assertFalse(self.marker.exists())
 
-    def select_directly(self, constraints: dict[str, object], decision):
-        skills = AgentSocialSkills(ToolRegistry(), self.root, prompt_engine=LLMPromptEngine.__new__(LLMPromptEngine))
+    def test_user_given_a_review_timeout_fallback_when_replacing_then_the_draft_is_never_published(self) -> None:
+        review = DiscordHumanReviewService(self.root, feedback_process=review_times_out)
+        tools = ToolRegistry()
+        register_media_service_tools(tools, self.root)
+        skills = AgentSocialSkills(tools, self.root, prompt_engine=CaptionBoundary(), discord_review=review)
         node = ExecutionNode(
             node_id="review-select",
             skill_name="review.assets.select",
@@ -196,26 +181,18 @@ class PostApprovalTests(unittest.TestCase):
             inputs={"review_scope": "final_video", "post_approval_command": self.command("ok")},
         )
         plan = ExecutionPlan(
-            goal=GoalRequest(prompt="loop", media_type="publish_review", style="", constraints=constraints),
+            goal=GoalRequest(
+                prompt="loop", media_type="publish_review", style="",
+                constraints={"pre_video_review_failure_policy": "fallback_to_top"},
+            ),
             workflow_name="publish_review_v1",
             nodes=[node],
         )
-        state = RunState(goal={}, metadata={}, node_outputs={"ingest-media": {"media_paths": [str(self.draft)]}})
-        with patch.object(
-            skills.prompt_engine, "prepare_publish_caption", return_value={"caption": "Draft", "hashtags": ""}
-        ), patch.object(skills, "_visual_evidence_paths", return_value=[]), patch.object(
-            skills.discord_review, "review_candidates", side_effect=lambda **request: decision(**request)
-        ):
-            return skills.select_best_assets(SkillContext(plan=plan, node=node, state=state))
+        draft = self.root / "draft.mp4"
+        shutil.copyfile(self.draft, draft)
+        state = RunState(goal={}, metadata={}, node_outputs={"ingest-media": {"media_paths": [str(draft)]}})
 
-    def test_user_given_a_review_timeout_fallback_when_replacing_then_the_draft_is_never_published(self) -> None:
-        def timed_out(**request):
-            decision = approved_decision(**request)
-            decision.status = "failed"
-            decision.selected_paths = []
-            return decision
-
-        result = self.select_directly({"pre_video_review_failure_policy": "fallback_to_top"}, timed_out)
+        result = skills.select_best_assets(SkillContext(plan=plan, node=node, state=state))
 
         self.assertEqual(result.status, "failed")
         self.assertEqual(result.outputs["media_paths"], [])

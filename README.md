@@ -95,6 +95,6 @@ python -m pytest agentic/tests -m "not integration" -q -n auto --dist worksteal
 python -m pytest agentic/tests/integration --collect-only -q
 ```
 
-本機測試包含真實 Pillow、FFmpeg、ffprobe 與本機 HTTP provider 契約，以及模型邊界的明確替身。計畫測試驗證真實 manifests、技能與工具可連接，但不代表 GPU 已生成。需要真實 DB、LLM、GPU、ComfyUI 或社群憑證的測試標為 `integration`，必須另行安排受控驗收。
+本機測試包含真實 Pillow、FFmpeg、ffprobe 與本機 HTTP provider 契約，以及模型邊界的明確替身。測試不用 mock：外部服務以本機假 server 或注入的替身代替，ruff 的 `TID251` 規則禁止 import `unittest.mock`。計畫測試驗證真實 manifests、技能與工具可連接，但不代表 GPU 已生成。需要真實 DB、LLM、GPU、ComfyUI 或社群憑證的測試標為 `integration`，必須另行安排受控驗收。
 
 [.github/workflows/ci.yml](.github/workflows/ci.yml) 在每次 PR 與 main push 執行前兩條命令（ruff 與非 integration 測試）；integration 測試與 GPU、ComfyUI、真實 LLM 的驗收不在 CI 內，也不宣稱已完成正式環境驗收。

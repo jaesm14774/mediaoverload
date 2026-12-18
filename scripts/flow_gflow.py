@@ -88,7 +88,7 @@ def _render_krea(workflow: dict, directory: str) -> list[str]:
         generator.close()
 
 
-def krea_image(req: dict, out: Path, stem: str) -> bool:
+def krea_image(req: dict, out: Path, stem: str, render=_render_krea) -> bool:
     """Render one image with Krea2 and leave it as ``out/<stem>.<suffix>``."""
     try:
         workflow = json.loads(KREA_WORKFLOW.read_text(encoding="utf-8"))
@@ -98,7 +98,7 @@ def krea_image(req: dict, out: Path, stem: str) -> bool:
                                  ("12", "filename_prefix", f"flow_{stem}")):
             workflow[node]["inputs"][key] = value
         with tempfile.TemporaryDirectory() as scratch:
-            source = Path(_render_krea(workflow, scratch)[0])
+            source = Path(render(workflow, scratch)[0])
             for stale in out.glob(f"{stem}.*"):
                 stale.unlink()
             (out / f"{stem}{source.suffix.lower()}").write_bytes(source.read_bytes())
@@ -108,7 +108,9 @@ def krea_image(req: dict, out: Path, stem: str) -> bool:
     return True
 
 
-def serve_image(req: dict, out: Path, seq: int, project: str, dry: bool) -> int:
+def serve_image(
+    req: dict, out: Path, seq: int, project: str, dry: bool, *, run_gflow=_run, render_krea=_render_krea
+) -> int:
     marker = out.parent / KREA_MARKER
     for index in range(1, max(1, int(req.get("count") or 1)) + 1):
         stem = f"{seq:04d}_{index:02d}"
@@ -119,7 +121,7 @@ def serve_image(req: dict, out: Path, seq: int, project: str, dry: bool) -> int:
                     "--aspect", image_aspect(req.get("aspect", "16:9")), "--count", "1", "--out-file", str(target)]
             if project:
                 argv += ["--project", project]
-            code = _run(argv, dry)
+            code = run_gflow(argv, dry)
             if dry:
                 continue
             # gflow may rewrite the suffix (png -> jpg); the provider accepts png/jpg/jpeg/webp.
@@ -131,7 +133,7 @@ def serve_image(req: dict, out: Path, seq: int, project: str, dry: bool) -> int:
         if dry:
             print(f"[dry-run] Krea2 would render {target}")
             continue
-        if not krea_image(req, out, stem):
+        if not krea_image(req, out, stem, render_krea):
             return 1
         marker.touch()  # expiry counts from the last Krea render, so one long run never flips back midway
         print(f"BACKEND krea2-turbo for {stem} (not Nano Banana 3; report it as Krea2)")

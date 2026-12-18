@@ -47,5 +47,10 @@ where = ["src"]
 "agentic.tools" = ["notebook_web/*.html", "style_picker_web/*.html", "style_picker_web/*.css", "style_picker_web/*.js"]
 
 [tool.ruff.lint]
-select = ["E9", "F"]
+select = ["E9", "F", "TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# AGENTS.md: no mocks. Use real dependencies, or inject a fake that keeps the real contract.
+"unittest.mock".msg = "Do not mock; use the real dependency or inject a fake that keeps its contract."
+"mock".msg = "Do not mock; use the real dependency or inject a fake that keeps its contract."
 

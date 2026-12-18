@@ -3,7 +3,6 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 from PIL import Image
 
@@ -11,6 +10,7 @@ from agentic.runtime.contracts import ExecutionNode, ExecutionPlan, GoalRequest,
 from agentic.runtime.registry import ToolRegistry
 from agentic.skills.agent_social import AgentSocialSkills
 from agentic.tools.context_services import DiscordHumanReviewService
+from env_override import set_env
 
 
 class HardContractPromptEngine:
@@ -419,8 +419,8 @@ class DiscordHumanReviewServiceTests(unittest.TestCase):
         temp_file.parent.mkdir(parents=True, exist_ok=True)
         Image.new("RGB", (8, 8), "blue").save(temp_file)
         self.addCleanup(temp_file.unlink)
-        with patch.dict("os.environ", {"discord_review_bot_token": "test-token", "discord_review_channel_id": "123"}):
-            return service.review_candidates(text="review text", media_paths=[str(temp_file)], timeout_seconds=30)
+        set_env(self, {"discord_review_bot_token": "test-token", "discord_review_channel_id": "123"})
+        return service.review_candidates(text="review text", media_paths=[str(temp_file)], timeout_seconds=30)
 
     def test_review_candidates_treats_missing_discord_decision_as_failed(self) -> None:
         async def feedback_process(**_kwargs):
