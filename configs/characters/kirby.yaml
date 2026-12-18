@@ -148,16 +148,16 @@ generation:
     require_stereo_audio: true
     analyze_audio: true
   # Seamless gag loop: one reviewed keyframe is both the first and last frame
-  # of an 8 s FL2VA clip (192 frames = 5 + 17 * 11, a valid length; the loop
-  # alone may go below the 10 s floor), so no ending frame or refine step is needed.
+  # of a 10 s FL2VA clip (243 frames = 5 + 17 * 14, the shortest valid length
+  # that reaches 10 s at 24 fps), so no ending frame or refine step is needed.
   native_h3_loop_story:
     storyboard_path: configs/storyboards/native_h3_15s.yaml
-    duration_seconds: 8
+    duration_seconds: 10
     workflow_name: minimax_h3_fl2va
     keyframe_workflow_name: krea2_turbo_hires
     keyframe_candidate_count: 6
     require_human_review: true
-    length: 192
+    length: 243
     frame_rate: 24
     require_audio: true
     require_stereo_audio: true
