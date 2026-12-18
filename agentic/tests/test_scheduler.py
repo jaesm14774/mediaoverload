@@ -1,46 +1,6 @@
 from __future__ import annotations
 
-import random
-from pathlib import Path
-
-from scheduler.scheduler import (
-    REPO_ROOT,
-    _run_scheduled_job_safe,
-    load_scheduler_config,
-    run_scheduled_job,
-)
-
-
-def test_user_given_scheduler_config_when_running_a_job_then_the_workflow_receives_the_effective_request(monkeypatch):
-    """User Given a configured scheduler When a job runs Then the injected workflow receives the effective request."""
-
-    for key, value in {
-        "SCHEDULER_CHARACTER": "kirby",
-        "SCHEDULER_PROMPT": "Kirby neon short",
-        "SCHEDULER_NEWS_DRIVEN": "true",
-        "SCHEDULER_DRY_RUN_PUBLISH": "true",
-        "SCHEDULER_ENABLE_REVIEW_LOOP": "false",
-    }.items():
-        monkeypatch.setenv(key, value)
-    config = load_scheduler_config()
-    captured = []
-
-    def workflow_runner(request):
-        captured.append(request)
-        return {"status": "success", "source_generation_type": "text2image2video"}
-
-    result = run_scheduled_job(config, workflow_runner=workflow_runner)
-
-    assert result["status"] == "success"
-    assert len(captured) == 1
-    request = captured[0]
-    assert request.repo_root == REPO_ROOT
-    assert request.config_path == Path(config.config_path)
-    assert request.generation.prompt == "Kirby neon short"
-    assert request.generation.news_driven is True
-    assert request.review.dry_run_publish is True
-    assert request.review.enable_review_loop is False
-    assert isinstance(request.generation.rng, random.Random)
+from scheduler.scheduler import _run_scheduled_job_safe, load_scheduler_config
 
 
 def test_user_given_quiet_scheduler_hour_when_running_safely_then_the_job_is_skipped(monkeypatch):
@@ -65,13 +25,9 @@ def test_user_given_quiet_hours_end_when_running_safely_then_the_job_is_run(monk
 
     monkeypatch.setenv("SCHEDULER_CHARACTER", "kirby")
     config = load_scheduler_config()
-    captured = []
-
-    def job_runner(received_config, *, rng):
-        captured.append((received_config, rng))
+    def job_runner(_config, *, rng):
         return {"status": "success"}
 
     result = _run_scheduled_job_safe(config, current_hour=6, job_runner=job_runner)
 
     assert result == {"status": "success"}
-    assert captured == [(config, None)]

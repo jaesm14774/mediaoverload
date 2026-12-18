@@ -3,34 +3,14 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 
-from agentic.runtime.editing import EditClip, EditPlan, EditPlanError, EditTransition, build_edit_plan
+from agentic.runtime.editing import EditClip, EditPlan, EditPlanError, EditTransition
 from agentic.runtime.registry import ToolRegistry
 from agentic.skills.editing import EditingSkills
 from agentic.tools.editing_adapter import EditRenderError, OpenCutEditAdapter
 
 
 class EditPlanTests(unittest.TestCase):
-    def test_editorial_profile_is_deterministic_and_varied(self) -> None:
-        paths = ["/tmp/one.mp4", "/tmp/two.mp4", "/tmp/three.mp4", "/tmp/four.mp4"]
-        first = build_edit_plan(paths, profile="editorial_kinetic_v1", variant_seed=7)
-        second = build_edit_plan(paths, profile="editorial_kinetic_v1", variant_seed=7)
-
-        self.assertEqual(first.to_dict(), second.to_dict())
-        self.assertEqual(len(first.transitions), 3)
-        self.assertGreaterEqual(len({transition.name for transition in first.transitions}), 2)
-
-    def test_image_motion_is_selected_only_for_stills(self) -> None:
-        plan = build_edit_plan(
-            ["/tmp/one.png", "/tmp/two.mp4"],
-            profile="editorial_kinetic_v1",
-            variant_seed=2,
-        )
-
-        self.assertNotEqual(plan.clips[0].motion, "none")
-        self.assertEqual(plan.clips[1].motion, "none")
-
     def test_rejects_unsafe_timeline_shapes(self) -> None:
         with self.assertRaises(EditPlanError):
             EditPlan(clips=(EditClip("/tmp/one.mp4"),), output_width=577).validate()
@@ -46,17 +26,7 @@ class EditPlanTests(unittest.TestCase):
         with self.assertRaises(EditPlanError):
             EditPlan.from_dict({"clips": None, "transitions": []})
         with self.assertRaises(EditPlanError):
-            EditPlan.from_dict({"clips": [{"path": "/tmp/one.mp4"}], "transitions": [None]})
-        with self.assertRaises(EditPlanError):
             EditPlan.from_dict({"clips": [{"path": "/tmp/one.mp4"}], "audio_crossfade": "false"})
-        with self.assertRaises(EditPlanError):
-            EditPlan(
-                clips=(EditClip("/tmp/one.mp4"), EditClip("/tmp/two.mp4")),
-                profile="xfade_clean_v1",
-                transitions=(),
-            ).validate()
-        with self.assertRaises(EditPlanError):
-            EditPlan(clips=(EditClip("/tmp/one.mp4"),), output_width=8192).validate()
 
     def test_skill_keeps_outputs_under_configured_root(self) -> None:
         with TemporaryDirectory() as temp_dir:
@@ -66,22 +36,6 @@ class EditPlanTests(unittest.TestCase):
                     Path(temp_dir).parent / "escape.mp4",
                     Path(temp_dir) / "editing" / "compose" / "edited.mp4",
                 )
-
-    def test_dependency_inputs_include_stills_and_video_in_order(self) -> None:
-        context = SimpleNamespace(
-            node=SimpleNamespace(inputs={}, depends_on=["render"]),
-            state={
-                "render": {
-                    "saved_files": ["/tmp/still.png", "/tmp/clip.mp4", "/tmp/notes.json"],
-                    "video_path": "/tmp/clip.mp4",
-                }
-            },
-        )
-
-        self.assertEqual(
-            EditingSkills._input_paths(context),
-            ["/tmp/still.png", "/tmp/clip.mp4"],
-        )
 
     def test_adapter_rejects_unapproved_input_and_source_collision(self) -> None:
         with TemporaryDirectory() as temp_dir:

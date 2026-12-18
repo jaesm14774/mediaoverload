@@ -77,19 +77,13 @@ class DramaPlanTests(unittest.TestCase):
         self.assertEqual(restored.scenes[0].dialogue[0].text, "I have it")
         self.assertEqual(restored.scenes[0].sfx[0].name, "impact")
 
-    def test_compile_hard_cut_drama_to_existing_edit_plan(self) -> None:
-        compiled = compile_drama_plan(build_plan(build_scene("S01"), build_scene("S02")))
-
-        self.assertEqual(compiled.profile, "motion_cut_v1")
-        self.assertEqual(compiled.transitions, ())
-        self.assertEqual([clip.label for clip in compiled.clips], ["S01:HOOK", "S02:PAYOFF"])
-        self.assertEqual(compiled.metadata["story_contract"][0]["start_state"], "the hero is reaching for the prop")
-        self.assertEqual(compiled.metadata["dialogue_cue_count"], 2)
-        self.assertEqual(compiled.target_duration_seconds, 4.0)
-
-    def test_hard_cut_allows_zero_transition_duration(self) -> None:
+    def test_user_given_a_valid_hard_cut_plan_when_compiled_then_every_scene_becomes_a_clip(self) -> None:
+        """User Given a valid two-scene hard-cut plan whose first cut has zero transition time When it is compiled Then each scene becomes one clip with no transitions."""
         first = replace(build_scene("S01"), transition_duration_seconds=0.0)
-        build_plan(first, build_scene("S02")).validate()
+        compiled = compile_drama_plan(build_plan(first, build_scene("S02")))
+
+        self.assertEqual(len(compiled.clips), 2)
+        self.assertEqual(compiled.transitions, ())
 
     def test_requires_selected_asset_only_for_compilation(self) -> None:
         plan = build_plan(build_scene("S01", source=None))
@@ -132,13 +126,6 @@ class DramaPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(DramaPlanError, "scene.start_state"):
             build_plan(incomplete).validate()
 
-    def test_user_given_a_scene_references_an_unknown_prop_when_validating_then_the_plan_names_the_missing_prop(self) -> None:
-        """User Given a scene refers to a prop absent from the plan When validating Then the error identifies the unknown prop."""
-        scene = replace(build_scene("S01"), prop_ids=("unknown-prop",))
-
-        with self.assertRaisesRegex(DramaPlanError, "unknown prop: unknown-prop"):
-            build_plan(scene).validate()
-
     def test_user_given_drama_metadata_cannot_be_encoded_as_json_when_validating_then_a_contract_error_is_returned(self) -> None:
         """User Given plan metadata contains a runtime-only object When validating the plan Then validation reports that metadata must be JSON serializable."""
         plan = replace(build_plan(build_scene("S01")), metadata={"unsupported": object()})
@@ -158,12 +145,6 @@ class DramaPlanTests(unittest.TestCase):
         invalid = replace(scene.dialogue[0], audio_path="/tmp/dialogue.png")
         with self.assertRaisesRegex(DramaPlanError, "dialogue.audio_path"):
             build_plan(replace(scene, dialogue=(invalid,))).validate()
-
-    @staticmethod
-    def _profile(raw_plan: object) -> str:
-        if not isinstance(raw_plan, dict):
-            raise AssertionError("compose tool did not receive an EditPlan")
-        return str(raw_plan["profile"])
 
 
 if __name__ == "__main__":

@@ -9,7 +9,6 @@ import pytest
 
 from agentic.app.character_payload import build_goal_payload_from_character_config
 from agentic.app.character_publishing import (
-    _resolve_publish_prompt,
     collect_media_paths_from_run_result,
 )
 from agentic.assets.registry import AssetRegistry
@@ -149,53 +148,28 @@ def goal(*, seed=610110, members=CAST):
     )
 
 
-def test_user_given_a_cast_and_a_scene_when_series_carousel_runs_then_one_page_per_character_is_packaged_in_the_same_world(
+def test_user_given_a_cast_and_a_scene_when_series_carousel_runs_then_every_member_gets_its_own_page_in_the_same_world(
     tmp_path,
 ):
-    """User Given four group members and one shared world When series_carousel runs Then one page per member is packaged and every page prompt carries the same world."""
+    """User Given four group members and one shared world When series_carousel runs Then one page per member is
+    packaged and published, every page carries the shared world plus only its own member's roster description and
+    moment, and no two pages start from the same seed."""
     planner, runner, provider = runtime(tmp_path, writer_response())
 
-    result = runner.run(planner.build_plan(goal()))
+    result = runner.run(planner.build_plan(goal(seed=610110)))
 
     assert result.status == "success", result.to_dict()
     saved = result.state["package-carousel"]["saved_files"]
     assert len(saved) == len(CAST) and all(Path(path).is_file() for path in saved)
-    assert all(SCENE in payload["prompt"] for payload in provider.payloads)
-
-
-def test_user_given_a_cast_when_series_carousel_runs_then_every_page_shows_its_own_moment_and_the_set_is_not_one_composition(
-    tmp_path,
-):
-    """User Given a writer that gives each member a different moment and spot When series_carousel runs Then each page prompt carries only its own member's moment and the pages do not all sit in one place."""
-    planner, runner, provider = runtime(tmp_path, writer_response())
-
-    result = runner.run(planner.build_plan(goal()))
-
-    assert result.status == "success", result.to_dict()
+    assert collect_media_paths_from_run_result(result.to_dict()) == saved
     prompts = [payload["prompt"] for payload in provider.payloads]
-    for prompt, page in zip(prompts, PAGES, strict=True):
-        assert page["moment"] in prompt
+    for prompt, member, page in zip(prompts, CAST, PAGES, strict=True):
+        assert SCENE in prompt
+        assert identity(member) in prompt and page["moment"] in prompt
+        assert not any(identity(other) in prompt for other in CAST if other is not member)
         assert not any(other["moment"] in prompt for other in PAGES if other is not page)
-    placements = [item["placement"] for item in result.state["series-prompts"]["prompt_sets"]]
-    assert len(set(placements)) > 1 and placements.count("center") <= 1
-
-
-def test_user_given_a_roster_with_verified_descriptions_when_series_carousel_runs_then_every_page_carries_its_own_roster_description_unchanged(
-    tmp_path,
-):
-    """User Given members whose roster says Waddle Dee has no mouth and Magolor has no feet When series_carousel runs Then each page prompt carries that member's roster description word for word, and no other member's."""
-    planner, runner, provider = runtime(tmp_path, writer_response())
-
-    result = runner.run(planner.build_plan(goal()))
-
-    assert result.status == "success", result.to_dict()
-    prompts = [payload["prompt"] for payload in provider.payloads]
-    for prompt, member in zip(prompts, CAST, strict=True):
-        assert identity(member) in prompt
-        assert member["name"] in prompt
-        assert not any(
-            identity(other) in prompt for other in CAST if other is not member
-        )
+    seeds = [payload["seed"] for payload in provider.payloads]
+    assert seeds[0] == 610110 and len(set(seeds)) == len(CAST)
 
 
 def test_user_given_a_member_without_a_roster_description_when_series_carousel_runs_then_the_run_fails_before_any_page_is_rendered(
@@ -212,92 +186,27 @@ def test_user_given_a_member_without_a_roster_description_when_series_carousel_r
     assert provider.payloads == []
 
 
-def test_user_given_a_scene_when_the_writer_is_briefed_then_it_sees_every_member_description():
-    """User Given a cast whose members differ in mouth and feet When the scene is requested Then the writer is shown every member's description."""
-    manager = ScriptedLLMManager([writer_response()], repeat_last=True)
-    engine = LLMPromptEngine(mode="llm", manager=manager)
-
-    engine.build_series_template(goal(), [dict(member) for member in CAST])
-
-    briefing = json.dumps(
-        [request["messages"] for request in manager.text_model.requests], ensure_ascii=False
-    )
-    assert all(identity(member) in briefing for member in CAST)
-
-
-def test_user_given_a_news_happening_when_the_scene_is_requested_then_the_writer_is_briefed_on_the_source_mapping():
-    """User Given a run whose scene came from a news happening When the series scene is requested Then the writer sees that happening's source mapping and not only the finished scene text."""
-    manager = ScriptedLLMManager([writer_response()], repeat_last=True)
-    engine = LLMPromptEngine(mode="llm", manager=manager)
-    news_goal = goal()
-    news_goal.constraints["news_source_anchors"] = [
-        {"source_excerpt": "rain kept falling", "visual_mapping": "keeps dancing as the rain keeps falling"}
-    ]
-
-    engine.build_series_template(news_goal, [dict(member) for member in CAST])
-
-    briefing = json.dumps(
-        [request["messages"] for request in manager.text_model.requests], ensure_ascii=False
-    )
-    assert "keeps dancing as the rain keeps falling" in briefing
-
-
-def test_user_given_a_finished_series_when_it_is_published_then_every_page_goes_out_and_the_copy_is_briefed_on_the_whole_cast(
-    tmp_path,
-):
-    """User Given a finished series When it goes to publish review Then every page is a publish candidate and the caption brief names each cast member instead of only the lead."""
-    planner, runner, _ = runtime(tmp_path, writer_response())
-    result = runner.run(planner.build_plan(goal()))
-    assert result.status == "success", result.to_dict()
-    data = result.to_dict()
-
-    assert collect_media_paths_from_run_result(data) == result.state["package-carousel"]["saved_files"]
-    brief, source = _resolve_publish_prompt(data, fallback_prompt="Kirby falls asleep")
-    assert source == "series_carousel"
-    assert all(member["name"] in brief for member in CAST)
-    assert all(page["moment"] in brief for page in PAGES)
-
-
-def test_user_given_a_requested_seed_when_a_series_renders_then_each_page_gets_its_own_seed_from_it(
-    tmp_path,
-):
-    """User Given a requested seed When the series renders Then the first page uses it and no two pages start from the same noise, so their compositions can differ."""
-    planner, runner, provider = runtime(tmp_path, writer_response())
-
-    result = runner.run(planner.build_plan(goal(seed=610110)))
-
-    assert result.status == "success", result.to_dict()
-    seeds = [payload["seed"] for payload in provider.payloads]
-    assert seeds[0] == 610110 and len(set(seeds)) == len(CAST)
-
-
 @pytest.mark.parametrize(
     "response",
     [
         writer_response(scene=""),
         writer_response(scene="Kirby sleeps in the bed under a star blanket."),
         writer_response(pages=PAGES[:3]),
-        writer_response(pages=PAGES[::-1]),
         writer_response(pages=with_page(0, moment="Magolor hugs a pillow.")),
-        writer_response(pages=with_page(0, moment="A pink creature naps.")),
+        writer_response(pages=with_page(3, moment="Waddle Dee holds a striped parasol.")),
         writer_response(pages=with_page(1, placement="somewhere nice")),
-        writer_response(pages=[{**page, "placement": "center"} for page in PAGES]),
         writer_response(pages=[{**page, "placement": "left"} for page in PAGES]),
         writer_response(scene="A small wooden bed under {character} and a round moon window."),
-        writer_response(pages=with_page(3, moment="Waddle Dee holds a striped parasol.")),
     ],
     ids=[
         "empty-scene",
         "scene-names-a-member",
         "member-without-a-page",
-        "pages-out-of-cast-order",
         "moment-about-another-member",
-        "moment-never-names-its-member",
+        "moment-names-a-member-by-a-shorter-name",
         "unknown-placement",
-        "everyone-centred",
         "everyone-in-one-spot",
         "leftover-template-slot",
-        "moment-names-a-member-by-a-shorter-name",
     ],
 )
 def test_user_given_a_series_that_cannot_be_drawn_when_the_scene_is_written_then_the_run_fails_before_any_page_is_rendered(
@@ -351,23 +260,21 @@ def test_user_given_a_group_when_the_cast_is_chosen_then_the_primary_leads_and_e
         assert len(set(names)) == 4 and set(names) <= {member["name"] for member in group}
 
 
-@pytest.mark.parametrize("page_count", [1, 11])
-def test_user_given_a_page_count_a_carousel_cannot_hold_when_the_cast_is_chosen_then_it_fails_clearly(
-    page_count,
-):
+def test_user_given_a_page_count_a_carousel_cannot_hold_when_the_cast_is_chosen_then_it_fails_clearly():
     """User Given a page count outside what social carousels hold When the cast is chosen Then selection fails and says why."""
     group = [{"name": f"Member {index}", "status": 1, "weight": 1.0} for index in range(12)]
 
     with pytest.raises(ValueError, match="page count"):
-        select_series_members(group, primary="Member 0", page_count=page_count, rng=random.Random(0))
+        select_series_members(group, primary="Member 0", page_count=11, rng=random.Random(0))
 
 
-def test_user_given_a_roster_that_lists_a_name_twice_when_the_cast_is_chosen_then_no_member_appears_twice():
-    """User Given a group roster with a duplicated name When a cast is chosen Then every page still has a different character."""
+def test_user_given_a_roster_with_duplicate_retired_and_zero_weight_members_when_the_cast_is_chosen_then_only_distinct_active_members_appear():
+    """User Given a group roster with a duplicated name, a retired member and a zero-weight member When a cast is
+    chosen Then every page has a different character and the retired and zero-weight members are never cast."""
     group = [
         {"name": name, "status": 1, "weight": 1.0}
         for name in ("Kirby", "Waddle Dee", "Waddle Dee", "Meta Knight", "Meta Knight", "King Dedede")
-    ]
+    ] + [{"name": "Retired", "status": 0, "weight": 1.0}, {"name": "Benched", "status": 1, "weight": 0}]
 
     for seed in range(20):
         names = [
@@ -377,6 +284,7 @@ def test_user_given_a_roster_that_lists_a_name_twice_when_the_cast_is_chosen_the
             )
         ]
         assert len(set(names)) == 4
+        assert not {"Retired", "Benched"} & set(names)
 
 
 def test_user_given_a_group_smaller_than_the_page_count_when_the_cast_is_chosen_then_it_fails_clearly():
@@ -417,7 +325,6 @@ def test_user_given_a_kirby_group_when_series_carousel_is_requested_then_the_goa
         )
     )
 
-    assert payload["media_type"] == "carousel"
     members = payload["constraints"]["series_members"]
     assert members[0]["name"] == "Kirby"
     assert len({member["name"] for member in members}) == len(members) == payload["routing"]["count_plan"]["image_count"]

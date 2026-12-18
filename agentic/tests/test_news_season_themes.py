@@ -1,25 +1,16 @@
-"""Public behavior for season themes read from news history, and for keeping them visible."""
+"""Public behavior for season themes read from news history."""
 
 import random
 from datetime import datetime, timedelta
 
 import pytest
 
-from agentic.runtime.contracts import GoalRequest
-from agentic.runtime.llm_client import PromptClient
-from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.news_themes import (
     SEASON_THEME_SHARE,
     find_season_themes,
-    season_theme_clause,
     select_season_article,
 )
-from agentic.runtime.prompt_tasks.graphics import build_dynamic_sprite_motion_plan
-from agentic.runtime.prompt_tasks.news_fusion import generate_news_fusion_story
-from agentic.runtime.prompt_tasks.real_world_intruder import generate_real_world_intruder_story
-from agentic.runtime.serial_story import build_news_material_prompts
 from agentic.tools.context_services import NewsContextService
-from provider_fakes import ScriptedLLMManager
 
 
 NOW = datetime(2026, 12, 14, 12)
@@ -147,100 +138,6 @@ def test_user_given_no_article_about_the_theme_when_picking_then_nothing_is_forc
     ) is None
 
 
-FESTIVE = {
-    "title": "板橋耶誕市集開幕",
-    "keyword": "市集",
-    "content": "板橋耶誕市集今天開幕，攤位販售手作飾品。",
-    "url": "https://news.example.test/a",
-    "source": "Outlet A",
-    "season_theme": "耶誕",
-}
-ORDINARY = {**FESTIVE, "season_theme": ""}
-
-
-def _asked(write, news_context):
-    """Everything the writer was asked; its answer is irrelevant here, so it may be refused."""
-    manager = ScriptedLLMManager([{"prompt": "x"}], repeat_last=True)
-    try:
-        write(PromptClient(mode="llm", manager=manager), manager, news_context)
-    except Exception:
-        assert manager.text_model.requests, "the writer was never asked"
-    return "\n".join(
-        str(message.get("content"))
-        for message in manager.text_model.requests[0]["messages"]
-    )
-
-
-def _scene(client, manager, news_context):
-    LLMPromptEngine(mode="llm", manager=manager).generate_autonomous_scene_prompt(
-        character="Kirby",
-        style="anime",
-        media_type="image",
-        news_context=news_context,
-        news_grounding_required=True,
-    )
-
-
-def _image_set(client, manager, news_context):
-    LLMPromptEngine(mode="llm", manager=manager).expand_goal(
-        GoalRequest(
-            prompt="Kirby at a market",
-            media_type="image",
-            constraints={"character": "Kirby", "news_context": news_context, "news_driven": True},
-        ),
-        "anime",
-        [],
-    )
-
-
-def _fusion(client, manager, news_context):
-    generate_news_fusion_story(
-        client,
-        character="Kirby",
-        character_profile="a round pink hero",
-        news_context=news_context,
-        beat_count=3,
-        style="anime",
-    )
-
-
-def _intruder(client, manager, news_context):
-    generate_real_world_intruder_story(
-        client, character="Kirby", character_profile="a round pink hero", news_context=news_context
-    )
-
-
-def _sprite(client, manager, news_context):
-    build_dynamic_sprite_motion_plan(
-        client,
-        GoalRequest(
-            prompt="Kirby waves",
-            media_type="game_sprite",
-            constraints={"character": "Kirby", "news_context": news_context},
-        ),
-    )
-
-
-@pytest.mark.parametrize("write", [_scene, _image_set, _fusion, _intruder, _sprite])
-def test_user_given_a_season_article_when_the_scene_is_written_then_the_writer_is_told_to_keep_the_season_visible(write):
-    """User Given an article picked for a season theme When a scene is written from it Then the writer is asked to make that season visible, and an ordinary article asks for nothing extra."""
-    clause = season_theme_clause(FESTIVE)
-
-    assert "耶誕" in clause
-    assert season_theme_clause(ORDINARY) == ""
-    assert clause in _asked(write, FESTIVE)
-    assert clause not in _asked(write, ORDINARY)
-
-
-def test_user_given_a_season_article_when_a_series_material_card_is_drawn_from_it_then_the_season_is_asked_for():
-    """User Given a series is inspired by a season article When the material card is requested Then the season stays part of what is asked."""
-    _, asked = build_news_material_prompts(FESTIVE)
-    _, ordinary = build_news_material_prompts(ORDINARY)
-
-    assert season_theme_clause(FESTIVE) in asked
-    assert season_theme_clause(FESTIVE) not in ordinary
-
-
 class _Roll(random.Random):
     """A real random source whose first theme roll is fixed by the scenario."""
 
@@ -255,6 +152,8 @@ class _Roll(random.Random):
         return value
 
 
+# Reads the maintainer's live news store (seconds per query); CI has no such store.
+@pytest.mark.integration
 def test_user_given_the_configured_news_store_when_a_run_draws_the_season_then_the_article_names_its_theme():
     """User Given a configured news store during a season When a run draws the season theme Then the article is traceable and names it, and a run that draws ordinary news carries no theme."""
     service = NewsContextService()

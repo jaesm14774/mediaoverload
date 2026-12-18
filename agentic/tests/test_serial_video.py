@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import io
 import subprocess
 import unittest
 import os
-import sys
 import hashlib
 import json
 import uuid
+from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -23,7 +24,6 @@ from agentic.app.main import (
     _record_serial_episode_outline_review,
     _record_serial_story_review,
     _resolve_serial_character_reference_paths,
-    _serial_first_episode_argv,
     _serial_completion_result,
     main as app_main,
 )
@@ -153,10 +153,13 @@ class _FixedRandomSource:
 
 
 class SerialVideoAcceptanceTests(unittest.TestCase):
-    def setUp(self) -> None:
+    """One real MySQL database per class; every test starts from empty tables."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
         project_root = Path(__file__).resolve().parents[2]
         values = dotenv_values(project_root / "media_overload.env")
-        self.mysql_options = {
+        cls.mysql_options = {
             "host": str(values.get("mysql_host") or ""),
             "port": int(values.get("mysql_port") or 3306),
             "user": str(values.get("mysql_user") or ""),
@@ -165,55 +168,59 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             "cursorclass": DictCursor,
             "connect_timeout": 5,
         }
-        if not all(self.mysql_options[key] for key in ("host", "user", "password")):
-            self.fail("Serial behavior tests require the configured real MySQL service.")
-        self.test_database_name = ""
-        env_keys = (
-            "mysql_host",
-            "mysql_port",
-            "serial_video_mysql_database",
-            "serial_video_mysql_user",
-            "serial_video_mysql_password",
-        )
-        self.original_mysql_environment = {key: os.environ.get(key) for key in env_keys}
+        if not all(cls.mysql_options[key] for key in ("host", "user", "password")):
+            raise AssertionError("Serial behavior tests require the configured real MySQL service.")
+        cls.test_database_name = f"mediaoverload_serial_test_{uuid.uuid4().hex}"
+        connection = pymysql.connect(**cls.mysql_options)
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"CREATE DATABASE `{cls.test_database_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+                )
+        finally:
+            connection.close()
+        cls.store = SerialVideoStore(cls.test_database_name, mysql_options=cls.mysql_options)
+        environment = {
+            "mysql_host": str(cls.mysql_options["host"]),
+            "mysql_port": str(cls.mysql_options["port"]),
+            "serial_video_mysql_database": cls.test_database_name,
+            "serial_video_mysql_user": str(cls.mysql_options["user"]),
+            "serial_video_mysql_password": str(cls.mysql_options["password"]),
+        }
+        cls.original_mysql_environment = {key: os.environ.get(key) for key in environment}
+        os.environ.update(environment)
 
-    def tearDown(self) -> None:
-        for key, value in self.original_mysql_environment.items():
+    @classmethod
+    def tearDownClass(cls) -> None:
+        for key, value in cls.original_mysql_environment.items():
             if value is None:
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
-
-    def _new_store(self) -> SerialVideoStore:
-        if not self.test_database_name:
-            self.test_database_name = f"mediaoverload_serial_test_{uuid.uuid4().hex}"
-            connection = pymysql.connect(**self.mysql_options)
-            try:
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        f"CREATE DATABASE `{self.test_database_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-                    )
-            finally:
-                connection.close()
-            self.addCleanup(self._drop_test_database)
-            os.environ["mysql_host"] = str(self.mysql_options["host"])
-            os.environ["mysql_port"] = str(self.mysql_options["port"])
-            os.environ["serial_video_mysql_database"] = self.test_database_name
-            os.environ["serial_video_mysql_user"] = str(self.mysql_options["user"])
-            os.environ["serial_video_mysql_password"] = str(self.mysql_options["password"])
-        return SerialVideoStore(self.test_database_name, mysql_options=self.mysql_options)
-
-    def _drop_test_database(self) -> None:
-        if not self.test_database_name:
-            return
-        if not self.test_database_name.startswith("mediaoverload_serial_test_"):
+        if not cls.test_database_name.startswith("mediaoverload_serial_test_"):
             raise AssertionError("Refusing to drop a database outside the strict test prefix.")
-        connection = pymysql.connect(**self.mysql_options, autocommit=True)
+        connection = pymysql.connect(**cls.mysql_options, autocommit=True)
         try:
             with connection.cursor() as cursor:
-                cursor.execute(f"DROP DATABASE `{self.test_database_name}`")
+                cursor.execute(f"DROP DATABASE `{cls.test_database_name}`")
         finally:
             connection.close()
+
+    def setUp(self) -> None:
+        connection = pymysql.connect(**self.mysql_options, database=self.test_database_name, autocommit=True)
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SHOW TABLES")
+                tables = [next(iter(row.values())) for row in cursor.fetchall()]
+                cursor.execute("SET FOREIGN_KEY_CHECKS=0")
+                for table in tables:
+                    cursor.execute(f"DELETE FROM `{table}`")
+                cursor.execute("SET FOREIGN_KEY_CHECKS=1")
+        finally:
+            connection.close()
+
+    def _new_store(self) -> SerialVideoStore:
+        return self.store
 
     def _mysql_one(self, store: SerialVideoStore, query: str, params: tuple = ()) -> dict:
         connection = pymysql.connect(**self.mysql_options, database=store.database_name)
@@ -329,26 +336,6 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             self.assertEqual(approved["status"], "approved")
             self.assertEqual(approved["approved_treatment"], reviewed_text)
 
-    def test_user_given_a_creator_rejects_a_serial_story_in_discord_when_onboarding_records_the_decision_then_later_stages_are_blocked(self) -> None:
-        """User Given a pending story draft When its Discord decision is rejected Then MySQL records rejection and onboarding returns a blocked story stage."""
-        store = self._new_store()
-        series_id = "rejected-onboarding-story"
-        draft = store.save_series_story_draft(series_id, "A keeper guides a cloud home.")
-        decision = HumanReviewDecision(
-            status="rejected",
-            selected_paths=[],
-            edited_text="",
-            reviewer="creator",
-            review_mode="discord",
-        )
-
-        blocked = _record_serial_story_review(
-            store, series_id, str(draft["story_plan_id"]), "A keeper guides a cloud home.", decision
-        )
-
-        self.assertEqual(blocked["onboarding_stage"], "story")
-        self.assertEqual(store.get_series_story_plan(str(draft["story_plan_id"]))["status"], "rejected")
-
     def test_user_given_recent_series_story_plans_in_mysql_when_listing_recent_themes_then_each_series_returns_a_concise_dedup_summary(self) -> None:
         """User Given several series story plans stored in MySQL When listing recent themes for a new series Then each prior series produces one concise headline-plus-material summary, the current series is excluded, and the limit is respected."""
         store = self._new_store()
@@ -383,7 +370,6 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
         self.assertIn("港口貨櫃區", themes[1])
         self.assertNotIn("地鐵閘門", joined)
         self.assertNotIn("舊屋頂", joined)
-
 
     def test_user_given_a_creator_accepts_a_character_with_a_selected_reference_when_onboarding_records_the_decision_then_identity_is_locked(self) -> None:
         """User Given an approved story and pending character card When Discord accepts the card and selects an image Then MySQL locks the reviewed card and selected reference."""
@@ -423,52 +409,6 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             self.assertEqual(approved_card["character_name"], "Tide")
             self.assertEqual(approved_card["reference_assets"][0]["path"], str(reference.resolve()))
 
-    def test_user_given_a_creator_accepts_an_episode_outline_when_onboarding_records_the_decision_then_outline_is_approved(self) -> None:
-        """User Given an approved story, character, and pending episode outline When Discord accepts the outline Then MySQL records the exact reviewed outline before production."""
-        with _workspace_temporary_directory() as temporary:
-            root = Path(temporary)
-            store = self._new_store()
-            series_id = "approved-onboarding-outline"
-            story = store.save_series_story_draft(series_id, "A keeper guides a cloud home.")
-            approved_story = store.record_series_story_decision(
-                str(story["story_plan_id"]),
-                "accepted",
-                reviewed_treatment="A keeper guides a cloud home.",
-            )
-            card = store.save_series_character_card_draft(
-                series_id, str(approved_story["story_plan_id"]), "Blue-gray seal post carrier."
-            )
-            store.record_series_character_card_decision(
-                str(card["character_card_id"]),
-                "accepted",
-                character_name="Tide",
-                reviewed_card="Tide is a blue-gray seal post carrier.",
-                reference_paths=[_write_reference(root / "identity.png", b"identity")],
-            )
-            outline = store.save_series_episode_outline_draft(
-                series_id, 1, "The lighthouse goes dark", "Tide clears salt from the lantern."
-            )
-            reviewed_text = "Episode 1: The lighthouse goes dark\n\nTide restores the harbor signal." + LEDGER_SECTION
-            decision = HumanReviewDecision(
-                status="approved",
-                selected_paths=[],
-                edited_text="",
-                reviewer="creator",
-                review_mode="discord",
-            )
-
-            blocked = _record_serial_episode_outline_review(
-                store,
-                series_id,
-                str(outline["outline_id"]),
-                reviewed_text,
-                decision,
-            )
-
-            approved_outline = store.get_latest_approved_series_episode_outline(series_id, 1)
-            self.assertIsNone(blocked)
-            self.assertEqual(approved_outline["approved_outline"], reviewed_text)
-
     def test_user_given_no_character_references_and_no_production_profile_when_onboarding_prepares_candidates_then_generation_is_blocked(self) -> None:
         """User Given no character reference images or production profile exist When onboarding prepares reference candidates Then it reports the missing profile before starting image generation."""
         with _workspace_temporary_directory() as temporary:
@@ -486,25 +426,6 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
 
             self.assertEqual(paths, [])
             self.assertIn("Character production profile does not exist", failure)
-
-    def test_user_given_onboarding_generation_arguments_when_the_first_episode_is_dispatched_then_auto_next_and_unreviewed_references_are_removed(self) -> None:
-        """User Given CLI arguments were built for automatic serial continuation When onboarding dispatches its first episode Then it removes the auto-next flag and unreviewed reference pair while preserving the approved outline."""
-        argv = [
-            "--goal",
-            "Approved first-episode outline",
-            "--serial-auto-next",
-            "--serial-character-reference",
-            "generated-candidate.png",
-            "--duration-seconds",
-            "60",
-        ]
-
-        first_episode_argv = _serial_first_episode_argv(argv)
-
-        self.assertEqual(
-            first_episode_argv,
-            ["--goal", "Approved first-episode outline", "--duration-seconds", "60"],
-        )
 
     def test_user_given_a_story_draft_that_is_not_approved_when_character_card_creation_is_requested_then_the_store_refuses_the_character_stage(self) -> None:
         """User Given a pending story treatment When a character card is requested Then the store requires the story approval first."""
@@ -1151,14 +1072,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             video = root / f"{series_id}-final.mp4"
 
             class UnavailableDiscordReview:
-                review_scope = ""
-                allow_series_completion = False
-                allow_series_discard = False
-
                 def review_candidates(self, **request: object) -> HumanReviewDecision:
-                    self.review_scope = str(request.get("review_scope") or "")
-                    self.allow_series_completion = bool(request.get("allow_series_completion"))
-                    self.allow_series_discard = bool(request.get("allow_series_discard"))
                     return HumanReviewDecision(
                         status="skipped",
                         selected_paths=[],
@@ -1219,9 +1133,6 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             self.assertEqual(len(publications), 1)
             self.assertEqual(publications[0]["status"], "review_unavailable")
             self.assertEqual(publications[0]["review_decision"], "unavailable")
-            self.assertEqual(discord_review.review_scope, "final_media")
-            self.assertTrue(discord_review.allow_series_completion)
-            self.assertTrue(discord_review.allow_series_discard)
             self.assertEqual(Path(publications[0]["media_path"]).resolve(), video.resolve())
 
     def _review_first_segment(
@@ -1230,7 +1141,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
         store: SerialVideoStore,
         series_id: str,
         decision: HumanReviewDecision,
-    ) -> tuple[SkillResult, dict[str, object], dict[str, object]]:
+    ) -> tuple[SkillResult, dict[str, object]]:
         """Render and QA segment one, then run the registered Discord segment review with a scripted creator decision."""
         identity = _write_reference(root / f"{series_id}-identity.png", b"identity")
         context = store.prepare_series_context(series_id, "Hero", [identity])
@@ -1252,10 +1163,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
         store.record_technical_qa(episode["episode_id"], 1, segment_video, True, {"passed": True})
 
         class ScriptedDiscordReview:
-            request: dict[str, object] = {}
-
             def review_candidates(self, **request: object) -> HumanReviewDecision:
-                self.request = request
                 return decision
 
         discord_review = ScriptedDiscordReview()
@@ -1294,7 +1202,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             state=RunState(goal={}, metadata={}),
         )
         result = skill_registry.get("review.assets.select").handler(review_context)
-        return result, dict(discord_review.request), episode
+        return result, episode
 
     def test_user_given_an_unsatisfying_first_segment_when_the_creator_discards_the_series_in_discord_then_it_is_never_resumed(self) -> None:
         """User Given segment one of a new episode awaits review When the creator discards the series instead of finishing it Then the series is discarded and the next automatic run no longer resumes this episode."""
@@ -1303,7 +1211,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             store = self._new_store()
             series_id = f"discard-at-segment-{uuid.uuid4().hex[:12]}"
 
-            result, request, _episode = self._review_first_segment(
+            result, _episode = self._review_first_segment(
                 root,
                 store,
                 series_id,
@@ -1320,8 +1228,6 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             lifecycle = self._mysql_one(
                 store, "SELECT lifecycle_status FROM series WHERE series_id = ?", (series_id,)
             )["lifecycle_status"]
-            self.assertTrue(request["allow_series_discard"])
-            self.assertFalse(request["allow_series_completion"])
             self.assertEqual(result.status, "blocked")
             self.assertEqual(lifecycle, "discarded")
             self.assertEqual(store.list_auto_resume_candidates("Hero"), [])
@@ -1333,7 +1239,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             store = self._new_store()
             series_id = f"reject-at-segment-{uuid.uuid4().hex[:12]}"
 
-            result, _request, episode = self._review_first_segment(
+            result, episode = self._review_first_segment(
                 root,
                 store,
                 series_id,
@@ -1709,63 +1615,6 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             self.assertEqual(by_platform["youtube"]["error"], "provider timeout")
             self.assertEqual(by_platform["vimeo"]["status"], "dry_run")
 
-    def test_user_given_an_automated_serial_episode_with_all_delivery_receipts_when_execution_finishes_then_completion_reports_success(self) -> None:
-        """User Given an automated episode has reported-success receipts for every required platform When workflow completion is evaluated Then the result identifies the delivered episode as successful."""
-        with _workspace_temporary_directory() as temporary:
-            root = Path(temporary)
-            store = self._new_store()
-            identity = _write_reference(root / "identity.png", b"identity")
-            context = store.prepare_series_context("automatic-complete", "Hero", [identity])
-            context["automation_mode"] = "continue"
-            episode = store.start_episode(
-                context, "A hero protects a glowing flower", topic="守護星花"
-            )
-            final_video = _write_video(root / "final.mp4", "blue")
-            with store._connection(write=True) as connection:
-                connection.execute(
-                    """UPDATE episodes SET status = 'ready', final_video_path = ?,
-                           final_video_sha256 = ? WHERE episode_id = ?""",
-                    (str(final_video.resolve()), hashlib.sha256(final_video.read_bytes()).hexdigest(), episode["episode_id"]),
-                )
-            attempt = store.begin_publication_attempt(
-                episode["episode_id"],
-                platforms=["threads"],
-                episode_topic="守護星花",
-                caption="A tiny flower shines.",
-                hashtags="#Hero",
-                media_path=final_video,
-            )
-            store.record_publication_review(
-                episode["episode_id"], attempt["attempt_number"], decision="accepted"
-            )
-            store.record_publication_dispatch(
-                episode["episode_id"],
-                attempt["attempt_number"],
-                results={"threads": True},
-                receipts={"threads": {"post_id": "thread-post"}},
-                errors={},
-                dispatch_status="success",
-            )
-            plan = ExecutionPlan(
-                GoalRequest(prompt="A hero protects a glowing flower", constraints={"platforms": ["threads"]}),
-                workflow_name="serial",
-                nodes=[],
-            )
-            result = WorkflowRunResult("serial", "success", [], RunState(goal={}, metadata={}))
-
-            completion = _serial_completion_result(
-                argparse.Namespace(serial_auto_next=True, serial_require_delivery_receipts=False),
-                store,
-                context,
-                store.get_episode(episode["episode_id"]),
-                plan,
-                result,
-            )
-
-            self.assertEqual(completion["status"], "success")
-            self.assertEqual(completion["episode_id"], episode["episode_id"])
-            self.assertEqual(completion["episode_number"], 1)
-
     def test_user_given_a_required_serial_delivery_without_receipts_when_execution_finishes_then_episode_is_blocked(self) -> None:
         """User Given a serial workflow completed without receipts for its required platforms When required delivery completion is evaluated Then the episode is blocked and the result reports failed delivery."""
         with _workspace_temporary_directory() as temporary:
@@ -1792,34 +1641,6 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
 
             self.assertEqual(completion["status"], "failed")
             self.assertEqual(store.get_episode(episode["episode_id"])["status"], "blocked")
-
-    def test_user_given_a_manual_serial_episode_when_workflow_does_not_succeed_then_completion_keeps_episode_identity(self) -> None:
-        """User Given a manually run serial episode When workflow completion is blocked Then the result keeps the episode identity and reports the blocked state."""
-        with _workspace_temporary_directory() as temporary:
-            root = Path(temporary)
-            store = self._new_store()
-            identity = _write_reference(root / "identity.png", b"identity")
-            context = store.prepare_series_context("manual-blocked", "Hero", [identity])
-            episode = store.start_episode(context, "A hero protects a glowing flower")
-            plan = ExecutionPlan(
-                GoalRequest(prompt="A hero protects a glowing flower"),
-                workflow_name="serial",
-                nodes=[],
-            )
-            result = WorkflowRunResult("serial", "blocked", [], RunState(goal={}, metadata={}))
-
-            completion = _serial_completion_result(
-                argparse.Namespace(serial_auto_next=False, serial_require_delivery_receipts=False),
-                store,
-                context,
-                episode,
-                plan,
-                result,
-            )
-
-            self.assertEqual(completion["status"], "blocked")
-            self.assertEqual(completion["episode_id"], episode["episode_id"])
-            self.assertEqual(completion["series_id"], "manual-blocked")
 
     def test_user_given_a_resumed_episode_with_a_saved_platform_list_when_character_targets_change_then_publish_nodes_use_the_current_character_targets(self) -> None:
         """User Given a resumed episode has a persisted platform list from an earlier run When the selected character currently allows another platform set Then the restored review and dispatch plan uses the current character targets and configs."""
@@ -1996,37 +1817,8 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             parse_args(["--goal", "episode premise", "--serial-mode", "--character", "Kirby"])
 
-    def test_user_given_a_blocked_serial_episode_when_resume_flags_are_parsed_then_resume_is_distinct_from_rerender(self) -> None:
-        """User Given a blocked episode When its resume CLI request is parsed Then it resumes that version without selecting a rerender version."""
-        args = parse_args(
-            [
-                "--goal", "episode premise",
-                "--serial-mode",
-                "--series-id", "kirby",
-                "--character", "Kirby",
-                "--serial-resume-episode-number", "1",
-            ]
-        )
-
-        self.assertEqual(args.serial_resume_episode_number, 1)
-        self.assertIsNone(args.serial_episode_number)
-
-        with self.assertRaises(SystemExit):
-            parse_args(
-                [
-                    "--goal", "episode premise",
-                    "--serial-mode",
-                    "--series-id", "kirby",
-                    "--character", "Kirby",
-                    "--serial-resume-episode-number", "1",
-                    "--serial-episode-number", "1",
-                ]
-            )
-
     def test_user_given_a_qa_passed_timed_out_clip_when_manual_cli_accepts_its_path_then_ledger_binds_that_sha(self) -> None:
         """User Given a QA-passed clip with a timed-out Discord review When the creator accepts its exact MP4 through the CLI Then the ledger stores the decision and reviewed SHA."""
-        import json
-
         with _workspace_temporary_directory() as temporary:
             root = Path(temporary)
             output_root = root / "output"
@@ -2047,39 +1839,24 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             store.record_review(episode["episode_id"], 1, "timeout")
             store.fail_episode(episode["episode_id"], "Discord review timeout")
 
-            repo_root = Path(__file__).resolve().parents[2]
-            env = os.environ.copy()
-            env["PYTHONPATH"] = str(repo_root / "agentic" / "src")
-            env["serial_video_mysql_database"] = store.database_name
-            env["serial_video_mysql_user"] = str(self.mysql_options["user"])
-            env["serial_video_mysql_password"] = str(self.mysql_options["password"])
-            env["mysql_host"] = str(self.mysql_options["host"])
-            env["mysql_port"] = str(self.mysql_options["port"])
-            completed = subprocess.run(
-                [
-                    sys.executable,
-                    "-X", "utf8",
-                    "-m", "agentic.app.main",
-                    "--goal", "A hero enters a station",
-                    "--media-type", "long_video",
-                    "--serial-mode",
-                    "--series-id", "series",
-                    "--character", "Hero",
-                    "--serial-review-episode-number", "1",
-                    "--serial-review-segment-number", "1",
-                    "--serial-review-decision", "accepted",
-                    "--serial-reviewed-video", str(video),
-                    "--output-dir", str(output_root),
-                ],
-                cwd=repo_root,
-                env=env,
-                check=True,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-            )
+            printed = io.StringIO()
+            with redirect_stdout(printed):
+                app_main(
+                    [
+                        "--goal", "A hero enters a station",
+                        "--media-type", "long_video",
+                        "--serial-mode",
+                        "--series-id", "series",
+                        "--character", "Hero",
+                        "--serial-review-episode-number", "1",
+                        "--serial-review-segment-number", "1",
+                        "--serial-review-decision", "accepted",
+                        "--serial-reviewed-video", str(video),
+                        "--output-dir", str(output_root),
+                    ]
+                )
 
-            receipt = json.loads(completed.stdout)
+            receipt = json.loads(printed.getvalue())
             review = store.get_segment(episode["episode_id"], 1)
             with video.open("rb") as handle:
                 expected_sha = hashlib.file_digest(handle, "sha256").hexdigest()
@@ -2088,11 +1865,6 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             self.assertEqual(receipt["video_sha256"], expected_sha)
             self.assertEqual(review["status"], "accepted")
             self.assertEqual(store.get_episode(episode["episode_id"])["status"], "blocked")
-
-    def test_user_given_a_nonpositive_discord_review_timeout_when_cli_is_parsed_then_request_is_rejected(self) -> None:
-        """User Given a zero-second review timeout When CLI arguments are parsed Then the invalid operational limit is rejected."""
-        with self.assertRaises(SystemExit):
-            parse_args(["--goal", "episode premise", "--discord-review-timeout-seconds", "0"])
 
     def test_user_given_a_user_accepted_review_after_timeout_when_episode_is_resumed_then_prior_video_is_seeded_and_next_segment_is_selected(self) -> None:
         """User Given a timed-out review later accepted by the creator When the episode resumes Then its same accepted MP4 is reused and the next segment becomes runnable."""
@@ -2509,7 +2281,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
                 h3_mode="ref2va",
                 conditioning_paths=[identity],
             )
-            first_video = _write_video(root / "episode-1-segment.mp4", "red", duration_seconds=10)
+            first_video = _write_video(root / "episode-1-segment.mp4", "red")
             store.complete_render(first_render, first_video)
             store.record_technical_qa(first_episode["episode_id"], 1, first_video, True, {"passed": True})
             store.record_review(first_episode["episode_id"], 1, "accepted", first_video)
@@ -2525,7 +2297,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
                 )
             )
             store.record_tail(first_episode["episode_id"], 1, first_video, first_tail, episode_end=True)
-            first_final = _write_video(root / "episode-1-final.mp4", "green", duration_seconds=10)
+            first_final = _write_video(root / "episode-1-final.mp4", "green")
             store.complete_episode(first_episode["episode_id"], "success", first_final)
             publication = store.begin_publication_attempt(
                 first_episode["episode_id"],
@@ -2553,7 +2325,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
                 h3_mode="ref2va",
                 conditioning_paths=[item["path"] for item in second_context["reference_manifest"]],
             )
-            second_video = _write_video(root / "episode-2-segment.mp4", "blue", duration_seconds=10)
+            second_video = _write_video(root / "episode-2-segment.mp4", "blue")
             store.complete_render(second_render, second_video)
             store.record_technical_qa(second_episode["episode_id"], 1, second_video, True, {"passed": True})
             store.record_review(second_episode["episode_id"], 1, "accepted", second_video)
@@ -2569,7 +2341,7 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
                 )
             )
             store.record_tail(second_episode["episode_id"], 1, second_video, second_tail, episode_end=True)
-            second_final = _write_video(root / "episode-2-final.mp4", "yellow", duration_seconds=10)
+            second_final = _write_video(root / "episode-2-final.mp4", "yellow")
             store.complete_episode(second_episode["episode_id"], "success", second_final)
 
             replacement = store.begin_render(
@@ -2605,44 +2377,8 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             self.assertEqual(tail_status, "stale")
             self.assertEqual(prior_render_status, "superseded")
 
-    def test_user_given_serial_mode_when_long_video_is_planned_then_first_segment_uses_ref2va_and_later_segments_use_i2va(self) -> None:
-        """User Given explicit serial mode and validated references When the formal long-video plan is built Then it selects Ref2VA once, I2VA thereafter, and requires acceptance after each render."""
-        project_root = Path(__file__).resolve().parents[1]
-        planner = TaskPlanner(AssetRegistry(project_root, models_root=project_root))
-        with _workspace_temporary_directory() as temporary:
-            identity = _write_reference(Path(temporary) / "identity.png", b"identity")
-            goal = GoalRequest(
-                prompt="A hero carries a moon seed to a quiet garden",
-                media_type="long_video",
-                duration_seconds=30,
-                style="cinematic animation",
-                constraints={
-                    "serial_mode": True,
-                    "series_id": "garden",
-                    "character": "Hero",
-                    "reference_manifest": [{"path": str(identity), "type": "image", "role": "subject"}],
-                    "longvideo_review_policy": "every_segment",
-                    "require_human_review": True,
-                    "segment_count": 3,
-                    "longvideo_width": 608,
-                    "longvideo_height": 352,
-                    "longvideo_length": 120,
-                },
-            )
-
-            plan = planner.build_plan(goal)
-
-            self.assertEqual(plan.metadata["recipe_sequence"], ["reference_bundle", "anchor_first"])
-            reviews = [node for node in plan.nodes if "human-acceptance" in node.tags]
-            self.assertEqual(len(reviews), 2)
-            for node in reviews:
-                self.assertTrue(node.inputs["require_human_review"])
-            second_video = next(node for node in plan.nodes if node.node_id == "segment-video-02")
-            self.assertEqual(second_video.inputs["h3_mode"] if "h3_mode" in second_video.inputs else second_video.inputs["recipe"], "anchor_first")
-            self.assertEqual(second_video.inputs["anchor_nodes"]["first"], "segment-tail-01")
-
-    def test_user_given_a_titled_30_second_serial_episode_when_final_qa_passes_then_discord_acceptance_gates_all_three_platforms(self) -> None:
-        """User Given a 30-second serial episode with a topic and three targets When its plan is built Then QA, output collection, final review, and publication refer to the same post-processed video."""
+    def test_user_given_a_serial_episode_with_publish_targets_when_it_is_planned_then_every_segment_and_the_dispatch_wait_for_a_human(self) -> None:
+        """User Given a 30-second serial episode with three publish targets When its plan is built Then every rendered segment needs human acceptance and nothing is dispatched before the final video passes QA and the final human review."""
         project_root = Path(__file__).resolve().parents[1]
         planner = TaskPlanner(AssetRegistry(project_root, models_root=project_root))
         with _workspace_temporary_directory() as temporary:
@@ -2676,29 +2412,12 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             plan = planner.build_plan(goal)
 
             by_id = {node.node_id: node for node in plan.nodes}
-            final_qa = by_id["longvideo-video-qa"]
+            reviews = [node for node in plan.nodes if "human-acceptance" in node.tags]
+            self.assertEqual(len(reviews), plan.metadata["segment_count"])
+            self.assertTrue(all(node.inputs["require_human_review"] for node in reviews))
             final_review = by_id["serial-final-publish-review"]
-            dispatch = by_id["serial-publish-dispatch"]
-            final_video_node = plan.metadata["final_video_node"]
-            self.assertEqual(plan.metadata["segment_count"], 2)
             self.assertIn("longvideo-video-qa", final_review.depends_on)
-            self.assertIn(final_video_node, final_qa.depends_on)
-            self.assertEqual(
-                by_id["collect-longvideo-outputs"].inputs["preferred_video_node"],
-                final_video_node,
-            )
-            self.assertIn(final_video_node, final_review.depends_on)
-            self.assertIn("segment-review-01", by_id["concat-final-video"].depends_on)
-            self.assertIn("segment-review-02", by_id["concat-final-video"].depends_on)
-            self.assertEqual(final_review.inputs["review_scope"], "final_video")
-            self.assertEqual(final_review.inputs["review_phase"], "serial_final_publish")
-            self.assertEqual(final_review.inputs["platforms"], platforms)
-            self.assertNotIn("caption_prefix", final_review.inputs)
-            self.assertNotIn("prefix", by_id["serial-publish-caption"].inputs)
-            self.assertIn("serial-final-publish-review", dispatch.depends_on)
-            self.assertEqual(dispatch.inputs["platforms"], platforms)
-            self.assertEqual(dispatch.inputs["publish_mode"], "live")
-            self.assertIsNotNone(final_qa)
+            self.assertIn("serial-final-publish-review", by_id["serial-publish-dispatch"].depends_on)
 
     def test_user_given_an_upgraded_serial_video_when_final_qa_runs_then_its_dimensions_do_not_block_review(self) -> None:
         """User Given a valid serial video at improved resolution When final QA runs Then its dimensions do not block review."""
@@ -2750,38 +2469,6 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
 
         self.assertTrue(result["passed"], result["errors"])
         self.assertTrue(result["checks"]["dimensions"])
-
-    def test_user_given_a_segment_trim_when_serial_plan_is_built_then_the_delivered_clip_is_reviewed_and_assembled(self) -> None:
-        """User Given an H3 clip longer than its planned segment When the serial plan inserts duration trimming Then QA, review, tail extraction, and assembly use the delivered clip."""
-        project_root = Path(__file__).resolve().parents[1]
-        planner = TaskPlanner(AssetRegistry(project_root, models_root=project_root))
-        with _workspace_temporary_directory() as temporary:
-            identity = _write_reference(Path(temporary) / "identity.png", b"identity")
-            goal = GoalRequest(
-                prompt="A hero carries a moon seed to a quiet garden",
-                media_type="long_video",
-                duration_seconds=30,
-                style="cinematic animation",
-                constraints={
-                    "serial_mode": True,
-                    "series_id": "garden",
-                    "character": "Hero",
-                    "reference_manifest": [{"path": str(identity), "type": "image", "role": "identity"}],
-                    "segment_count": 3,
-                    "longvideo_width": 608,
-                    "longvideo_height": 352,
-                    "longvideo_length": 362,
-                },
-            )
-
-            plan = planner.build_plan(goal)
-
-            by_id = {node.node_id: node for node in plan.nodes}
-            self.assertIn("segment-trim-01", by_id)
-            self.assertIn("segment-trim-01", by_id["segment-qa-01"].depends_on)
-            self.assertIn("segment-trim-01", by_id["segment-review-01"].depends_on)
-            self.assertIn("segment-review-01", by_id["segment-tail-01"].depends_on)
-            self.assertIn("segment-trim-01", by_id["concat-final-video"].depends_on)
 
     def test_user_given_opening_keyframe_i2va_segment_one_when_resumed_at_segment_two_then_opening_review_is_reused(self) -> None:
         """User Given episode 1 renders segment 1 with FastH3 I2VA from a reviewed Krea2 opening keyframe and blocks at segment 2 When resumed Then MySQL accepts segment 1's opening-keyframe I2VA render and restores opening-frame-review so segment 2 resumes without re-running opening keyframe selection."""

@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import os
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from agentic.runtime.claude_brain import (
     BRAIN_DIR_ENV,
@@ -16,6 +14,7 @@ from agentic.runtime.claude_brain import (
     response_path,
 )
 from agentic.runtime.llm_client import PromptClient
+from env_override import set_env
 
 SCHEMA = {
     "type": "object",
@@ -48,9 +47,7 @@ class ClaudeBrainScenarios(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.directory = Path(self._tmp.name) / "brain"
         self.addCleanup(self._tmp.cleanup)
-        env = patch.dict(os.environ, {BRAIN_DIR_ENV: str(self.directory)})
-        env.start()
-        self.addCleanup(env.stop)
+        set_env(self, {BRAIN_DIR_ENV: str(self.directory)})
 
     def _ask(self) -> dict:
         client = PromptClient(mode="llm")
@@ -62,23 +59,9 @@ class ClaudeBrainScenarios(unittest.TestCase):
             SCHEMA,
         )
 
-    def test_user_gets_the_operators_answer_and_the_full_prompt_is_kept(self) -> None:
-        """User: Given a run served by Claude, When a step needs the LLM,
-        Then the step receives Claude's answer and the whole prompt stays on disk."""
-        served: list[Path] = []
-        operator = _operator(self.directory, ['{"caption": "Kirby naps in the rain"}'], served)
-
-        result = self._ask()
-        operator.join(timeout=5)
-
-        self.assertEqual(result["caption"], "Kirby naps in the rain")
-        prompt_on_disk = served[0].read_text(encoding="utf-8")
-        self.assertIn("You write captions.", prompt_on_disk)
-        self.assertIn("typhoon day off", prompt_on_disk)
-
     def test_user_sees_an_invalid_answer_rejected_and_asked_again(self) -> None:
-        """User: Given Claude answers in prose instead of JSON, When the pipeline validates it,
-        Then Claude is asked again, as a provider retry would, and the valid second answer is used."""
+        """User: Given a run served by Claude that first answers in prose instead of JSON, When the pipeline validates it,
+        Then the whole prompt is on disk for Claude, Claude is asked again as a provider retry would, and the valid second answer is used."""
         served: list[Path] = []
         operator = _operator(
             self.directory,
@@ -91,6 +74,9 @@ class ClaudeBrainScenarios(unittest.TestCase):
 
         self.assertEqual(result["caption"], "fixed")
         self.assertEqual(len(served), 2)
+        first_prompt = served[0].read_text(encoding="utf-8")
+        self.assertIn("You write captions.", first_prompt)
+        self.assertIn("typhoon day off", first_prompt)
         self.assertIn("attempt: 2 of", served[1].read_text(encoding="utf-8"))
         self.assertNotIn("Sure! Here is", served[1].read_text(encoding="utf-8"))
 

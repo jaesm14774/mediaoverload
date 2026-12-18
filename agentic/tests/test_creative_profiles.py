@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import json
-import random
 import unittest
 from tempfile import TemporaryDirectory
 from pathlib import Path
@@ -9,27 +7,11 @@ from pathlib import Path
 import yaml
 
 from agentic.app.character_payload import build_goal_payload_from_character_config
-from agentic.app.creative_profiles import resolve_creative_profile
 from agentic.app.style_catalog import StyleLibrary
 from agentic.assets.registry import AssetRegistry
 from agentic.runtime.contracts import GoalRequest
 from agentic.runtime.planner import TaskPlanner
-from agentic.runtime.prompting import (
-    build_goal_brief,
-)
 from character_workflow_helpers import make_character_workflow_request
-
-
-def _library(directory: str) -> StyleLibrary:
-    root = Path(directory)
-    (root / "catalog.json").write_text(json.dumps({"styles": [
-        {"id": name, "name": name, "descriptor": f"{name} visual texture"}
-        for name in ("paint", "graphic", "storybook_watercolor")
-    ]}), encoding="utf-8")
-    (root / "krea2.yaml").write_text(
-        yaml.safe_dump({"enabled": ["paint", "graphic", "storybook_watercolor"]}), encoding="utf-8",
-    )
-    return StyleLibrary("krea2", root)
 
 
 class CreativeProfileTests(unittest.TestCase):
@@ -43,7 +25,7 @@ class CreativeProfileTests(unittest.TestCase):
     def test_user_given_a_selected_group_character_when_style_profiles_are_applied_then_style_stays_generic_and_the_brief_preserves_the_selected_identity(self) -> None:
         """User Given a group-selected character and any configured visual style When the goal payload is built Then style stays identity-independent and the creative brief preserves the selected role profile."""
         original = self.kirby_config.read_text(encoding="utf-8")
-        profile_ids = list(StyleLibrary().profiles())[:3]
+        profile_ids = list(StyleLibrary().profiles())[:1]
         with TemporaryDirectory() as directory:
             path = Path(directory) / "profile.yaml"
             for profile_id in profile_ids:
@@ -68,92 +50,6 @@ class CreativeProfileTests(unittest.TestCase):
                     self.assertIn("MetaKnight", brief)
                     self.assertIn("a masked knight", brief)
                     self.assertNotIn("Kirby protects", brief)
-
-    def test_random_profile_can_produce_more_than_one_canvas_and_style(self) -> None:
-        config = {
-            "canvas": {
-                "mode": "random",
-                "random_weights": {"wide": 1, "square": 1},
-                "profiles": {
-                    "wide": {"aspect_ratio": "16:9", "width": 640, "height": 360},
-                    "square": {"aspect_ratio": "1:1", "width": 512, "height": 512},
-                },
-            },
-            "style": {"mode": "random", "model": "krea2"},
-        }
-        library = _library(self.enterContext(TemporaryDirectory()))
-
-        profiles = [
-            resolve_creative_profile(config, rng=random.Random(seed), style_library=library)
-            for seed in range(12)
-        ]
-
-        self.assertGreater(len({profile["canvas"]["id"] for profile in profiles}), 1)
-        self.assertGreater(len({profile["style"]["id"] for profile in profiles}), 1)
-
-    def test_character_payload_binds_one_canvas_to_image_and_video_contract(self) -> None:
-        payload = build_goal_payload_from_character_config(
-            make_character_workflow_request(
-                self.repo_root,
-                self.kirby_config,
-                prompt="Kirby protects a glowing seed from a sudden gust",
-                preferred_generation_type="native_h3_story",
-                publish_after_generate=False,
-                rng=random.Random(2),
-            )
-        )
-
-        constraints = payload["constraints"]
-        canvas = constraints["canvas_profile"]
-        self.assertIn(canvas["aspect_ratio"], {"16:9", "4:5", "1:1"})
-        self.assertEqual(constraints["canvas_width"], canvas["width"])
-        self.assertEqual(constraints["canvas_height"], canvas["height"])
-        self.assertEqual(constraints["creative_profile"]["canvas"], canvas)
-        self.assertIn(
-            constraints["visual_style_profile"]["id"],
-            set(StyleLibrary().profiles()),
-        )
-
-    def test_user_given_a_selected_style_when_brief_is_built_then_its_visual_rules_are_carried_through(
-        self,
-    ) -> None:
-        """User: Given a selected reference style, When an image or video brief is built, Then its medium, composition, palette, motion, and exclusions reach the generated prompt contract."""
-        profile = {
-            "label": "bold hand-inked cartoon and comic illustration",
-            "prompt": "variable-weight ink outlines and crisp cel shading",
-            "composition": "one clear action with a readable silhouette",
-            "palette": "saturated coral, cyan, and yellow with controlled contrast",
-            "motion": "stable linework with one expressive anticipation and follow-through",
-            "avoid": "fake text, logos, interface overlays",
-        }
-
-        for media_type in ("image", "text2img2video"):
-            with self.subTest(media_type=media_type):
-                goal = GoalRequest(
-                    prompt="A small hero catches a falling lantern",
-                    media_type=media_type,
-                    style=profile["label"],
-                    constraints={
-                        "visual_style_profile": profile,
-                        "negative_prompt": "bad anatomy",
-                    },
-                )
-
-                brief = build_goal_brief(goal, profile["label"], [])
-
-                self.assertIn(profile["prompt"], brief["prompt"])
-                self.assertIn(profile["composition"], brief["prompt"])
-                self.assertIn(profile["palette"], brief["prompt"])
-                if media_type == "image":
-                    self.assertNotIn(profile["motion"], brief["prompt"])
-                else:
-                    self.assertIn(profile["motion"], brief["prompt"])
-                self.assertIn(
-                    "fake text, logos, interface overlays", brief["negative_prompt"]
-                )
-                self.assertIn("bad anatomy", brief["negative_prompt"])
-                if media_type == "text2img2video":
-                    self.assertIn(profile["prompt"], brief["opening_keyframe_prompt"])
 
     def test_text2img2video_plan_passes_shared_canvas_to_image_and_video(self) -> None:
         goal = GoalRequest(

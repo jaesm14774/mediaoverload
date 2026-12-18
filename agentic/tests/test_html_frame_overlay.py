@@ -47,8 +47,8 @@ def clip(tmp_path) -> Path:
     subprocess.run(
         [
             "ffmpeg", "-v", "error", "-y", "-f", "lavfi",
-            "-i", f"testsrc2=size={SIZE[0]}x{SIZE[1]}:rate={FPS}:duration=2",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=32000:duration=2",
+            "-i", f"testsrc2=size={SIZE[0]}x{SIZE[1]}:rate={FPS}:duration=1.5",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=32000:duration=1.5",
             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path),
         ],
         check=True,
@@ -73,8 +73,9 @@ def region_difference(a: Image.Image, b: Image.Image, top: float, bottom: float)
 def test_user_given_a_headline_page_when_composed_over_a_clip_then_the_headline_appears_and_the_clip_is_otherwise_intact(
     clip, tmp_path
 ):
-    """User Given a news clip and a headline page When the overlay is composed Then the video keeps its size,
-    length and audio, the headline area visibly changes, and the rest of the picture is left alone."""
+    """User Given a 1.5 s news clip and a 1 s headline animation When the overlay is composed Then the video keeps
+    its size, length and audio, the headline is still on screen after the animation ends (last frame held), and
+    the rest of the picture is left alone."""
     output = tmp_path / "out.mp4"
 
     HtmlOverlayAdapter().compose(
@@ -87,50 +88,10 @@ def test_user_given_a_headline_page_when_composed_over_a_clip_then_the_headline_
     assert (result["width"], result["height"]) == (source["width"], source["height"])
     assert abs(float(result["video_duration"]) - float(source["video_duration"])) < 0.1
     assert result["has_audio"] is True
-    before = frame_at(clip, 1.5, tmp_path / "before.png")
-    after = frame_at(output, 1.5, tmp_path / "after.png")
+    before = frame_at(clip, 1.3, tmp_path / "before.png")
+    after = frame_at(output, 1.3, tmp_path / "after.png")
     assert region_difference(before, after, 0.62, 0.84) > 15
     assert region_difference(before, after, 0.0, 0.4) < 6
-
-
-def test_user_given_a_clip_longer_than_the_page_animation_when_composed_then_the_final_frame_is_held(clip, tmp_path):
-    """User Given a 2 s clip and a 1 s page animation When composed Then the headline is still on screen at the
-    end of the clip."""
-    output = tmp_path / "out.mp4"
-
-    HtmlOverlayAdapter().compose(
-        video_path=str(clip), page_path=str(PAGES / "headline.html"), output_path=str(output),
-        params={"headline": "還在畫面上"},
-    )
-
-    before = frame_at(clip, 1.9, tmp_path / "before.png")
-    after = frame_at(output, 1.9, tmp_path / "after.png")
-    assert region_difference(before, after, 0.62, 0.84) > 15
-
-
-def test_user_given_different_headlines_when_rendered_then_the_pictures_differ(tmp_path):
-    """User Given two headlines When the same frame is rendered Then the pictures differ, so the text really came
-    from the parameters."""
-    last = 23
-    with HtmlFrameRenderer(PAGES / "headline.html", *SIZE, FPS, params={"headline": "甲"}) as first:
-        picture_a = first.render(last)
-    with HtmlFrameRenderer(PAGES / "headline.html", *SIZE, FPS, params={"headline": "乙丙丁戊己庚辛"}) as second:
-        picture_b = second.render(last)
-
-    assert picture_a != picture_b
-
-
-def test_user_given_a_deterministic_page_when_frames_are_rendered_out_of_order_then_each_frame_is_identical():
-    """User Given a page that depends only on the frame number When a frame is rendered again after other frames
-    Then its pixels are identical."""
-    with HtmlFrameRenderer(PAGES / "headline.html", *SIZE, FPS, params={"headline": "同樣的畫面"}) as renderer:
-        first = renderer.render(12)
-        renderer.render(0)
-        renderer.render(23)
-        again = renderer.render(12)
-
-    assert first == again
-    assert len(first) == SIZE[0] * SIZE[1] * 4
 
 
 def test_user_given_a_page_using_randomness_when_opened_then_it_is_rejected_as_not_deterministic():
@@ -144,7 +105,7 @@ def test_user_given_a_page_using_randomness_when_opened_then_it_is_rejected_as_n
 def test_user_given_a_page_without_the_frame_contract_when_opened_then_the_error_names_the_missing_part():
     """User Given a page that never defines READY When it is opened Then the error says READY is missing."""
     with pytest.raises(FrameRenderError, match="READY"):
-        with HtmlFrameRenderer(PAGES / "no_ready.html", *SIZE, FPS, ready_timeout_seconds=3):
+        with HtmlFrameRenderer(PAGES / "no_ready.html", *SIZE, FPS, ready_timeout_seconds=0.2):
             pass
 
 

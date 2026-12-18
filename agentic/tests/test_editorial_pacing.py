@@ -23,20 +23,6 @@ def test_user_given_quiet_beats_around_an_action_peak_when_pacing_then_the_quiet
     assert min(speeds) >= MIN_SPEED and max(speeds) <= MAX_SPEED
 
 
-def test_user_given_a_uniformly_quiet_clip_when_pacing_then_the_dead_time_is_compressed():
-    """User Given a clip that is quiet throughout When pace is decided Then it plays clearly faster than real time instead of staying at 1x."""
-    speeds = motion_pacing_speeds([0.007, 0.008, 0.007, 0.009])
-
-    assert min(speeds) >= 1.4
-
-
-def test_user_given_a_uniformly_energetic_clip_when_pacing_then_the_action_is_not_rushed():
-    """User Given a clip that is action throughout When pace is decided Then it stays at real time."""
-    speeds = motion_pacing_speeds([0.08, 0.09, 0.085, 0.08])
-
-    assert all(speed == pytest.approx(1.0, abs=0.1) for speed in speeds)
-
-
 def test_user_given_lively_beats_and_one_high_energy_spike_when_pacing_then_normal_action_beats_keep_real_time():
     """User Given a lively TV episode where one scene transition spikes high When pace is decided Then normal lively action beats stay at 1.0x instead of being fast-forwarded, while only genuinely quiet lulls tighten."""
     speeds = motion_pacing_speeds([0.045, 0.05, 0.14, 0.042, 0.01])

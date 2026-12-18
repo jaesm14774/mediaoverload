@@ -1109,15 +1109,18 @@ class OpenRouterModelCatalog:
         return (structured_bonus, min(context_length, 2_000_000) / 2_000_000, created)
 
 
+OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
+
+
 class OpenRouterModel(OpenAICompatibleModel):
     FREE_TEXT_MODELS = list(DEFAULT_STATIC_MODEL_POOLS["text"])
     FREE_VISION_MODELS = list(DEFAULT_STATIC_MODEL_POOLS["vision"])
 
-    def __init__(self, config: ModelConfig) -> None:
+    def __init__(self, config: ModelConfig, *, base_url: str = OPENROUTER_CHAT_URL) -> None:
         super().__init__(
             config,
             provider_name="openrouter",
-            base_url="https://openrouter.ai/api/v1/chat/completions",
+            base_url=base_url,
             api_key_env=("open_router_token", "OPENROUTER_API_KEY", "OPENROUTER_API_TOKEN"),
             default_headers={
                 "HTTP-Referer": "https://github.com/mediaoverload",
@@ -1158,12 +1161,15 @@ class OpenRouterRotatingModel:
         max_models_per_call: int | None = None,
         model_modes: dict[str, str] | None = None,
         random_each_call: bool = True,
+        base_url: str = OPENROUTER_CHAT_URL,
     ) -> None:
         if not candidate_models:
             raise ValueError("OpenRouterRotatingModel requires a non-empty candidate_models list.")
         limit = max_models_per_call if max_models_per_call and max_models_per_call > 0 else len(candidate_models)
         self._candidates = candidate_models[: min(limit, MAX_OPENROUTER_MODELS_PER_CALL)]
-        self._inner = OpenRouterModel(ModelConfig(model_name=self._candidates[0], temperature=config.temperature))
+        self._inner = OpenRouterModel(
+            ModelConfig(model_name=self._candidates[0], temperature=config.temperature), base_url=base_url
+        )
         self._model_modes = dict(model_modes or {})
         self._random_each_call = random_each_call
         self.last_success_model: str = ""

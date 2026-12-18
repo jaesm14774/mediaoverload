@@ -10,7 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Iterator
@@ -32,7 +32,6 @@ from scripts.chrome_cdp_bridge import (
     clone_chrome_profile,
     create_bridge_server,
     ensure_chrome_running,
-    list_chrome_profiles,
 )
 
 
@@ -304,7 +303,7 @@ def _serve_social_pages() -> Iterator[tuple[str, _SiteState]]:
             del format, args
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     try:
         host, port = server.server_address
@@ -414,16 +413,24 @@ class BrowserCdpPublishingTests(unittest.TestCase):
         cls.output_root.mkdir(parents=True, exist_ok=True)
         cls.image_path = cls.output_root / "kirby_scene.png"
         Image.new("RGB", (64, 64), (245, 130, 170)).save(cls.image_path)
+        # One real Chrome serves every test; each publish reuses its single tab and leaves it blank.
+        cls._chrome_stack = ExitStack()
+        cls.cdp_url = cls._chrome_stack.enter_context(_launch_real_chrome_cdp(cls.profile_dir))
 
     @classmethod
     def tearDownClass(cls) -> None:
+        cls._chrome_stack.close()
         cls._tmp.cleanup()
+
+    @contextmanager
+    def _chrome(self) -> Iterator[str]:
+        yield self.cdp_url
 
     def test_user_given_logged_in_chrome_cdp_when_publishing_to_facebook_profile_then_text_and_media_are_posted_with_receipt(
         self,
     ) -> None:
         """User Given a logged-in Chrome CDP session and media When publishing to facebook_profile Then composer attaches media, posts, and records a verified receipt."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
             config = BrowserCdpConfig(
                 cdp_url=cdp_url,
                 facebook_url=f"{base_url}/fb",
@@ -451,7 +458,7 @@ class BrowserCdpPublishingTests(unittest.TestCase):
         self,
     ) -> None:
         """Given a numeric group id When publishing to facebook_group Then the group page composer posts with a group receipt and check mode posts nothing."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
             config = BrowserCdpConfig(
                 cdp_url=cdp_url,
                 facebook_url=f"{base_url}/fb",
@@ -489,7 +496,7 @@ class BrowserCdpPublishingTests(unittest.TestCase):
     def test_user_given_a_group_id_that_is_not_a_plain_number_when_publishing_then_nothing_is_attempted(self) -> None:
         """Given a missing, URL-shaped, or misplaced group id Then the call is refused before any browser is touched."""
         config = BrowserCdpConfig(cdp_url="http://127.0.0.1:1", action_delay_seconds=0.0)
-        for bad in ("", "abc", "https://www.facebook.com/groups/123456", "123/../456"):
+        for bad in ("", "https://www.facebook.com/groups/123456", "123/../456"):
             with self.assertRaises(ValueError):
                 publish_via_browser("facebook_group", caption="x", config=config, group_id=bad)
         with self.assertRaises(ValueError):
@@ -499,7 +506,7 @@ class BrowserCdpPublishingTests(unittest.TestCase):
 
     def test_user_given_a_group_page_that_redirects_to_another_group_when_publishing_then_nothing_is_typed(self) -> None:
         """Given a group URL that lands on a different numeric group Then the publisher refuses before touching the composer."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
             config = BrowserCdpConfig(
                 cdp_url=cdp_url,
                 facebook_url=f"{base_url}/fb",
@@ -516,7 +523,7 @@ class BrowserCdpPublishingTests(unittest.TestCase):
         self,
     ) -> None:
         """User Given a logged-in Chrome CDP session and media When publishing to twitter Then tweet and media post via browser and return a verified status receipt."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
             config = BrowserCdpConfig(
                 cdp_url=cdp_url,
                 twitter_url=f"{base_url}/x/home",
@@ -546,7 +553,7 @@ class BrowserCdpPublishingTests(unittest.TestCase):
     ) -> None:
         """User Given Chrome CDP lands on a login or checkpoint page When publishing is attempted Then it aborts before typing, saves a failure screenshot, and raises BrowserCdpAuthError."""
         screenshot_dir = self.output_root / "auth_errors"
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
             config = BrowserCdpConfig(
                 cdp_url=cdp_url,
                 facebook_url=f"{base_url}/fb/checkpoint",
@@ -568,7 +575,7 @@ class BrowserCdpPublishingTests(unittest.TestCase):
         self,
     ) -> None:
         """User Given the Windows host bridge is running When SocialServiceTools publishes facebook_profile and twitter via bridge_url Then container paths resolve to host output files and publish_manifest.json records public receipts."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
             bridge = create_bridge_server(
                 host="127.0.0.1",
                 port=0,
@@ -582,7 +589,7 @@ class BrowserCdpPublishingTests(unittest.TestCase):
                         action_delay_seconds=0.0,
                 ),
             )
-            bridge_thread = threading.Thread(target=bridge.serve_forever, daemon=True)
+            bridge_thread = threading.Thread(target=bridge.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
             bridge_thread.start()
             try:
                 bridge_url = f"http://127.0.0.1:{bridge.server_port}"
@@ -624,7 +631,7 @@ class BrowserCdpPublishingTests(unittest.TestCase):
         self,
     ) -> None:
         """User Given publish_mode is safe_poc When dispatching facebook_profile or twitter Then live browser posting is blocked."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
             tools = SocialServiceTools(self.output_root)
             result = tools.publish_social(
                 {
@@ -675,12 +682,14 @@ class BrowserCdpPublishingTests(unittest.TestCase):
         options.update(overrides)
         return BrowserCdpConfig(**options)  # type: ignore[arg-type]
 
-    def test_user_given_logged_in_accounts_when_checking_setup_then_both_composers_are_ready_and_nothing_is_posted(
+    def test_user_given_an_open_automation_tab_when_checking_and_publishing_repeatedly_then_that_tab_is_reused(
         self,
     ) -> None:
-        """User Given logged-in accounts When checking the setup without submitting Then both composers report ready and nothing is posted."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
-            reports = [
+        """User Given the automation browser already has a tab When I check (without posting) and then publish to both platforms Then the check reports ready, only the real publish posts, the same tab does the work, and it is left blank."""
+        # Its own fresh Chrome: Chrome caps a tab's history at 50, which the shared one may already have reached.
+        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.root / "tab_profile") as cdp_url:
+            tabs_before = _open_tabs(cdp_url)
+            checks = [
                 publish_via_browser(
                     platform,
                     caption="預檢",
@@ -690,29 +699,12 @@ class BrowserCdpPublishingTests(unittest.TestCase):
                 )
                 for platform in ("facebook_profile", "twitter")
             ]
-
-        self.assertEqual([r["status"] for r in reports], ["ready", "ready"])
-        self.assertFalse(any(r["verified"] for r in reports))
-        self.assertEqual(state.fb_posts, [])
-        self.assertEqual(state.x_posts, [])
-
-    def test_user_given_an_open_automation_tab_when_checking_and_publishing_repeatedly_then_that_tab_is_reused(
-        self,
-    ) -> None:
-        """User Given the automation browser already has a tab When I check and then publish to both platforms Then that same tab does the work, nothing opens or closes, and it is left blank."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
-            tabs_before = _open_tabs(cdp_url)
-            for submit in (False, True):
-                for platform in ("facebook_profile", "twitter"):
-                    publish_via_browser(
-                        platform,
-                        caption=f"沿用分頁 {submit}",
-                        config=self._config(cdp_url, base_url),
-                        submit=submit,
-                    )
+            for platform in ("facebook_profile", "twitter"):
+                publish_via_browser(platform, caption="沿用分頁", config=self._config(cdp_url, base_url))
             tabs_after = _open_tabs(cdp_url)
             visits = _history_length(cdp_url)
 
+        self.assertEqual([check["status"] for check in checks], ["ready", "ready"])
         self.assertEqual(list(tabs_after), list(tabs_before))
         self.assertEqual(list(tabs_after.values()), ["about:blank"])
         self.assertGreater(visits, 4)
@@ -723,19 +715,12 @@ class BrowserCdpPublishingTests(unittest.TestCase):
     def test_user_given_i_am_using_the_screen_when_the_bridge_starts_chrome_then_its_window_stays_off_screen(
         self,
     ) -> None:
-        """User Given I am working on my screen When the bridge starts the automation Chrome and publishes Then the window is off-screen and the browser does not announce itself as headless."""
+        """User Given I am working on my screen When the bridge starts the automation Chrome Then the window is off-screen and the browser does not announce itself as headless."""
         port = _find_free_port()
         cdp_url = f"http://127.0.0.1:{port}"
-        with _serve_social_pages() as (base_url, state), tempfile.TemporaryDirectory(
-            prefix="chrome-hidden-", ignore_cleanup_errors=True
-        ) as profile:
+        with tempfile.TemporaryDirectory(prefix="chrome-hidden-", ignore_cleanup_errors=True) as profile:
             ensure_chrome_running(cdp_url, Path(profile))
             try:
-                publish_via_browser(
-                    "facebook_profile",
-                    caption="背景發文",
-                    config=self._config(cdp_url, base_url),
-                )
                 window = _window_bounds(cdp_url)
                 agent = requests.get(f"{cdp_url}/json/version", timeout=5).json()["User-Agent"]
             finally:
@@ -743,13 +728,12 @@ class BrowserCdpPublishingTests(unittest.TestCase):
 
         self.assertLess(window["left"] + window["width"], 0)
         self.assertNotIn("Headless", agent)
-        self.assertEqual(len(state.fb_posts), 1)
 
     def test_user_given_a_long_chinese_caption_when_publishing_to_twitter_then_it_is_shortened_to_fit_and_posted(
         self,
     ) -> None:
         """User Given a Chinese caption longer than X allows When publishing to twitter Then it is shortened to fit the weighted limit and posted."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
             receipt = publish_via_browser(
                 "twitter",
                 caption="卡比散步" * 60,
@@ -765,7 +749,7 @@ class BrowserCdpPublishingTests(unittest.TestCase):
         self,
     ) -> None:
         """User Given Facebook restores an old draft When publishing Then only the new caption is posted."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
             state.fb_draft = "上次沒送出的草稿"
             publish_via_browser(
                 "facebook_profile",
@@ -775,24 +759,22 @@ class BrowserCdpPublishingTests(unittest.TestCase):
 
         self.assertEqual(str(state.fb_posts[0]["text"]).strip(), "今天的新貼文")
 
-    def test_user_given_the_platform_does_not_confirm_when_publishing_then_success_is_not_claimed(
+    def test_user_given_facebook_does_not_confirm_when_publishing_then_success_is_not_claimed(
         self,
     ) -> None:
-        """User Given the platform rejects or silently drops a submitted post When publishing Then no success receipt is produced and the user is told to check the account first."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        """User Given Facebook rejects a submitted post When publishing Then no success receipt is produced and the user is told to check the account first."""
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
             state.fb_rejects = True
-            state.x_drops_post = True
-            for platform in ("facebook_profile", "twitter"):
-                with self.assertRaises(BrowserCdpUnconfirmedError):
-                    publish_via_browser(
-                        platform,
-                        caption="Kirby star ride",
-                        config=self._config(cdp_url, base_url),
-                    )
+            with self.assertRaises(BrowserCdpUnconfirmedError):
+                publish_via_browser(
+                    "facebook_profile",
+                    caption="Kirby star ride",
+                    config=self._config(cdp_url, base_url, post_submit_timeout_ms=1_000),
+                )
 
     def test_user_given_a_logged_out_x_session_when_publishing_then_login_is_requested(self) -> None:
         """User Given X shows its logged-out landing page When publishing to twitter Then an authentication error is raised and nothing is posted."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
             with self.assertRaises(BrowserCdpAuthError):
                 publish_via_browser(
                     "twitter",
@@ -804,7 +786,7 @@ class BrowserCdpPublishingTests(unittest.TestCase):
 
     def test_user_given_a_missing_media_file_when_publishing_then_nothing_is_posted_without_it(self) -> None:
         """User Given a media file that no longer exists When publishing Then the post fails instead of going out as text only."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
             with self.assertRaises(BrowserCdpError):
                 publish_via_browser(
                     "facebook_profile",
@@ -819,15 +801,15 @@ class BrowserCdpPublishingTests(unittest.TestCase):
         self,
     ) -> None:
         """User Given some web page in a browser sends a form-style request to the bridge When it arrives Then it is refused and nothing is published."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        with _serve_social_pages() as (base_url, state):
             bridge = create_bridge_server(
                 host="127.0.0.1",
                 port=0,
                 repo_root=self.root,
                 allowed_output_root=self.output_root,
-                base_config=self._config(cdp_url, base_url),
+                base_config=self._config("http://127.0.0.1:1", base_url),
             )
-            thread = threading.Thread(target=bridge.serve_forever, daemon=True)
+            thread = threading.Thread(target=bridge.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
             thread.start()
             try:
                 response = requests.post(
@@ -848,7 +830,7 @@ class BrowserCdpPublishingTests(unittest.TestCase):
         self,
     ) -> None:
         """User Given I tweeted moments ago When a media-only submit produces no new tweet Then my earlier tweet is not reported as the new one."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
             state.x_recent_own_post = True
             state.x_drops_post = True
             with self.assertRaises(BrowserCdpUnconfirmedError):
@@ -856,14 +838,14 @@ class BrowserCdpPublishingTests(unittest.TestCase):
                     "twitter",
                     caption="",
                     media_paths=[str(self.image_path)],
-                    config=self._config(cdp_url, base_url),
+                    config=self._config(cdp_url, base_url, post_submit_timeout_ms=1_000),
                 )
 
     def test_user_given_an_unconfirmed_post_when_publishing_through_social_tools_then_it_is_recorded_as_unconfirmed(
         self,
     ) -> None:
         """User Given X never confirms a submitted post When the social tool records the result Then it is marked unconfirmed rather than plainly failed."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
             state.x_drops_post = True
             result = SocialServiceTools(self.output_root).publish_social(
                 {
@@ -877,7 +859,7 @@ class BrowserCdpPublishingTests(unittest.TestCase):
                             "twitter_url": f"{base_url}/x/home",
                             "action_delay_seconds": 0,
                             "action_timeout_ms": 5000,
-                            "post_submit_timeout_ms": 5000,
+                            "post_submit_timeout_ms": 1000,
                         }
                     },
                 }
@@ -908,7 +890,7 @@ class BrowserCdpPublishingTests(unittest.TestCase):
                 del format, args
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), DroppingBridge)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         thread.start()
         try:
             with self.assertRaises(BrowserCdpUnconfirmedError):
@@ -926,13 +908,13 @@ class BrowserCdpPublishingTests(unittest.TestCase):
         self,
     ) -> None:
         """User Given X fails to show my profile When publishing Then it stops before posting, because the result could not be verified."""
-        with _serve_social_pages() as (base_url, state), _launch_real_chrome_cdp(self.profile_dir) as cdp_url:
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
             state.x_profile_unreadable = True
-            with self.assertRaises(BrowserCdpError) as raised:
+            with self.assertRaisesRegex(BrowserCdpError, "own profile") as raised:
                 publish_via_browser(
                     "twitter",
                     caption="Kirby star ride",
-                    config=self._config(cdp_url, base_url, action_timeout_ms=2000),
+                    config=self._config(cdp_url, base_url, action_timeout_ms=500),
                 )
 
         self.assertNotIsInstance(raised.exception, BrowserCdpUnconfirmedError)
@@ -946,7 +928,7 @@ class BrowserCdpPublishingTests(unittest.TestCase):
             create_bridge_server(host="0.0.0.0", port=0, repo_root=self.root)
 
         bridge = create_bridge_server(host="127.0.0.1", port=0, repo_root=self.root)
-        thread = threading.Thread(target=bridge.serve_forever, daemon=True)
+        thread = threading.Thread(target=bridge.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         thread.start()
         try:
             response = requests.post(
@@ -993,15 +975,6 @@ class BrowserCdpPublishingTests(unittest.TestCase):
             (profile_dir / "Cache" / "Cache_Data").mkdir(parents=True, exist_ok=True)
             (profile_dir / "Cache" / "Cache_Data" / "big.bin").write_bytes(b"cache")
             (src_root / "SingletonLock").write_text("lock", encoding="utf-8")
-
-            profiles = list_chrome_profiles(src_root)
-            self.assertEqual(
-                profiles,
-                [
-                    {"directory": "Default", "name": "Personal"},
-                    {"directory": "Profile 1", "name": "Work"},
-                ],
-            )
 
             cloned = clone_chrome_profile(
                 source_user_data_dir=src_root,

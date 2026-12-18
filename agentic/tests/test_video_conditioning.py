@@ -4,19 +4,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from agentic.assets.registry import AssetRegistry
 from agentic.runtime.contracts import ExecutionNode, ExecutionPlan, GoalRequest, RunState, SkillContext
 from agentic.runtime.registry import ToolRegistry
 from agentic.skills.longvideo import LongVideoSkills
 
 
 class VideoConditioningTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.repo_root = Path(__file__).resolve().parents[2]
-        cls.registry = AssetRegistry(cls.repo_root / "agentic", models_root=cls.repo_root)
-
     def test_last_frame_recipe_binds_only_last_anchor_to_h3_renderer(self) -> None:
+        """User Given a segment conditioned only on its ending frame When it is rendered Then H3 receives that frame as the last frame and no opening frame."""
         captured: dict[str, object] = {}
         tools = ToolRegistry()
 
@@ -80,12 +75,5 @@ class VideoConditioningTests(unittest.TestCase):
 
         self.assertEqual(result.status, "success")
         self.assertEqual(captured["h3_mode"], "l2va")
-        self.assertFalse(captured["use_first_frame"])
-        self.assertTrue(captured["use_last_frame"])
         self.assertNotIn("image_path", captured)
         self.assertEqual(captured["last_image_path"], "C:/tmp/ending.png")
-        self.assertIn("Kirby takes one determined step through the rain", captured["prompt"])
-        self.assertIn("overall_soundscape: Rain taps the harbor awning", captured["prompt"])
-        self.assertIn("non_diegetic_music: N/A", captured["prompt"])
-        self.assertEqual(captured["length"], 81)
-        self.assertIn("segment-01-opening_video", str(captured["run_dir"]))

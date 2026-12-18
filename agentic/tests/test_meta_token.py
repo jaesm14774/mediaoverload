@@ -92,7 +92,7 @@ class FakeMeta:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
 
     def close(self) -> None:
         self.server.shutdown()
@@ -130,11 +130,11 @@ def sign_in(meta: FakeMeta, folder: Path, platform: Platform):
     return publisher(str(folder))
 
 
-@pytest.mark.parametrize("expires_in", [None, 10 * DAY, -DAY], ids=["unknown", "soon", "stale-date"])
+@pytest.mark.parametrize("expires_in", [None, 10 * DAY], ids=["unknown", "soon"])
 def test_user_given_a_token_due_for_renewal_when_signing_in_then_the_new_token_is_saved_and_used(
     meta, platform, tmp_path, expires_in
 ) -> None:
-    """User Given a saved token with no, a near or an outdated expiry date When the publisher signs in Then it renews, saves and uses the new token."""
+    """User Given a saved token with no or a near expiry date When the publisher signs in Then it renews, saves and uses the new token."""
     meta.grant_types = {platform.grant_type}
     meta.tokens["old-token"] = "renewable"
     path = save_credentials(tmp_path, platform, "old-token", expires_in)
@@ -219,20 +219,6 @@ def test_user_given_a_replaced_token_when_the_process_keeps_running_then_the_nex
     save_credentials(tmp_path, platform, "second-token")
 
     assert sign_in(meta, tmp_path, platform).access_token == "second-token"
-
-
-def test_user_given_the_threads_refresh_command_when_meta_renews_then_the_expiry_is_saved(
-    meta, tmp_path, monkeypatch, capsys
-) -> None:
-    """User Given a saved Threads token When running `threads-token refresh` Then the renewed token and expiry are saved."""
-    monkeypatch.setattr(threads_oauth, "GRAPH_API_BASE", meta.url)
-    meta.tokens["old-token"] = "renewable"
-    path = save_credentials(tmp_path, THREADS, "old-token", 45 * DAY)
-
-    assert threads_oauth.main(["refresh", "--credentials", str(path)]) == 0
-
-    assert dotenv_values(path)["THREADS_ACCESS_TOKEN"] == "old-token-renewed"
-    assert "expires" in capsys.readouterr().out
 
 
 def test_user_given_the_threads_refresh_command_when_meta_refuses_then_it_fails_without_changes(

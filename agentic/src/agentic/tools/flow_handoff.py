@@ -76,7 +76,7 @@ def _wait_for_done(directory: Path, seq: int) -> Path:
             raise RuntimeError(f"Flow handoff {seq:04d} failed: {failed.read_text(encoding='utf-8')}")
         if done.exists():
             return out
-        time.sleep(2.0)
+        time.sleep(float(os.environ.get("FLOW_HANDOFF_POLL_SECONDS") or 2.0))
     raise TimeoutError(f"Flow handoff {seq:04d} was not completed within {_timeout_seconds():.0f}s")
 
 

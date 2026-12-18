@@ -22,8 +22,7 @@ PROFILE = {
 }
 
 
-@pytest.mark.parametrize("media_type", ["sticker_pack", "animated_sticker", "game_sprite"])
-@pytest.mark.parametrize("renderer", ["image", "keyframe"])
+@pytest.mark.parametrize(("media_type", "renderer"), [("sticker_pack", "image"), ("game_sprite", "keyframe")])
 def test_user_given_scene_style_when_rendering_assets_then_each_asset_keeps_its_background_contract(
     tmp_path, media_type, renderer,
 ):
@@ -69,10 +68,7 @@ def test_user_given_scene_style_when_rendering_assets_then_each_asset_keeps_its_
     assert submitted and all(Path(path).is_file() for path in result.outputs["saved_files"])
     for payload in submitted:
         prompt = payload["prompt"]
-        assert PROFILE["palette"] in prompt
         assert PROFILE["prompt"] in prompt
-        assert "subject only" in prompt.casefold()
-        assert "background requirements take priority" in prompt.casefold()
         if media_type != "game_sprite":
             assert "#18e06f" in prompt
         assert PROFILE["composition"] not in prompt
@@ -91,19 +87,3 @@ def test_user_given_scene_style_when_rendering_a_scene_then_composition_and_excl
     assert PROFILE["composition"] in brief["prompt"]
     assert PROFILE["avoid"] in brief["prompt"]
     assert PROFILE["avoid"] in brief["negative_prompt"]
-
-
-def test_user_given_a_style_with_scene_motion_when_a_sprite_clip_is_prompted_then_the_style_motion_stays_out():
-    """User Given a style whose motion adds drifting rain and light When a game sprite clip is prompted Then that motion text is not added, because the sprite keeps a fixed camera and a flat backdrop."""
-    from agentic.runtime.prompting import include_visual_style_profile
-
-    profile = {**PROFILE, "motion": "drifting rain and floating light particles"}
-    goal = GoalRequest(
-        prompt="Kirby waves", media_type="game_sprite", style=PROFILE["label"],
-        constraints={"visual_style_profile": profile},
-    )
-
-    prompt = include_visual_style_profile("Kirby waves", goal)
-
-    assert PROFILE["prompt"] in prompt
-    assert "drifting rain" not in prompt

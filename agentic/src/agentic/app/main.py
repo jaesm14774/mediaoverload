@@ -39,7 +39,8 @@ if TYPE_CHECKING:
     from agentic.runtime.planner import TaskPlanner
     from agentic.runtime.runner import WorkflowRunner
     from agentic.runtime.serial_video import SerialVideoStore
-    from agentic.tools.context_services import HumanReviewDecision
+    from agentic.runtime.llm_engine import LLMPromptEngine
+    from agentic.tools.context_services import DiscordHumanReviewService, HumanReviewDecision
 
 
 @dataclass(slots=True)
@@ -62,6 +63,8 @@ def build_runtime(
     logger=None,
     recorder: RunRecorder | None = None,
     input_roots: Iterable[Path] = (),
+    prompt_engine: LLMPromptEngine | None = None,
+    discord_review: DiscordHumanReviewService | None = None,
 ) -> tuple[TaskPlanner, WorkflowRunner, RunMemory]:
     from agentic.assets.registry import AssetRegistry, resolve_models_root
     from agentic.memory import PortfolioMemory, RunMemory
@@ -103,7 +106,7 @@ def build_runtime(
     portfolio_memory = PortfolioMemory(portfolio_dir / "agentic_portfolio.jsonl")
     resolved_output_root = output_root or root / "output"
     _allow_runtime_output_for_visual_evidence(resolved_output_root)
-    llm_engine = LLMPromptEngine(
+    llm_engine = prompt_engine or LLMPromptEngine(
         mode=os.environ.get("AGENTIC_LLM_MODE", "llm"),
         recorder=recorder,
     )
@@ -132,7 +135,9 @@ def build_runtime(
         prompt_engine=llm_engine,
     )
     register_agent_primitive_skills(skill_registry, tool_registry, resolved_output_root, prompt_engine=llm_engine)
-    register_agent_social_skills(skill_registry, tool_registry, resolved_output_root, prompt_engine=llm_engine)
+    register_agent_social_skills(
+        skill_registry, tool_registry, resolved_output_root, prompt_engine=llm_engine, discord_review=discord_review
+    )
     register_comfy_image_skills(skill_registry, tool_registry, resolved_output_root)
     register_comfy_workflow_skills(skill_registry, tool_registry, resolved_output_root)
     register_editing_skills(
@@ -2446,7 +2451,7 @@ def _build_cli_goal(
         style=args.style,
         constraints=constraints,
     )
-def main(argv: Sequence[str] | None = None) -> dict[str, object] | None:
+def main(argv: Sequence[str] | None = None, *, runtime_builder=build_runtime) -> dict[str, object] | None:
     _configure_cli_output_streams()
 
     args = parse_args(argv)
@@ -2481,7 +2486,7 @@ def main(argv: Sequence[str] | None = None) -> dict[str, object] | None:
     serial_context = serial_execution.context
     resume_episode_row = serial_execution.resume_episode
     resume_initial_outputs = serial_execution.resume_initial_outputs
-    planner, runner, run_memory = build_runtime(
+    planner, runner, run_memory = runtime_builder(
         project_root,
         output_root=output_root,
         comfy_host=args.comfy_host,

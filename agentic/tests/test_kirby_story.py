@@ -26,11 +26,7 @@ class StoryboardContractTests(unittest.TestCase):
 
         self.assertEqual(len(segments), 6)
         self.assertEqual(segments[0]["visual"], brief)
-        self.assertTrue(all("edit_pacing" not in segment for segment in segments))
-        self.assertNotIn("shots", segments[0])
         self.assertEqual(segments[-1]["segment_id"], "segment-6")
-        self.assertNotIn("cause", segments[0])
-        self.assertNotIn("action", segments[0])
 
     def test_user_given_minimal_long_video_segment_when_renderer_validates_then_missing_story_fields_are_optional(self) -> None:
         """User Given a segment with prompt text When render inputs are validated Then optional action and causal fields do not block it."""

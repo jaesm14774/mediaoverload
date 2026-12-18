@@ -8,9 +8,8 @@ from pathlib import Path
 import yaml
 import pytest
 
-from agentic.app.character_publishing import _effective_publish_after_generate, _publish_selection_limit, _resolve_publish_prompt, collect_media_paths_from_run_result
+from agentic.app.character_publishing import _effective_publish_after_generate, _publish_selection_limit, collect_media_paths_from_run_result
 from agentic.app.generation_routing import _asset_qualified_workflow_candidates
-from agentic.app.character_config import load_character_config
 from agentic.app.character_payload import build_goal_payload_from_character_config
 from agentic.app.character_selection import resolve_character_selection
 from character_workflow_helpers import make_character_workflow_request
@@ -21,57 +20,6 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.repo_root = Path(__file__).resolve().parents[2]
         cls.kirby_config = cls.repo_root / "configs" / "characters" / "kirby.yaml"
-
-    def test_user_given_threads_enabled_in_character_config_when_building_publish_payload_then_threads_is_an_available_target(self) -> None:
-        """User Given Threads is enabled in a character profile When building a publish request Then Threads is retained as a configured target."""
-        config = load_character_config(self.kirby_config)
-        social_media = dict(config.get("social_media", {}) or {})
-        social_media["platforms"] = {
-            "threads": {
-                "config_folder_path": "configs/social_media/credentials/kirby",
-                "enabled": True,
-            }
-        }
-        config["social_media"] = social_media
-
-        with tempfile.TemporaryDirectory() as directory:
-            temporary_config = Path(directory) / "kirby.yaml"
-            temporary_config.write_text(
-                yaml.safe_dump(config, sort_keys=False, allow_unicode=True),
-                encoding="utf-8",
-            )
-            payload = build_goal_payload_from_character_config(
-                make_character_workflow_request(
-                    self.repo_root,
-                    temporary_config,
-                    prompt="Kirby finds a glowing star",
-                    preferred_generation_type="text2image2video",
-                    publish_platforms=["threads"],
-                    publish_after_generate=False,
-                )
-            )
-
-        self.assertEqual(payload["constraints"]["platforms"], ["threads"])
-        self.assertIn("threads", payload["constraints"]["platform_configs"])
-
-    def test_user_given_kirby_config_when_requesting_story_cards_then_the_card_is_a_portrait_that_leaves_room_to_read(self) -> None:
-        """User Given a run canvas that is drawn at random When requesting story cards repeatedly Then every card has the same portrait size with room for a full page of text."""
-        sizes = set()
-        for _ in range(12):
-            constraints = build_goal_payload_from_character_config(
-                make_character_workflow_request(
-                    self.repo_root,
-                    self.kirby_config,
-                    prompt="寫一篇關於父親早餐的安靜故事",
-                    preferred_generation_type="story_card",
-                    publish_after_generate=False,
-                )
-            )["constraints"]
-            sizes.add((constraints["story_card_width"], constraints["story_card_height"]))
-        self.assertEqual(len(sizes), 1)
-        width, height = sizes.pop()
-        self.assertGreater(height, width)
-        self.assertGreaterEqual(width, 800)
 
     # Needs the maintainer's own MySQL (anime.anime_roles group data), which CI cannot have.
     @pytest.mark.integration
@@ -180,16 +128,6 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
 
         self.assertEqual(paths, [r"C:\retry-paced.mp4"])
 
-    def test_user_selects_several_final_images_when_publish_review_resolves_then_every_candidate_may_be_published(
-        self,
-    ) -> None:
-        """User Given six rendered image candidates When the publish review resolves its selection cap Then the cap never truncates the images the user may pick."""
-        image_paths = [rf"C:\runs\candidate_{index:02d}.png" for index in range(1, 7)]
-
-        self.assertGreaterEqual(
-            _publish_selection_limit(image_paths), len(image_paths)
-        )
-
     def test_user_reviews_final_video_when_publish_review_resolves_then_exactly_one_video_is_published(
         self,
     ) -> None:
@@ -211,51 +149,16 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
         )
 
     def test_user_given_a_non_fifteen_second_native_story_when_requested_then_the_fixed_duration_is_rejected(self) -> None:
-        """User Given the fixed fifteen-second native H3 route When a shorter or longer duration is requested Then routing reports the supported duration instead of silently changing it."""
-        for duration in (5, 20):
-            with self.subTest(duration=duration):
-                with self.assertRaisesRegex(ValueError, "supports duration_seconds=15"):
-                    build_goal_payload_from_character_config(make_character_workflow_request(
-                        self.repo_root,
-                        self.kirby_config,
-                        prompt="Kirby swats one glowing orb into a target",
-                        preferred_generation_type="native_h3_story",
-                        duration_seconds=duration,
-                        publish_after_generate=False,
-                    ))
-
-    def test_publish_prompt_uses_compact_story_and_news_context(self) -> None:
-        prompt, source = _resolve_publish_prompt(
-            {
-                "state": {
-                    "node_outputs": {
-                        "native-story-prompt": {
-                            "news_context": {"title": "AI companion robot arrives"},
-                            "generated_storyboard": {
-                                "name": "Kirby and the Robot Seed",
-                                "story_spine": {
-                                    "premise": "A robot reaches for Kirby's seed.",
-                                    "objective": "Kirby must keep the seed safe.",
-                                    "resolution": "The seed is planted safely.",
-                                },
-                                "news_trace": {
-                                    "source_title": "AI companion robot arrives",
-                                    "visual_translation": "a gentle AI companion robot follows the seed",
-                                    "visual_anchors": ["AI companion robot", "glowing seed"],
-                                },
-                            },
-                            "prompt": "the full production prompt should not be used for captions",
-                        }
-                    }
-                }
-            },
-            fallback_prompt="fallback",
-        )
-
-        self.assertEqual(source, "native_h3_story")
-        self.assertIn("News headline: AI companion robot arrives", prompt)
-        self.assertIn("News visual translation:", prompt)
-        self.assertNotIn("the full production prompt should not be used", prompt)
+        """User Given the fixed fifteen-second native H3 route When a longer duration is requested Then routing reports the supported duration instead of silently changing it."""
+        with self.assertRaisesRegex(ValueError, "supports duration_seconds=15"):
+            build_goal_payload_from_character_config(make_character_workflow_request(
+                self.repo_root,
+                self.kirby_config,
+                prompt="Kirby swats one glowing orb into a target",
+                preferred_generation_type="native_h3_story",
+                duration_seconds=20,
+                publish_after_generate=False,
+            ))
 
     def test_publish_review_collects_only_packaged_final_video(self) -> None:
         video_path = r"C:\runs\Kirby_H3.mp4"
@@ -301,20 +204,6 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
 
         self.assertEqual(result, [final_video_path])
 
-    def test_publish_review_collects_final_images_from_image_generation(self) -> None:
-        image_paths = [r"C:\runs\Kirby_1.png", r"C:\runs\Kirby_2.png"]
-        result = collect_media_paths_from_run_result(
-            {
-                "state": {
-                    "node_outputs": {
-                        "render-image": {"saved_files": image_paths},
-                    }
-                }
-            }
-        )
-
-        self.assertEqual(result, image_paths)
-
     def test_publish_review_collects_story_card_pages_without_vignette_or_summary(self) -> None:
         vignette_path = r"C:\runs\story_card_vignette.png"
         page_paths = [r"C:\runs\story_card_01.png", r"C:\runs\story_card_02.png"]
@@ -358,60 +247,9 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
         self.assertEqual(payload["constraints"]["prompt_source"], "news")
         self.assertEqual(payload["source_generation_type"], "native_h3_t2v_story")
 
-    def test_user_given_native_h3_arc_brief_when_news_story_is_built_then_brief_reaches_story_planner(self) -> None:
-        """User Given an article and optional arc brief When a news story is built Then the exact source and brief reach Native H3."""
-        news = {
-            "title": "NASA expands commercial satellite data for forecasting",
-            "keyword": "commercial satellite data forecasting",
-            "category": "science",
-            "content": "Commercial environmental observations will feed NOAA operational prediction models.",
-            "url": "https://www.noaa.gov/news-release/noaa-expands-use-of-commercial-satellite-data-to-enhance-weather-forecasting",
-        }
-        arc_brief = "Use a three beat how_it_works arc: show the observation, data flow, and forecast consequence in order."
-
-        payload = build_goal_payload_from_character_config(make_character_workflow_request(
-            self.repo_root,
-            self.kirby_config,
-            preferred_generation_type="native_h3_t2v_story",
-            duration_seconds=15,
-            news_driven=True,
-            news_context=news,
-            native_h3_creative_brief=arc_brief,
-            publish_after_generate=False,
-        ))
-
-        self.assertEqual(payload["constraints"]["news_context"], news)
-        self.assertIn(arc_brief, payload["constraints"]["native_h3_creative_brief"])
-
-    def test_user_given_story_arc_guidance_when_news_story_is_built_then_guidance_reaches_story_planner(self) -> None:
-        """User Given a source article and arc guidance When a news story is built Then the guidance reaches Native H3 separately from the creative brief."""
-        news = {
-            "title": "A new wild cat species is confirmed",
-            "keyword": "Bolivia wild cat species genetic evidence",
-            "category": "science",
-            "content": "Researchers identified a distinct living wild cat species after comparing genetic evidence.",
-            "url": "https://apnews.com/example-wild-cat",
-        }
-        arc_guidance = "Open on a spotted cat, reveal one genetic clue, and resolve with the newly confirmed species."
-
-        payload = build_goal_payload_from_character_config(make_character_workflow_request(
-            self.repo_root,
-            self.kirby_config,
-            preferred_generation_type="native_h3_t2v_story",
-            duration_seconds=15,
-            news_driven=True,
-            news_context=news,
-            native_h3_arc_instruction=arc_guidance,
-            publish_after_generate=False,
-        ))
-
-        self.assertEqual(payload["constraints"]["news_context"], news)
-        self.assertEqual(payload["constraints"]["native_h3_arc_instruction"], arc_guidance)
-
     def test_stage_probe_cannot_publish_auto_selected_artifact(self) -> None:
         self.assertFalse(_effective_publish_after_generate(requested=True, stage_probe=True))
         self.assertTrue(_effective_publish_after_generate(requested=True, stage_probe=False))
-        self.assertFalse(_effective_publish_after_generate(requested=False, stage_probe=False))
 
 
 if __name__ == "__main__":

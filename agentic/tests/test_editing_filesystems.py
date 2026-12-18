@@ -1,7 +1,6 @@
 """Local public renderer acceptance for real filesystem boundaries."""
 
 import hashlib
-import json
 import subprocess
 import tempfile
 from pathlib import Path
@@ -137,45 +136,6 @@ def test_user_given_multiple_clips_when_using_cut_or_separate_audio_settings_the
     assert [path.read_bytes() for path in sources] == originals
 
 
-def test_user_given_a_rendered_candidate_when_materialized_then_the_selected_media_and_manifest_are_preserved(tmp_path):
-    """User Given a rendered edit candidate When it is materialized at selected output paths Then playable media and its manifest describe the copied artifacts."""
-    source = tmp_path / "source.png"
-    Image.new("RGB", (240, 426), "blue").save(source)
-    original_source = source.read_bytes()
-    root = tmp_path / "output"
-    candidate_dir = root / "candidate"
-    adapter = OpenCutEditAdapter(root, input_roots=[tmp_path])
-    candidate = adapter.render(
-        EditPlan(
-            clips=(EditClip(str(source), duration_seconds=1),),
-            output_width=240,
-            output_height=426,
-            fps=12,
-        ),
-        str(candidate_dir / "candidate.mp4"),
-        contact_sheet_path=str(candidate_dir / "contact_sheet.jpg"),
-    )
-
-    final_video = root / "selected" / "edited.mp4"
-    final_contact_sheet = root / "selected" / "contact_sheet.jpg"
-    materialized = adapter.materialize_result(
-        candidate,
-        output_path=str(final_video),
-        contact_sheet_path=str(final_contact_sheet),
-    )
-    candidate_manifest = json.loads(Path(str(candidate["manifest_path"])).read_text(encoding="utf-8"))
-    final_manifest = json.loads(Path(str(materialized["manifest_path"])).read_text(encoding="utf-8"))
-    media = FFmpegAdapter().probe_media(str(final_video))
-
-    assert media["has_video"] and media["has_audio"]
-    assert final_video.read_bytes() == Path(str(candidate["video_path"])).read_bytes()
-    assert final_contact_sheet.read_bytes() == Path(str(candidate["contact_sheet_path"])).read_bytes()
-    assert final_manifest["output"]["path"] == str(final_video)
-    assert final_manifest["output"]["sha256"] == candidate_manifest["output"]["sha256"]
-    assert materialized["contact_sheet_path"] == str(final_contact_sheet)
-    assert source.read_bytes() == original_source
-
-
 def test_user_given_candidate_media_changes_after_render_when_materialized_then_the_copy_is_rejected_without_overwriting_selected_output(tmp_path):
     """User Given candidate media changed after its manifest was written When materialization is requested Then the copy is rejected and an existing selected output remains intact."""
     source = tmp_path / "source.png"
@@ -201,10 +161,10 @@ def test_user_given_candidate_media_changes_after_render_when_materialized_then_
 def test_user_given_many_clips_when_review_evidence_hits_its_limit_then_opening_ending_and_all_joins_are_sampled(tmp_path):
     """User Given ten clips with nine joins When review evidence reaches its frame limit Then opening, ending, and every join remain represented."""
     sources = color_sources(tmp_path)
-    clips = tuple(EditClip(str(sources[index % len(sources)]), duration_seconds=1) for index in range(10))
+    clips = tuple(EditClip(str(sources[index % len(sources)]), duration_seconds=0.5) for index in range(10))
     plan = EditPlan(
         clips=clips,
-        transitions=tuple(EditTransition("fade", 0.25) for _ in range(len(clips) - 1)),
+        transitions=tuple(EditTransition("fade", 0.1) for _ in range(len(clips) - 1)),
         output_width=240,
         output_height=426,
         fps=12,

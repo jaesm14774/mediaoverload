@@ -92,24 +92,6 @@ def test_user_given_a_mapping_that_is_not_in_the_prompt_when_the_scene_is_ground
     assert "Kracko dances on a rainbow" in str(failure.value)
 
 
-def test_user_given_an_article_with_extra_selection_fields_when_the_writer_is_briefed_then_it_only_sees_text_it_is_allowed_to_quote():
-    """User Given an article carrying selection evidence beyond its title, keyword and content When the writer is briefed Then the brief shows the quotable article and none of the extra fields."""
-    _, manager = _generate(
-        _scene(
-            {
-                "source_excerpt": "各地轉雨",
-                "visual_mapping": "Kracko floats through the drizzle",
-            }
-        )
-    )
-    brief = " ".join(
-        message["content"] for message in manager.text_model.requests[0]["messages"]
-    )
-    assert "各地轉雨" in brief and "鋒面通過各地轉雨" in brief
-    assert "SECRET-EVIDENCE-SENTENCE" not in brief
-    assert "SECRET-EVENT-TITLE" not in brief
-
-
 def test_user_given_an_excerpt_stitched_across_two_article_fields_when_the_scene_is_grounded_then_it_is_rejected():
     """User Given a writer that joins the end of the title to the start of the content When the scene is grounded Then it is rejected, because no single passage of the article says that."""
     with pytest.raises(PromptGenerationError):

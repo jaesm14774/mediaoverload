@@ -842,6 +842,7 @@ class InstagramGraphPlatform(BaseConfigPlatform):
     GRAPH_API_BASE = "https://graph.instagram.com"
     CAPTION_MAX = 2200
     CONTAINER_ERROR_GRACE_SECONDS = 120.0
+    CONTAINER_POLL_SECONDS = 2.0
 
     def __init__(self, config_folder_path: str, prefix: str = "") -> None:
         super().__init__(config_folder_path, prefix)
@@ -1132,7 +1133,7 @@ class InstagramGraphPlatform(BaseConfigPlatform):
                     return False
             else:
                 error_started_at = None
-            time.sleep(2)
+            time.sleep(self.CONTAINER_POLL_SECONDS)
         return False
 
     def _fetch_ig_user_id_from_me(self) -> str | None:

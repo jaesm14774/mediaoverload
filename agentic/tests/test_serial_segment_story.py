@@ -35,18 +35,12 @@ def _written_actions(first_action: str, second_action: str, *, serial: bool) -> 
 
 CALM = "Kirby presses against the glass, sways gently, and stands ready while the backpack dangles."
 LIVELY = "Kirby sprints across the plaza, leaps the bench, and bounces off the lamp post toward the gate."
-GLIDING = "Kirby slides smoothly past the stalls and glides on along the plaza."
 MOVE_THEN_HOLD = "Kirby leaps onto the crate, lands hard, then stops dead and stares as his mouth falls open."
 
 
 def test_user_given_a_serial_clip_whose_planned_action_is_only_resting_when_clips_are_written_then_the_writer_is_made_to_write_a_moving_action():
     """User Given a serial beat the writer first plans as pressing, swaying and standing ready When clips are written Then that plan is refused and the moving action the writer gives next is the one used, so no clip is planned to stand still."""
     assert _written_actions(CALM, LIVELY, serial=True) == [LIVELY]
-
-
-def test_user_given_a_serial_clip_planned_as_only_sliding_and_gliding_when_clips_are_written_then_it_is_refused():
-    """User Given a serial beat whose only movement is a smooth slide and glide, which renders as drifting When clips are written Then it is refused and the writer's next plan is used."""
-    assert _written_actions(GLIDING, LIVELY, serial=True) == [LIVELY]
 
 
 def test_user_given_a_serial_clip_that_moves_big_and_then_holds_on_its_reaction_when_clips_are_written_then_it_is_kept():

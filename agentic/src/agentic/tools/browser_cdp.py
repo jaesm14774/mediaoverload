@@ -853,4 +853,4 @@ def _find_own_new_tweet(
                 return url
         if time.monotonic() >= deadline:
             raise BrowserCdpError("New tweet did not appear on the profile page")
-        time.sleep(3)
+        time.sleep(min(3.0, max(0.0, deadline - time.monotonic())))

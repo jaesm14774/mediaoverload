@@ -1,61 +1,35 @@
 from __future__ import annotations
 
-import os
 import time
 import unittest
-from unittest.mock import Mock, patch
 
-from agentic.runtime.model_backends import (
-    FallbackChatModel,
-    ModelConfig,
-    OpenRouterRotatingModel,
-    ProviderRequestError,
-)
+from agentic.runtime.model_backends import FallbackChatModel, ProviderRequestError
 
 
-class OpenAICompatibleModelTests(unittest.TestCase):
-    def _response(self, content: str = "ok", status_code: int = 200, headers: dict | None = None) -> Mock:
-        response = Mock(status_code=status_code, headers=headers or {})
-        response.raise_for_status.return_value = None
-        response.json.return_value = {"choices": [{"message": {"content": content}}]}
-        return response
+class _Provider:
+    """A chat provider at the network boundary that keeps the deadline it was given."""
 
-    def test_openrouter_pool_exhaustion_reaches_auxiliary_fallback(self) -> None:
-        with patch.dict(os.environ, {"open_router_token": "test-key"}, clear=False):
-            primary = OpenRouterRotatingModel(
-                ModelConfig(model_name="m1"),
-                ["m1", "m2"],
-                random_each_call=False,
-            )
-        with patch.object(
-            primary._inner,
-            "chat_completion_single_model",
-            side_effect=ProviderRequestError("openrouter down"),
-        ) as completion:
-            auxiliary = Mock()
-            auxiliary.chat_completion.return_value = "fallback-ok"
-            chain = FallbackChatModel(primary, auxiliary)
+    def __init__(self, answer: str | None) -> None:
+        self.answer = answer
+        self.deadline: float | None = None
 
-            self.assertEqual(chain.chat_completion([]), "fallback-ok")
+    def chat_completion(self, messages, **kwargs):
+        self.deadline = kwargs.get("_deadline")
+        if self.answer is None:
+            raise ProviderRequestError("primary timed out")
+        return self.answer
 
-        self.assertEqual(completion.call_count, 2)
-        self.assertEqual(auxiliary.chat_completion.call_count, 1)
 
-    def test_fallback_chain_reserves_deadline_for_auxiliary_provider(self) -> None:
-        primary = Mock()
-        primary.chat_completion.side_effect = ProviderRequestError("primary timed out")
-        auxiliary = Mock()
-        auxiliary.chat_completion.return_value = "fallback-ok"
-
-        chain = FallbackChatModel(primary, auxiliary)
+class FallbackDeadlineTests(unittest.TestCase):
+    def test_user_given_a_primary_that_times_out_when_the_chain_falls_back_then_the_fallback_still_has_time_to_answer(self) -> None:
+        """User Given a primary provider that times out When the chain falls back Then the primary was given less than the whole deadline, so the fallback still has time to answer."""
+        primary, auxiliary = _Provider(None), _Provider("fallback-ok")
         deadline = time.monotonic() + 60
 
-        self.assertEqual(chain.chat_completion([], _deadline=deadline), "fallback-ok")
-        primary_deadline = primary.chat_completion.call_args.kwargs["_deadline"]
-        auxiliary_deadline = auxiliary.chat_completion.call_args.kwargs["_deadline"]
-        self.assertLess(primary_deadline, deadline)
-        self.assertLessEqual(auxiliary_deadline, deadline)
-        self.assertGreater(auxiliary_deadline, primary_deadline)
+        self.assertEqual(FallbackChatModel(primary, auxiliary).chat_completion([], _deadline=deadline), "fallback-ok")
+        self.assertLess(primary.deadline, deadline)
+        self.assertLessEqual(auxiliary.deadline, deadline)
+        self.assertGreater(auxiliary.deadline, primary.deadline)
 
 
 if __name__ == "__main__":

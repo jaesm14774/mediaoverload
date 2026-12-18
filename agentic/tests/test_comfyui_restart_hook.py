@@ -20,7 +20,7 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 ADDON = Path(__file__).resolve().parents[1] / "src/agentic/tools/comfyui/custom_nodes/mediaoverload_guard"
-RESTARTS = 160
+RESTARTS = 120  # just past the 114th restart Windows refused without the add-on
 
 PROGRAM = r'''
 import ctypes, importlib.util, json, os, sys
@@ -47,7 +47,7 @@ def write(**record):
 
 write(number=number, handles=info.cbReserved2, path=len(os.environ["PATH"]), alloc=os.environ["PYTORCH_CUDA_ALLOC_CONF"])
 if number < last:
-    command = [f'"{sys.executable}"', f'"{__file__}"', f'"{addon}"', f'"{log}"', str(number + 1), str(last)]
+    command = [f'"{sys.executable}"', "-S", f'"{__file__}"', f'"{addon}"', f'"{log}"', str(number + 1), str(last)]
     try:
         os.execv(sys.executable, command)
     except OSError as exc:
@@ -59,15 +59,16 @@ else:
 
 @unittest.skipUnless(sys.platform == "win32", "the restart limit is a Windows behaviour")
 class ComfyRestartHookTests(unittest.TestCase):
-    def test_user_leaves_comfyui_running_for_weeks_given_the_addon_when_it_restarts_far_past_the_windows_limit_then_every_restart_works(self) -> None:
-        """User leaves ComfyUI running for weeks Given MediaOverload's add-on is installed When ComfyUI restarts itself 160 times in a row Then every restart works and nothing handed from one process to the next keeps growing."""
+    def test_user_leaves_comfyui_running_for_weeks_given_the_addon_when_it_restarts_past_the_windows_limit_then_every_restart_works(self) -> None:
+        """User leaves ComfyUI running for weeks Given MediaOverload's add-on is installed When ComfyUI restarts itself 120 times in a row, past the 114th that Windows refused Then every restart works and nothing handed from one process to the next keeps growing."""
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             program, log = Path(folder) / "comfy like program.py", Path(folder) / "restarts.jsonl"
             program.write_text(PROGRAM, encoding="utf-8")
             environment = {key: value for key, value in os.environ.items() if key.upper() != "PYTORCH_CUDA_ALLOC_CONF"}
             # The interpreter itself, not a venv launcher, which would hide what execv hands over.
             subprocess.run(
-                [getattr(sys, "_base_executable", sys.executable), str(program), str(ADDON), str(log), "1", str(RESTARTS)],
+                # -S skips site-packages so each of the restarts starts quickly; the restart path is stdlib only.
+                [getattr(sys, "_base_executable", sys.executable), "-S", str(program), str(ADDON), str(log), "1", str(RESTARTS)],
                 env=environment, timeout=120, capture_output=True,
             )
             records = _wait_for_the_chain(log)

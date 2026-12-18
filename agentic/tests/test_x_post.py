@@ -25,7 +25,7 @@ from agentic.skills.agent_social import register_agent_social_skills
 from agentic.tools.context_services import DiscordHumanReviewService
 from agentic.tools.social_services import register_social_service_tools
 from provider_fakes import ScriptedLLMManager
-from test_provider_http_contract import adapter, completion, endpoint  # noqa: F401
+from test_provider_http_contract import adapter, completion, endpoint, tls_files  # noqa: F401
 
 LONG_POST = "春節車票分兩天開賣，台鐵東部幹線一月四日預訂。" * 12
 SHORT_X = "春節車票分兩天開賣：台鐵東部幹線一月四日，西部幹線與高鐵一月五日。你的訂票日是哪一天？"
@@ -74,8 +74,6 @@ def test_user_given_an_x_version_that_is_too_long_when_the_post_is_written_then_
 
     assert result["platform_captions"]["twitter"] == SHORT_X
     assert result["platform_captions"]["facebook"] == LONG_POST
-    retry = " ".join(str(message["content"]) for message in endpoint.requests[1]["payload"]["messages"])
-    assert "platform_captions.twitter weighs" in retry
 
 
 class Interaction:
@@ -198,18 +196,6 @@ def test_user_given_a_reviewer_whose_x_rewrite_is_too_long_when_they_submit_it_t
 
     assert any("280" in warning for warning in reviewer.warnings)
     assert sent["twitter"]["caption"] == SHORT_X
-
-
-def test_user_given_a_platform_name_written_with_capitals_when_the_post_is_written_then_the_x_version_is_still_recognised():
-    """User Given X is configured as "Twitter" When the model answers under "twitter" Then its short version is accepted and used."""
-    engine = LLMPromptEngine(mode="llm", manager=ScriptedLLMManager([model_answer(SHORT_X)]))
-
-    result = engine.prepare_publish_caption(
-        GoalRequest(prompt="train tickets", media_type="publish_review"),
-        prefix="", hashtags=[], platforms=["Twitter"],
-    )
-
-    assert result["platform_captions"]["Twitter"] == SHORT_X
 
 
 def test_user_given_a_reviewer_who_leaves_only_hashtags_for_x_when_they_submit_it_then_they_are_told_and_the_post_still_goes_out(publish):

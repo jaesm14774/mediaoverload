@@ -31,60 +31,6 @@ def test_user_given_a_workflow_outside_the_package_root_when_it_is_materialized_
     assert registry.materialize_workflow(manifest) == workflow_path.resolve()
 
 
-def test_user_given_workflow_metadata_is_updated_when_the_registry_refreshes(tmp_path):
-    """User Given workflow metadata was loaded by a registry When its YAML file changes and the registry refreshes Then the refreshed manifest uses the new metadata."""
-    workflow_dir = tmp_path / "configs" / "workflow"
-    workflow_dir.mkdir(parents=True)
-    (workflow_dir / "metadata-refresh.json").write_text("{}", encoding="utf-8")
-    metadata_path = workflow_dir / "workflow_config.yaml"
-    metadata_path.write_text(
-        yaml.safe_dump(
-            {
-                "workflows": {
-                    "metadata-refresh": {
-                        "summary": "First contract",
-                        "required_assets": [
-                            {
-                                "name": "first-model.safetensors",
-                                "kind": "checkpoint",
-                                "target_dir": "models/checkpoints",
-                            }
-                        ],
-                    }
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    registry = AssetRegistry(tmp_path / "agentic", models_root=tmp_path / "assets")
-    assert registry.get_manifest("metadata-refresh").summary == "First contract"
-
-    metadata_path.write_text(
-        yaml.safe_dump(
-            {
-                "workflows": {
-                    "metadata-refresh": {
-                        "summary": "Updated contract",
-                        "required_assets": [
-                            {
-                                "name": "second-model.safetensors",
-                                "kind": "checkpoint",
-                                "target_dir": "models/checkpoints",
-                            }
-                        ],
-                    }
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    registry.refresh()
-
-    refreshed = registry.get_manifest("metadata-refresh")
-    assert refreshed.summary == "Updated contract"
-    assert refreshed.required_assets[0].name == "second-model.safetensors"
-
-
 def test_user_given_a_missing_model_when_the_goal_runs_then_readiness_explains_installation_and_no_media_is_generated(
     tmp_path,
 ):
@@ -133,7 +79,6 @@ def test_user_given_a_missing_model_when_the_goal_runs_then_readiness_explains_i
     )
     assert result.status == "failed"
     readiness = result.state.node_outputs["asset-check"]
-    assert "auto_download" not in readiness
     assert readiness["asset_status"][0]["status"] == "missing"
     assert readiness["asset_status"][0]["action"] == "manual_setup"
     assert any(

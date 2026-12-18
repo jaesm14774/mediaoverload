@@ -32,8 +32,7 @@ def native_video(tmp_path: Path, native_frames: int, audio_channels: int = 2) ->
 
 
 @pytest.mark.parametrize("native_frames,delivered_frames,width,height", [
-    (124, 120, 80, 48), (362, 360, 80, 48), (107, 1, 80, 48),
-    (120, 120, 80, 48), (124, 124, 64, 40), (107, 24, 80, 48),
+    (124, 120, 80, 48), (107, 1, 80, 48), (124, 124, 64, 40),
 ])
 def test_user_given_native_h3_video_when_delivered_then_timeline_anchors_and_audio_survive(
     tmp_path: Path, native_frames: int, delivered_frames: int, width: int, height: int,

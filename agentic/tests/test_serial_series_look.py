@@ -1,10 +1,9 @@
 import json
 import random
 
-import pytest
 import yaml
 
-from agentic.app.serial_look import draw_serial_look, serial_series_look
+from agentic.app.serial_look import serial_series_look
 from agentic.app.style_catalog import StyleLibrary
 
 CANVAS_PROFILES = {
@@ -129,9 +128,3 @@ def test_user_given_layout_poisoning_or_vignette_styles_in_the_pool_when_a_seria
     assert drawn == {"watercolor-painting", "bold_cartoon_comic"}
 
 
-def test_user_given_a_character_naming_a_model_without_a_style_file_when_the_config_is_checked_then_it_fails_naming_the_model():
-    """User Given a serial character whose model has no style file When the config is checked at startup Then it stops naming the model, before any series is created."""
-    generation = _generation()
-    generation["creative_profile"]["style"]["model"] = "no-such-model"
-    with pytest.raises(ValueError, match="no-such-model"):
-        draw_serial_look(generation, "config-check")

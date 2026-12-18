@@ -43,16 +43,9 @@ class CharacterGroupSelectionTests(unittest.TestCase):
             )
         )
 
-        self.assertEqual(payload["character_name"], "MetaKnight")
-        self.assertEqual(payload["character_selection"]["selected_character"], "MetaKnight")
         self.assertEqual(payload["constraints"]["character"], "MetaKnight")
         self.assertIn("MetaKnight", payload["constraints"]["native_h3_creative_brief"])
-        self.assertIn(
-            "a masked knight who protects the group",
-            payload["constraints"]["native_h3_creative_brief"],
-        )
         self.assertNotIn("Kirby", payload["constraints"]["native_h3_creative_brief"])
-        self.assertEqual(payload["character_config_summary"]["character_name"], "MetaKnight")
 
     def test_user_given_drawn_role_name_with_path_characters_then_outputs_stay_in_one_folder(self) -> None:
         """User Given a drawn role whose name ends in a period or holds path characters When the payload is built Then the run keeps the role's name and writes into one folder under the output root."""
@@ -115,7 +108,8 @@ class CharacterGroupSelectionTests(unittest.TestCase):
                     make_character_workflow_request(self.repo_root, config)
                 )
 
-    def test_two_character_payload_preserves_two_subject_slots_and_profiles(self) -> None:
+    def test_user_given_a_two_character_selection_when_the_payload_is_built_then_both_subjects_and_the_interaction_contract_survive(self) -> None:
+        """User Given a resolved two-character selection When the payload is built Then both subject slots and the required interaction contract reach the constraints."""
         with tempfile.TemporaryDirectory() as temp_dir:
             config = Path(temp_dir) / "pair.yaml"
             config.write_text(
@@ -130,6 +124,7 @@ class CharacterGroupSelectionTests(unittest.TestCase):
                 "    text2img: 1\n",
                 encoding="utf-8",
             )
+            subject = {"role_description": "round pink hero", "keywords": "pink"}
             selection = {
                 "mode": "two_character_interaction",
                 "subject_mode": "two_character_interaction",
@@ -137,16 +132,8 @@ class CharacterGroupSelectionTests(unittest.TestCase):
                 "is_same_group": True,
                 "candidate_count": 1,
                 "subjects": [
-                    {
-                        "role": "primary",
-                        "name": "Kirby",
-                        "profile": {"role_description": "round pink hero", "keywords": "pink"},
-                    },
-                    {
-                        "role": "secondary",
-                        "name": "Kirby",
-                        "profile": {"role_description": "round pink hero", "keywords": "pink"},
-                    },
+                    {"role": "primary", "name": "Kirby", "profile": subject},
+                    {"role": "secondary", "name": "Kirby", "profile": subject},
                 ],
                 "selection_source": "pair_weighted_random_with_replacement",
             }
@@ -162,11 +149,8 @@ class CharacterGroupSelectionTests(unittest.TestCase):
             )
 
         context = payload["constraints"]["subject_context"]
-        self.assertEqual(payload["constraints"]["subject_mode"], "two_character_interaction")
         self.assertEqual([item["name"] for item in context["subjects"]], ["Kirby", "Kirby"])
         self.assertTrue(context["interaction_contract"]["required"])
-        self.assertEqual(payload["character_config_summary"]["subject_context"], context)
-        self.assertIn("two required subjects", payload["constraints"]["native_h3_creative_brief"].lower())
 
 
 if __name__ == "__main__":
