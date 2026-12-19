@@ -408,6 +408,8 @@ LOOP_IMAGE_VARIANT_RESPONSE_CONTRACT = (
     "description. All variants must preserve the exact same requested and selected subject identities, their defining "
     "physical traits, action, prop, visual medium, and style. Name every required subject in every prompt; never "
     "substitute a generic person or mascot. Do not change the story or invent props, characters, crowds, or actions. "
+    "Write each prompt as a positive description of what the picture shows: no sentence may start with No, Without, "
+    "Never, Avoid, or Do not, and do not describe the canvas shape or an aspect ratio. "
     "Give each item a short unique label and a presentation description that names its viewing angle and background."
 )
 
@@ -455,6 +457,9 @@ IMAGE_VARIANT_RESPONSE_CONTRACT = (
     "Keep every named character small and simple in a larger world with open space unless a close-up is explicitly requested. "
     "Do not change the story or invent props, characters, crowds, or actions. Preserve any explicitly requested "
     "framing or layout; when a dimension is locked, create variation through the dimensions the request leaves open. "
+    "Write each prompt as a positive description of what the picture shows: no sentence may start with No, Without, "
+    "Never, Avoid, or Do not, because the renderer draws the words that follow, and do not describe the canvas shape or "
+    "an aspect ratio, because the canvas is drawn at random and set elsewhere. "
     "Give each item a short unique label and a presentation description that names its compositional approach."
 )
 
@@ -676,6 +681,25 @@ def _plain_words(text: object) -> str:
     return " ".join(re.findall(r"\w+", str(text or "").casefold()))
 
 
+_EXCLUSION_SENTENCE = re.compile(
+    r"(?:no(?!\s+one\b)|avoid|exclude|do not|don't|must not)(?![\w-])", re.IGNORECASE
+)
+
+
+def _exclusion_sentences(prompt: str) -> list[str]:
+    """Sentences that open with an exclusion; a text renderer draws what they name.
+
+    A sentence about the mouth is a character's identity rule ("no mouth"), enforced
+    elsewhere, so it is not an exclusion.
+    """
+    return [
+        sentence.strip()
+        for sentence in re.split(r"[.!?;\n]+", prompt)
+        if _EXCLUSION_SENTENCE.match(sentence.strip())
+        and not re.search(r"\bmouth\b", sentence, re.IGNORECASE)
+    ]
+
+
 def _validate_image_prompt_set(
     payload: Any,
     expected_count: int,
@@ -718,6 +742,12 @@ def _validate_image_prompt_set(
                 f"image prompt variant {index} needs a label and presentation."
             )
         prompt = require_h3_prompt(prompt_set.get("prompt"))
+        exclusions = _exclusion_sentences(prompt)
+        if exclusions:
+            raise ValueError(
+                f"image prompt variant {index} must state what the picture shows, not what it leaves out; "
+                f"rewrite {exclusions[0]!r} as a positive description or drop it."
+            )
         missing_subjects = [
             name
             for name in required_subject_names or []
