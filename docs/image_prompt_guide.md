@@ -8,6 +8,10 @@ User Given a creator requests a defined cast, action, or framing with a selected
 
 User Given a video strategy generates a still image or opening keyframe When MediaOverload composes both prompts Then the still follows the scene-first cast, framing, light, and material contract while temporal movement stays in the video prompt.
 
+User Given the canvas is drawn at random for every run When any style a run can draw is read Then none of its fields names an orientation, an aspect ratio, or calls the picture a poster, and the writer contracts never list canvas shapes.
+
+User Given an opening-frame scene whose framing the story already chose When the frame prompt reaches the text-only renderer Then the style adds its medium, surface and palette only, never its composition or its exclusion list, and every sentence the renderer receives states what the picture shows instead of what it leaves out.
+
 User Given a creator requests a text2img image set When MediaOverload expands and renders the request Then it creates four to six self-contained prompts that keep the same requested subject, action, and style while changing the visual presentation enough to read as distinct compositions, and renders one image for each prompt.
 
 User Given a bare news-driven text2img run with no scene of the creator's own When MediaOverload plans the candidates Then the six prompts are six different picture ideas for the one thing the news reports, each a different relation between the character and that object or place, with at least two close and large so the face carries the cuteness and at least two wide with rich small detail, each composed to fill the canvas shape it will be rendered on, and the run stops with an error if the prompt writer is unavailable.
@@ -37,7 +41,9 @@ User Given a brief whose joke is an earnest character among unbothered others Wh
 3. **構圖變體**：舊變體是 eye-level、low-angle、over-the-shoulder 等相機鏡頭語言，適合照片，不適合插畫。現在改成版面概念：小角色在大世界、單一對角路徑、角色棲息在大型熟悉物件、柔邊留白小圖、窗框／門框取景、俯視桌面。
 4. **負面條件無效**：`krea2_turbo` 以 `ConditioningZeroOut` 當 negative、cfg 為 1，所有 `avoid` 與 negative prompt 都不會影響畫面。限制必須用正向句寫：只出現被點名的角色、各一次；招牌、傳單、螢幕畫成抽象色塊或圖示。
 
-5. **概念**：收集作品多半是一個可愛比喻（Kirby 躺在甜甜圈裡、排在壽司盒中），不是逐字報導。新聞場景要把角色放進故事的關鍵物件，例如躺在拿鐵杯裡、縮在外套裡、當成行動電源裡的膠囊；實測真實 LLM 在加入這條規則後，三則新聞都改寫成這種比喻構圖，之前則是「站在桌上指著招牌」的字面場景。
+5. **風格附錄只給媒材與色調**（2026-12-19）：送進文字渲染器的最終 prompt 已經帶著寫手決定的構圖，風格的 `composition` 與 `Avoid:` 清單不再附在後面（`include_visual_style_profile(image_generation=True)`、native H3 首幀 prompt）；附在最後的 `composition` 曾壓過「角色小、世界大」的版面（六張首幀全變成角色占滿畫面加一圈聚光），`Avoid:` 與句首 `No …` 清單則會把被排除的詞（crowd、concert）直接送進正向 prompt。寫手回傳句首為 No／Avoid／Exclude／Do not／Must not 的句子時（「Without looking back…」這類正常敘述不算），`_validate_image_prompt_set` 會退回重寫；角色本身的「has no mouth」這類描述不受影響。
+6. **風格不寫畫布形狀**：畫布每次 run 隨機抽（橫 16:9、直 4:5、方 1:1），所以風格欄位不得出現 vertical／horizontal／poster 等字（`test_canvas_neutral_prompts.py` 掃描所有 enabled 風格）。`cinematic_painterly` 原本寫「vertical poster composition」「flame shapes」，橫幅畫布抽中它時 prompt 與畫布相反。2026-12-19 同一個 native H3 首幀（Sailor Waddle Dee 站在空舞台，三個版面 × 兩個 seed）對照：原樣送出時「斜向光弧」在六張裡有三張被畫成火焰（附錄的「swirling clouds, mist or flame shapes」加上附在最後的 composition），改成現行附錄後六張都沒有火焰。光弧本身 Krea2 畫不出來：不論附錄，它都變成煙霧、聚光束或腳下的光圈，所以 prompt 不要把「一道弧形的光」當成要讀懂的主體。該風格已改為「glowing epic painting」並移除這些字。
+7. **概念**：收集作品多半是一個可愛比喻（Kirby 躺在甜甜圈裡、排在壽司盒中），不是逐字報導。新聞場景要把角色放進故事的關鍵物件，例如躺在拿鐵杯裡、縮在外套裡、當成行動電源裡的膠囊；實測真實 LLM 在加入這條規則後，三則新聞都改寫成這種比喻構圖，之前則是「站在桌上指著招牌」的字面場景。
 
 簡單仍然是層級清楚，不是背景空白：保留紙張肌理、前中後景、光線與少量環境線索，只在去背素材或明確要求隔離主體時使用純色底。
 
@@ -353,7 +359,7 @@ explicitly required.
 
 ## 6. Runtime integration
 
-`krea2_turbo` 工作流只接收文字提示，沒有 conditioning image 輸入；因此 runtime 把範本中的畫面主張、角色關係、視角、光線與媒材線索轉成提示規則。場景與選角先建立，風格只處理渲染；風格內的構圖提示僅在請求沒有指定構圖時採用。
+`krea2_turbo` 工作流只接收文字提示，沒有 conditioning image 輸入；因此 runtime 把範本中的畫面主張、角色關係、視角、光線與媒材線索轉成提示規則。場景與選角先建立，風格只處理渲染；風格內的構圖提示僅在請求沒有指定構圖時採用，且只給寫手參考：送進渲染器的最終 prompt 只附風格的媒材與色調，不附構圖與 `Avoid:`。
 
 - `agentic/src/agentic/runtime/prompting.py`
   - 定義 `IMAGE_PROMPT_CONTRACT` 與 `IMAGE_PROMPT_QUALITY_CLAUSE`。

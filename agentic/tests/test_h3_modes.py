@@ -116,8 +116,8 @@ class H3ModePlanTests(unittest.TestCase):
         self.assertEqual(result.status, "success")
         self.assertIn("detached hands with cream mittens", calls[0][1]["prompt"])
 
-    def test_user_given_a_short_native_h3_opening_prompt_when_krea_builds_the_keyframe_then_the_selected_style_profile_reaches_the_renderer(self) -> None:
-        """User Given a short Native H3 opening prompt and a selected style profile When Krea builds the opening keyframe Then the complete profile reaches its text-only renderer payload."""
+    def test_user_given_a_short_native_h3_opening_prompt_when_krea_builds_the_keyframe_then_the_selected_style_medium_and_palette_reach_the_renderer(self) -> None:
+        """User Given a short Native H3 opening prompt and a selected style profile When Krea builds the opening keyframe Then the style medium and palette reach its text-only renderer payload without its composition or exclusion list."""
         calls: list[tuple[str, dict[str, object]]] = []
 
         class FakeTools:
@@ -161,9 +161,12 @@ class H3ModePlanTests(unittest.TestCase):
         ).generate_keyframe(context)
 
         self.assertEqual(result.status, "success")
-        for key in ("prompt", "composition", "palette", "avoid"):
+        for key in ("prompt", "palette"):
             self.assertIn(profile[key], calls[0][1]["prompt"])
-        self.assertNotIn(profile["motion"], calls[0][1]["prompt"])
+        # The opening prompt already fixes its own framing, and a text-only renderer
+        # draws exclusion words instead of obeying them.
+        for key in ("composition", "avoid", "motion"):
+            self.assertNotIn(profile[key], calls[0][1]["prompt"])
 
     def test_kirby_batch_keeps_every_candidate_when_identity_dq_would_reject_one(self) -> None:
         class FakeTools:

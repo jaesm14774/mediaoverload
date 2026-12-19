@@ -692,7 +692,7 @@ routing:
         - text to image
         - semantic prompt understanding
         - clean 2D illustration
-        - 16:9 keyframe
+        - keyframe still at the run canvas
       krea2_turbo_hires:
         - native H3 story opening still
         - two-pass 2x redraw preserving clip-sized composition
@@ -740,7 +740,7 @@ routing:
         strengths:
           - "使用官方 Krea 2 Turbo 的 8-step、Euler、simple、CFG 1 取向，並關閉 prompt enhancer，避免模型自行補入角色外觀描述。"
           - "正面 prompt 由 runtime 的原始需求直接注入；預設 placeholder 只有角色名稱、場景與畫面比例，不暗藏 Kirby 外觀特徵。"
-          - "16:9 1024x576 預設與現有 H3 608x352 影片畫面對齊，適合先產生可審核首幀再交給 I2V。"
+          - "解析度由每次 run 隨機抽到的畫布決定（見角色 yaml 的 creative_profile），workflow 內的 1024x576 只是未指定畫布時的預設；適合先產生可審核首幀再交給 I2V。"
         tradeoffs:
           - "Krea 2 Turbo 是 T2I，不是原生 T2V；影片仍由 MiniMax H3 I2V 或純 T2V workflow 完成。"
           - "Q4_0 GGUF 是 8GB GPU 的可行起點，會比官方 FP8／BF16 有較明顯的量化取捨；需以本機實際 render 驗證品質。"

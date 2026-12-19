@@ -103,9 +103,10 @@ IMAGE_PROMPT_CONTRACT = (
     "4) Space: one focal gesture, deliberate foreground, midground, and background depth, generous breathing room or "
     "quiet atmosphere around the focal point without leaving empty sticker-like white margins, and directional light "
     "with a visible effect. "
-    "Constraints are stated positively because the renderer ignores negative prompts: exactly the named characters and "
-    "no duplicates; leave out signs, price tags, labels, captions, numbers, and screens unless the brief needs one, and then "
-    "draw it as an abstract shape or simple icon with no writing. "
+    "Constraints are stated positively because the renderer ignores negative prompts: write what the picture shows "
+    "(exactly the named characters, each once; any sign, label, or screen as an abstract shape or simple icon) and never a "
+    "sentence that starts with No, Without, Never, Avoid, or Do not, because the renderer draws the words that follow. "
+    "Do not describe the canvas shape or an aspect ratio; the canvas is drawn at random and set elsewhere. "
     "Do not restate a separately supplied style descriptor or influence list. Use style composition only when the "
     "request leaves framing open. Write one rich natural English scene prompt that specifies viewpoint, focal placement, "
     "foreground, midground, and background layers, light direction, medium brushwork or surface texture, and a crisp, "
@@ -114,9 +115,8 @@ IMAGE_PROMPT_CONTRACT = (
 
 IMAGE_PROMPT_QUALITY_CLAUSE = (
     "Preserve the requested cast, action, and framing. Render every named character with a crisp, clear, recognizable "
-    "face and silhouette at the requested scale, never blurred or oversimplified even when small inside a wide world; "
-    "show only the named characters, once each, with no writing, numbers, or price tags; any sign, paper, or screen "
-    "is an abstract shape or simple icon. Style must not add characters or props."
+    "face and silhouette at the requested scale, even when small inside a wide world; each named character appears "
+    "once, and the style supplies only medium, surface, and palette; any sign, paper, or screen is an abstract shape or simple icon."
 )
 
 
@@ -243,7 +243,9 @@ def build_goal_brief(goal: GoalRequest, selected_style: str, idea_variants: list
             str(goal.prompt or "").strip(),
             f"Character reference: {subject_anchor}" if subject_anchor else "",
             _style_directive(selected_style),
-            style_profile_direction(goal, include_motion=False),
+            style_profile_direction(
+                goal, include_motion=False, include_composition=False, include_avoid=False
+            ),
             news_anchor,
         )
         if part
@@ -621,7 +623,11 @@ def _subject_anchor_clause(goal: GoalRequest) -> str:
 
 
 def style_profile_direction(
-    goal: GoalRequest, *, include_motion: bool | None = None
+    goal: GoalRequest,
+    *,
+    include_motion: bool | None = None,
+    include_composition: bool = True,
+    include_avoid: bool = True,
 ) -> str:
     profile = goal.constraints.get("visual_style_profile")
     isolated_subject = goal.media_type in SINGLE_SUBJECT_MEDIA_TYPES
@@ -637,6 +643,8 @@ def style_profile_direction(
     direction = visual_style_profile_direction(
         profile,
         include_motion=include_motion,
+        include_composition=include_composition,
+        include_avoid=include_avoid,
     )
     if isolated_subject and direction:
         return (
@@ -654,8 +662,14 @@ def include_visual_style_profile(
     """Apply the selected reference-derived style after the requested scene is established."""
 
     prompt_text = str(prompt or "").strip()
+    # A renderer prompt already carries the scene writer's own framing, and a
+    # text-only renderer ignores exclusions, so the style adds its medium,
+    # surface and palette only.
     direction = style_profile_direction(
-        goal, include_motion=False if image_generation else None
+        goal,
+        include_motion=False if image_generation else None,
+        include_composition=not image_generation,
+        include_avoid=not image_generation,
     )
     if not direction:
         return prompt_text
@@ -663,12 +677,18 @@ def include_visual_style_profile(
         treatment_label = "Selected subject rendering rules: "
     else:
         treatment_label = (
-            "Selected visual style is a rendering treatment; preserve the requested cast, action, setting, and framing. "
-            "Use its composition only when framing is unspecified, and do not let it add characters or props: "
+            "Selected visual style is a rendering treatment that supplies medium, surface, and palette; it keeps the requested "
+            "cast, action, setting, and framing. Its composition applies only when framing is unspecified: "
         )
     normalized_prompt = prompt_text.casefold()
     if normalized_prompt.endswith(f"{treatment_label}{direction}".casefold()):
         return prompt_text
+    # A treatment added earlier may carry more fields (composition, exclusions) than this
+    # call wants; replace it instead of stacking a second one beside it.
+    prompt_text = "\n".join(
+        line for line in prompt_text.split("\n") if not line.startswith(treatment_label)
+    ).strip()
+    normalized_prompt = prompt_text.casefold()
     if direction.casefold() in normalized_prompt:
         prompt_text = re.sub(re.escape(direction), "", prompt_text, flags=re.IGNORECASE).strip()
     return "\n".join(
@@ -681,18 +701,26 @@ def include_visual_style_profile(
     )
 
 
-def visual_style_profile_direction(profile: object, *, include_motion: bool = True) -> str:
+def visual_style_profile_direction(
+    profile: object,
+    *,
+    include_motion: bool = True,
+    include_composition: bool = True,
+    include_avoid: bool = True,
+) -> str:
     if not isinstance(profile, dict):
         return ""
     profile_fields = ("prompt", "composition", "palette", "motion")
     if not include_motion:
-        profile_fields = ("prompt", "composition", "palette")
+        profile_fields = tuple(key for key in profile_fields if key != "motion")
+    if not include_composition:
+        profile_fields = tuple(key for key in profile_fields if key != "composition")
     parts = [
         str(profile.get(key) or "").strip()
         for key in profile_fields
         if str(profile.get(key) or "").strip()
     ]
-    avoid = str(profile.get("avoid") or "").strip()
+    avoid = str(profile.get("avoid") or "").strip() if include_avoid else ""
     if avoid:
         parts.append(f"Avoid: {avoid}")
     return "; ".join(parts)

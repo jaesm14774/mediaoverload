@@ -5751,13 +5751,13 @@
     {
       "id": "cinematic_painterly",
       "order": 292,
-      "name": "glowing epic poster",
-      "descriptor": "painterly digital poster illustration with visible brushstrokes, one glowing light source behind the character with a warm rim light, and swirling clouds, mist or flame shapes that carry the eye along one diagonal",
+      "name": "glowing epic painting",
+      "descriptor": "painterly digital illustration with visible brushstrokes and softly textured surfaces, one glowing light source behind the character with a warm rim light, and soft drifting atmosphere that carries the eye along one diagonal",
       "categories": [
         "原有角色風格"
       ],
       "previews": {},
-      "composition": "vertical poster composition; the character is large and grounded by one strong diagonal or S-curve of light, with a single glowing atmosphere around it and calm dark or flat space at the edges",
+      "composition": "one strong diagonal or S-curve of light grounds the focal point, with a single glowing atmosphere around it and calm dark or flat space at the edges",
       "palette": "one dominant hue family with deep shadows, one bright accent for the glow, and the brightest value on the character's face or main gesture",
       "motion": "in video, a locked or very slow camera while light, clouds, and particles drift around one clear character action",
       "avoid": "muddy shadows, many competing light sources, flat clip-art shapes, readable text, logos, watermarks, interface overlays"
@@ -5897,7 +5897,7 @@
         "原有角色風格"
       ],
       "previews": {},
-      "composition": "a wide sky-and-landscape scene is the main subject, the character is small in the lower third standing on a rail, hill or rooftop, with layered clouds receding and open sky above",
+      "composition": "an open sky-and-landscape scene is the main subject, the character is small in the lower third standing on a rail, hill or rooftop, with layered clouds receding and open sky above",
       "palette": "cerulean and cobalt blue sky with white cloud lights, fresh green and warm cream accents, one pink accent on the character",
       "motion": "in video, keep the painted clouds and bloom steady; clouds drift slowly and a light breeze moves grass while the character makes one lively readable action",
       "avoid": "glossy 3D, readable text, logos, watermarks, interface overlays"
