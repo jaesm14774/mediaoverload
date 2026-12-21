@@ -18,12 +18,14 @@ from agentic.runtime.story_cards import (
     STORY_CARD_DEFAULT_HEIGHT,
     STORY_CARD_DEFAULT_WIDTH,
     STORY_CARD_MAX_CANVAS_DIMENSION,
-    STORY_CARD_MAX_PARAGRAPHS,
+    STORY_CARD_FICTION_NOTICE,
+    STORY_CARD_MAX_LINES,
     STORY_CARD_MAX_TEXT_CHARS,
     STORY_CARD_MIN_CANVAS_DIMENSION,
     STORY_CARD_PAGE_COUNT_MAX,
     STORY_CARD_VIGNETTE_HEIGHT_RATIO,
     ensure_story_card_fits,
+    ensure_story_card_pages_do_not_repeat,
     ensure_story_card_written_not_pasted,
     render_story_card_images,
     resolve_story_card_canvas_dimension,
@@ -43,15 +45,32 @@ HEADLINE = {"title": "圖書館試辦晚間多開兩小時"}
 def sample_brief() -> dict:
     return {
         "evidence_anchor": {"field": "title", "source_signal": "標題提到晚間多開的兩個小時"},
-        "source_limits": "僅有標題，不知道誰負責留館或試辦多久",
-        "lens": "反思",
-        "reader_reason": "讀者會想知道，多出來的兩小時為什麼值得被記住。",
-        "planted_detail": "多開的兩個小時",
-        "insight": "方便常常是別人多留下來的一點時間",
-        "parable": "想像你有一把總被放在門邊的傘，你從沒問過是誰每天記得放",
-        "turn": "原本以為多出來的是自己的選擇，直到想到門邊那把傘，才發現多出來的兩小時也有人記得",
-        "echo": "最後一頁回到兩個小時，讓它同時屬於用的人和記得的人",
+        "lens": "心疼中的好笑",
+        "hook": "管理員明明說下班了，卻每晚替最後一位讀者留著一盞燈",
+        "protagonist": "我是每晚最後離開的讀者，怕被人看見自己沒有地方可去，所以總說只是順路",
+        "pattern": "三個不同的晚上，管理員都在我收書包時多問一句，我每次都說馬上走",
+        "reveal": "那盞燈的開關其實是管理員自己申請延後關的，因為他也曾是每晚最後離開的人",
+        "belief": "我以為自己是在占用別人的下班時間",
+        "phrase": "「馬上走」",
+        "redefine": "所謂陪伴，是有人替你把門留著",
     }
+
+
+# Every page says something different, as a written card does; no two share a run of ten characters.
+SAMPLE_PAGE_TEXTS = (
+    "讀到圖書館試辦晚間多開兩小時的標題，我先想到的不是方便，而是多出來的那兩個小時是誰留下來的，這件事我想了很久。",
+    "想像你家門邊有一把傘，晴天雨天都立在老位置，你從來沒問過它是誰每天記得放回去的，也沒有人跟你提過這件事。",
+    "傘柄上有一圈淡淡的指痕，是很多人握過的樣子，卻沒有一個人認得那些手，各自拿了就出門，回來又各自放好。",
+    "窗邊那盞檯燈到了傍晚會自己亮起來，桌上的書攤開著，沒有人坐在那裡，書頁卻停在昨天讀到的地方沒有翻動。",
+    "冰箱上貼著一張便條，字跡歪歪的，寫著週三倒垃圾，每個人路過都看一眼，然後照做，從來沒有人提起過它，連字跡都舊了。",
+    "樓梯間的感應燈總是比腳步早一步亮起，你上樓時從沒想過，這一步究竟是誰先替你準備好的，又準備了多久，更沒想過要道謝。",
+    "鞋櫃最下層永遠有一雙多出來的拖鞋，客人來了剛好合腳，客人走後又安靜地退回原處，像是什麼也沒發生過，鞋尖還朝著門口。",
+    "鬧鐘比起床的人早醒十分鐘，鈴聲還沒響，被子外面已經有人先把暖氣打開了，房間裡的冷意慢慢退了下去，你多賴了三分鐘。",
+    "桌角那盆植物葉子朝著窗外，澆水的日子沒有寫在哪裡，土卻總是剛好濕了一半，好像有人每天都經過那裡，連葉尖都是亮的。",
+    "公車站牌下的長椅被坐得發亮，椅背上留著幾道刻痕，誰刻的、什麼時候刻的，如今已經沒有人說得清楚了，只剩雨後的水痕。",
+    "巷口那家早餐店的鐵門總在天亮前升起一半，油香先飄出來，招呼的人還沒到，排隊的人已經站成了一列，白氣從鍋蓋縫裡冒出來。",
+    "陽台的晾衣繩上掛著一件沒人認領的外套，風吹來吹去，袖口翻起又落下，像在等一個遲到很久的主人，衣角還滴著水。",
+)
 
 
 def sample_story(page_count: int) -> dict:
@@ -60,8 +79,8 @@ def sample_story(page_count: int) -> dict:
         "title": "多出來的兩個小時",
         "pages": [
             {
-                "role": "echo" if i == page_count else "parable",
-                "text": f"讀到圖書館試辦晚間多開兩小時，我先想到的不是方便，而是多出來的那兩個小時。它是誰留下來的？這是第{i}步。",
+                "role": "echo" if i == page_count else "incident",
+                "text": SAMPLE_PAGE_TEXTS[i - 1],
                 "scene": f"a small round creature near object number {i}, soft evening light",
             }
             for i in range(1, page_count + 1)
@@ -161,14 +180,14 @@ class StoryCardContractTests(unittest.TestCase):
         """User Given a headline-only card whose opening page quotes the headline that the brief also mentions When it is checked Then the quote is accepted, because it is the news and not the brief."""
         headline = "政府宣布延長補助期間至明年三月底仍有不少小店未申請"
         payload = sample_payload(2)
-        payload["editorial_brief"]["source_limits"] = f"來源只有標題：{headline}"
+        payload["editorial_brief"]["hook"] = f"來源只有標題：{headline}"
         payload["pages"][0]["text"] = f"讀到「{headline}」的標題，我想到一張舊收據，折痕裡還留著去年的日期。"
         ensure_story_card_written_not_pasted(payload, {"title": headline})
         with self.assertRaisesRegex(ValueError, "repeats the editorial brief"):
             ensure_story_card_written_not_pasted(payload, {"title": "另一則完全不同的標題"})
 
     def test_user_given_a_page_that_talks_about_pages_when_card_is_validated_then_it_is_rejected_but_everyday_prose_passes(self) -> None:
-        """User Given a page whose text says the last page returns to the detail for the reader When it is validated Then it is rejected, while a parable about a diary page and a magazine reader passes."""
+        """User Given a page whose text says the last page returns to the detail for the reader When it is validated Then it is rejected, while an everyday scene about a diary page and a magazine reader passes."""
         payload = sample_payload(2)
         payload["pages"][1]["text"] = "最後一頁回到那兩個小時，讓讀者開始問自己：我留下來的時間，到底算給了誰呢？"
         with self.assertRaisesRegex(ValueError, "talks about pages or the reader"):
@@ -178,17 +197,62 @@ class StoryCardContractTests(unittest.TestCase):
         self.assertEqual(validate_story_card_payload(payload)["page_count"], 2)
 
     def test_user_given_a_page_pasted_from_the_editorial_brief_when_checked_then_it_is_rejected_and_a_rewrite_passes(self) -> None:
-        """User Given a page that repeats the brief's turn line word for word When the card is checked Then it is sent back to be rewritten as a scene."""
+        """User Given a page that repeats the brief's reveal line word for word When the card is checked Then it is sent back to be rewritten as a scene."""
         payload = sample_payload(3)
-        payload["pages"][1]["text"] = sample_brief()["turn"] + "，這讓人停了一下。"
-        with self.assertRaisesRegex(ValueError, "page 2 repeats the editorial brief's turn"):
+        payload["pages"][1]["text"] = sample_brief()["reveal"] + "，這讓人停了一下。"
+        with self.assertRaisesRegex(ValueError, "page 2 repeats the editorial brief's reveal"):
             ensure_story_card_written_not_pasted(payload, {"title": HEADLINE["title"]})
         ensure_story_card_written_not_pasted(sample_payload(3), {"title": HEADLINE["title"]})
 
-    def test_user_given_a_card_that_does_not_end_on_the_echo_when_validated_then_it_is_rejected(self) -> None:
-        """User Given a card whose last page is not the return to the planted detail When it is validated Then it is rejected so no card ends on a lecture or a loose parable."""
+    def test_user_given_a_page_that_retells_an_earlier_page_when_checked_then_it_is_rejected_and_a_card_that_says_each_thing_once_passes(self) -> None:
+        """User Given a last page that repeats a sentence from the first page When the card is checked Then it is sent back, while a card whose pages each say something new passes."""
         payload = sample_payload(3)
-        payload["pages"][2]["role"] = "turn"
+        payload["pages"][2]["text"] = payload["pages"][0]["text"][:30] + "，我又想起那盞燈。"
+        with self.assertRaisesRegex(ValueError, "page 3 repeats page 1"):
+            ensure_story_card_pages_do_not_repeat(payload)
+        ensure_story_card_pages_do_not_repeat(sample_payload(3))
+
+    def test_user_given_a_writer_that_retells_the_news_when_story_is_built_then_the_writer_rewrites_once_and_the_draft_is_kept(self) -> None:
+        """User Given a writer whose second page repeats the first When the story is built Then the writer is asked to say it once, and the finished card keeps the continuous draft it was cut from."""
+        retold = sample_story(2)
+        retold["pages"][1]["text"] = retold["pages"][0]["text"][:40] + "，所以才會一直想著它。"
+        fixed = sample_story(2)
+        fixed["draft"] = "一段連貫的短文，之後才被切成兩頁。"
+        manager = ScriptedLLMManager([sample_plan(), retold, fixed])
+        result = LLMPromptEngine(mode="llm", manager=manager).build_story_card(
+            make_goal(news_context=HEADLINE, story_card_page_count=2)
+        )
+        self.assertEqual(result["page_count"], 2)
+        self.assertEqual(result["writing_process"]["writer_passes"], 2)
+        self.assertEqual(result["writing_process"]["draft"], fixed["draft"])
+
+    def test_user_given_a_plan_missing_a_brief_field_when_story_is_built_then_the_planner_is_asked_again_and_the_card_is_written(self) -> None:
+        """User Given a planner that leaves the lens out of the editorial brief When the story is built Then the planner is asked once more and the card is still written."""
+        broken = sample_plan()
+        del broken["editorial_brief"]["lens"]
+        manager = ScriptedLLMManager([broken, sample_plan(), sample_story(2)])
+        result = LLMPromptEngine(mode="llm", manager=manager).build_story_card(
+            make_goal(news_context=HEADLINE, story_card_page_count=2)
+        )
+        self.assertEqual(result["page_count"], 2)
+        self.assertTrue(result["editorial_brief"]["lens"])
+
+    def test_user_given_a_story_that_announces_its_own_fiction_when_validated_then_it_is_sent_back_because_the_card_prints_the_notice(self) -> None:
+        """User Given a writer that puts a fiction announcement into the title or a page When the card is validated Then it is sent back, since the card already prints the notice once and a second one in the prose breaks the story."""
+        payload = sample_payload(3)
+        payload["pages"][0]["text"] = "這是虛構的故事。" + payload["pages"][0]["text"]
+        with self.assertRaisesRegex(ValueError, "announces the fiction"):
+            validate_story_card_payload(payload)
+        payload = sample_payload(3)
+        payload["title"] = "虛構短篇：藍碗"
+        with self.assertRaisesRegex(ValueError, "title must not announce"):
+            validate_story_card_payload(payload)
+        self.assertEqual(validate_story_card_payload(sample_payload(3))["page_count"], 3)
+
+    def test_user_given_a_card_that_does_not_end_on_the_echo_when_validated_then_it_is_rejected(self) -> None:
+        """User Given a card whose last page is not the echo When it is validated Then it is rejected so no card ends on the reveal or a loose incident."""
+        payload = sample_payload(3)
+        payload["pages"][2]["role"] = "reveal"
         with self.assertRaisesRegex(ValueError, "last page role must be echo"):
             validate_story_card_payload(payload)
         payload["pages"][1]["role"] = "sermon"
@@ -213,11 +277,11 @@ class StoryCardContractTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_story_card_payload(payload)
 
-    def test_user_given_a_page_with_too_many_paragraphs_when_card_is_validated_then_it_is_rejected(self) -> None:
-        """User Given a page split into many tiny paragraphs When the card is validated Then it is rejected so the text always fits above the vignette."""
+    def test_user_given_a_page_with_too_many_lines_when_card_is_validated_then_it_is_rejected(self) -> None:
+        """User Given a page split into more short lines than a card can hold When the card is validated Then it is rejected so the text always fits above the vignette."""
         payload = sample_payload(2)
-        payload["pages"][0]["text"] = "\n\n".join(["多開的兩小時，是有人多留下來的時間。"] * (STORY_CARD_MAX_PARAGRAPHS + 1))
-        with self.assertRaisesRegex(ValueError, "paragraphs"):
+        payload["pages"][0]["text"] = "\n\n".join(["多開的兩小時，是有人留的。"] * (STORY_CARD_MAX_LINES + 1))
+        with self.assertRaisesRegex(ValueError, "lines"):
             validate_story_card_payload(payload)
 
     def test_user_given_more_pages_than_publishers_accept_when_card_is_validated_then_it_is_rejected(self) -> None:
@@ -228,16 +292,13 @@ class StoryCardContractTests(unittest.TestCase):
             validate_story_card_payload(sample_payload(0))
         self.assertEqual(validate_story_card_payload(sample_payload(STORY_CARD_PAGE_COUNT_MAX))["page_count"], STORY_CARD_PAGE_COUNT_MAX)
 
-    def test_user_given_thin_or_rich_sources_when_page_range_is_chosen_then_evidence_decides_how_long_the_story_may_be(self) -> None:
-        """User Given sources of different depth When the page range is chosen Then thinner evidence never allows a longer card than richer evidence."""
-        scopes = ("headline_only", "summary_only", "article_excerpt")
-        ranges = [story_card_page_bounds(scope, None) for scope in scopes]
+    def test_user_given_a_story_card_when_the_page_range_is_chosen_then_it_is_long_enough_for_a_reveal_and_fits_one_carousel(self) -> None:
+        """User Given a story card with no pinned page count When the page range is chosen Then the story has room for a pattern, a late reveal and a return, and never more pages than one carousel holds; a pinned count is honoured exactly."""
+        low, high = story_card_page_bounds(None)
 
-        self.assertEqual([low for low, _ in ranges], sorted(low for low, _ in ranges))
-        self.assertEqual([high for _, high in ranges], sorted(high for _, high in ranges))
-        self.assertLess(ranges[0][1], ranges[2][1])
-        self.assertEqual(story_card_page_bounds("headline_only", 7), (7, 7))
-        self.assertLessEqual(max(high for _, high in ranges), STORY_CARD_PAGE_COUNT_MAX)
+        self.assertGreaterEqual(low, 8)
+        self.assertLessEqual(high, STORY_CARD_PAGE_COUNT_MAX)
+        self.assertEqual(story_card_page_bounds(7), (7, 7))
 
     def test_user_given_page_count_setting_when_resolved_then_auto_and_bounded_integers_are_accepted(self) -> None:
         """User Given a page count setting When it is resolved Then auto and in-range integers are accepted and anything else is rejected."""
@@ -258,12 +319,14 @@ class StoryCardContractTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "story_card_width"):
                 resolve_story_card_canvas_dimension(invalid, 1080, name="story_card_width")
 
-    def test_user_given_a_plan_missing_the_echo_when_story_is_built_then_generation_fails_before_writing(self) -> None:
-        """User Given an editorial plan with no echo When the story is built Then generation fails before any prose is written."""
+    def test_user_given_a_plan_missing_the_redefined_word_when_story_is_built_then_generation_fails_before_writing(self) -> None:
+        """User Given an editorial plan with no redefined word, again after the planner is asked once more When the story is built Then generation fails before any prose is written."""
         plan = sample_plan()
-        del plan["editorial_brief"]["echo"]
-        with self.assertRaisesRegex(PromptGenerationError, "echo"):
-            build_with([plan, sample_story(2)], make_goal(news_context=HEADLINE))
+        del plan["editorial_brief"]["redefine"]
+        manager = ScriptedLLMManager([plan, plan, plan, sample_story(2)], repeat_last=False)
+        with self.assertRaisesRegex(PromptGenerationError, "redefine"):
+            LLMPromptEngine(mode="llm", manager=manager).build_story_card(make_goal(news_context=HEADLINE))
+        self.assertEqual(len(manager.text_model.responses), 1, "the writer must never be asked when the plan stays incomplete")
 
     def test_user_given_pages_still_too_long_after_one_repair_when_story_is_built_then_a_further_repair_finishes_the_card(self) -> None:
         """User Given a writer whose page stays too long after the first repair When the story is built Then it is told the length and repaired again instead of failing."""
@@ -279,19 +342,19 @@ class StoryCardContractTests(unittest.TestCase):
 
     def test_user_given_writer_fields_missing_when_story_is_built_then_one_contract_repair_is_attempted(self) -> None:
         """User Given a writer response with no pages When the story is built Then one repair completes the card."""
-        result = build_with([sample_plan(), {"title": "缺少正文"}, sample_story(2)], make_goal(news_context=HEADLINE))
+        result = build_with([sample_plan(), {"title": "缺少正文"}, sample_story(2)], make_goal(news_context=HEADLINE, story_card_page_count=2))
         self.assertEqual(result["page_count"], 2)
         self.assertEqual(result["writing_process"]["writer_passes"], 2)
 
     def test_user_given_a_small_canvas_when_the_writer_overfills_a_page_then_the_writer_is_asked_to_shorten_it_before_any_render(self) -> None:
         """User Given a small run canvas and a writer page that cannot fit on it When the story is built Then the writer is sent the layout problem and the shortened card is accepted."""
-        paragraph = ("多開的兩個小時，也是有人多留下來的時間。" * 2)[:23]
+        paragraph = ("多開的兩個小時，也是有人多留下來的時間。" * 2)[:15]
         crowded = sample_story(2)
-        crowded["pages"][0]["text"] = "\n\n".join([paragraph] * STORY_CARD_MAX_PARAGRAPHS)
+        crowded["pages"][0]["text"] = "\n\n".join([paragraph] * STORY_CARD_MAX_LINES)
         manager = ScriptedLLMManager([sample_plan(), crowded, sample_story(2)])
 
         result = LLMPromptEngine(mode="llm", manager=manager).build_story_card(
-            make_goal(news_context=HEADLINE, story_card_width=320, story_card_height=400)
+            make_goal(news_context=HEADLINE, story_card_width=320, story_card_height=400, story_card_page_count=2)
         )
 
         self.assertEqual(result["writing_process"]["writer_passes"], 2)
@@ -308,18 +371,18 @@ class StoryCardContractTests(unittest.TestCase):
         story = sample_story(2)
         story["pages"][0]["text"] = "金融业开始准备后量子加密，我读到这个标题时，想到的不是技术，而是每个人存在银行里的那份安心，不知道它够不够久。"
         with self.assertRaisesRegex(PromptGenerationError, "Traditional Chinese"):
-            build_with([sample_plan(), story], make_goal(news_context=HEADLINE))
+            build_with([sample_plan(), story], make_goal(news_context=HEADLINE, story_card_page_count=2))
 
     def test_user_given_a_traditional_chinese_word_that_looks_simplified_when_story_is_built_then_it_is_accepted(self) -> None:
         """User Given a headline about an empress When the story is built Then the traditional word is not mistaken for simplified text."""
         story = sample_story(2)
         story["pages"][0]["text"] = "讀到皇后出席公益活動的標題，我在意的是，關注能否留在需要幫助的人身上，也想知道這份關注接下來會停在哪裡。"
-        result = build_with([sample_plan(), story], make_goal(news_context={"title": "皇后出席公益活動"}))
+        result = build_with([sample_plan(), story], make_goal(news_context={"title": "皇后出席公益活動"}, story_card_page_count=2))
         self.assertFalse(result["contains_simplified_characters"])
 
     def test_user_given_an_empty_json_repair_when_story_is_built_then_generation_fails_before_writing(self) -> None:
         """User Given a malformed then empty editorial plan When a card is requested Then generation fails before producing prose."""
-        manager = ScriptedLLMManager(["not valid JSON", {}, sample_story(2)])
+        manager = ScriptedLLMManager(["not valid JSON", {}, {}, {}, {}, sample_story(2)])
         with self.assertRaisesRegex(PromptGenerationError, "editorial_brief"):
             LLMPromptEngine(mode="llm", manager=manager).build_story_card(make_goal(news_context=HEADLINE))
 
@@ -397,14 +460,28 @@ class StoryCardRenderingTests(unittest.TestCase):
                     vignette_top = int(rendered.height * 0.92) - round(rendered.height * STORY_CARD_VIGNETTE_HEIGHT_RATIO)
                     self.assertLessEqual(ink_bottom, vignette_top)
 
-    def test_user_given_a_canvas_too_small_for_a_full_page_when_fit_is_checked_then_it_fails_before_any_image_is_rendered(self) -> None:
-        """User Given a tiny canvas and a first page at the paragraph limit When the fit is checked Then it fails with the page number, before any GPU render could happen."""
+    def test_user_given_a_rendered_story_when_the_first_page_is_opened_then_it_says_the_story_is_invented_and_no_other_page_repeats_it(self) -> None:
+        """User Given a finished story card When its pages are rendered Then the first page carries the fiction notice above the text, so no reader takes the story for a real account, and no other page repeats it."""
         payload = sample_payload(2)
-        paragraph = ("多開的兩個小時，也是有人多留下來的時間。" * 2)[:23]
-        payload["pages"][0]["text"] = "\n\n".join([paragraph] * STORY_CARD_MAX_PARAGRAPHS)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            result = render_story_card_images(
+                vignette_paths=save_vignettes(root, [(235, 240, 250)] * 2),
+                story=payload, output_dir=root / "cards", width=CARD_W, height=CARD_H,
+            )
+
+        self.assertEqual(result["text_manifest"][0]["notice"], STORY_CARD_FICTION_NOTICE)
+        self.assertIn("虛構", STORY_CARD_FICTION_NOTICE)
+        self.assertEqual(result["text_manifest"][1]["notice"], "")
+
+    def test_user_given_a_canvas_too_small_for_a_full_page_when_fit_is_checked_then_it_fails_before_any_image_is_rendered(self) -> None:
+        """User Given a tiny canvas and a first page at the line limit When the fit is checked Then it fails with the page number, before any GPU render could happen."""
+        payload = sample_payload(2)
+        paragraph = ("多開的兩個小時，也是有人多留下來的時間。" * 2)[:15]
+        payload["pages"][0]["text"] = "\n\n".join([paragraph] * STORY_CARD_MAX_LINES)
         with self.assertRaisesRegex(ValueError, "page 1 text is too long to fit a 320x400 card"):
             ensure_story_card_fits(payload, width=320, height=400)
-        ensure_story_card_fits(payload, width=640, height=360)
+        ensure_story_card_fits(payload, width=CARD_W, height=CARD_H)
 
 
 class StoryCardSkillTests(unittest.TestCase):

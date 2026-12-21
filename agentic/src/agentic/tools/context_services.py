@@ -20,6 +20,8 @@ from dotenv import load_dotenv
 from agentic.runtime.contracts import DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS
 from agentic.runtime.news_grounding import (
     is_light_news,
+    names_human_situation,
+    shows_human_interaction,
     is_usable_news_selection,
 )
 from agentic.runtime.news_selection import (
@@ -34,6 +36,8 @@ from agentic.runtime.news_themes import (
     select_season_article,
 )
 
+# How many candidate articles a story-card pick reads before it gives up (one body fetch each).
+HUMAN_SITUATION_PROBES = 40
 
 REVIEW_MEDIA_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".mov", ".avi", ".webm", ".mkv", ".m4v"}
 REVIEW_DOCUMENT_EXTENSIONS = {".md", ".txt"}
@@ -184,6 +188,7 @@ class NewsContextService:
         exclude_categories: list[str] | None = None,
         include_categories: list[str] | None = None,
         random_inspiration: bool = False,
+        human_situation: bool = False,
         random_source: Any | None = None,
     ) -> NewsSelection | None:
         if not self.is_configured():
@@ -193,7 +198,7 @@ class NewsContextService:
         categories = list(exclude_categories or self.DEFAULT_EXCLUDE_CATEGORIES)
         reference_time = datetime.now()
         chooser = random_source or random.SystemRandom()
-        if chooser.random() < SEASON_THEME_SHARE:
+        if not human_situation and chooser.random() < SEASON_THEME_SHARE:
             themed = self._select_season_news(categories, reference_time, chooser)
             if themed is not None:
                 return themed
@@ -276,10 +281,17 @@ class NewsContextService:
                 if is_usable_news_selection(row.get("title", ""), row.get("keyword", ""))
                 and is_traceable_news(row)
                 and (not random_inspiration or is_light_news(row.get("title", ""), row.get("keyword", "")))
+                and (not human_situation or names_human_situation(row.get("title", ""), ""))
             ]
             if not rows:
                 _logger().info("news.fetch.empty | reason=no_traceable_usable_news_rows")
                 return None
+            if human_situation:
+                decision = self._pick_with_human_interaction(connection, rows, random_source)
+                if decision is None:
+                    _logger().info("news.fetch.empty | reason=no_article_with_human_interaction")
+                    return None
+                return self._complete_selection(connection, decision)
             decision = (
                 select_random_news_inspiration(rows, rng=random_source)
                 if random_inspiration
@@ -351,6 +363,22 @@ class NewsContextService:
             return self._complete_selection(connection, decision)
         finally:
             connection.close()
+
+    @staticmethod
+    def _pick_with_human_interaction(connection: Any, rows: list[dict[str, Any]], rng: Any | None) -> Any | None:
+        """Draw articles at random until one body shows people in a relationship talking; None when none does."""
+        remaining = list(rows)
+        for _ in range(HUMAN_SITUATION_PROBES):
+            if not remaining:
+                break
+            decision = select_random_news_inspiration(remaining, rng=rng)
+            remaining.remove(decision.selected)
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT content FROM news_ch.news WHERE id = %s", [decision.selected["id"]])
+                content_row = cursor.fetchone() or {}
+            if shows_human_interaction(content_row.get("content") or ""):
+                return decision
+        return None
 
     def _complete_selection(self, connection: Any, decision: Any) -> NewsSelection:
         """Load the chosen article's body, record the choice and return it."""
