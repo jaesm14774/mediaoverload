@@ -431,6 +431,7 @@ class CharacterGroupCandidate:
     name: str
     role_description: str = ""
     keywords: str = ""
+    ability: str = ""
     status: int = 1
     weight: float = 1.0
     group_name: str = ""
@@ -440,6 +441,7 @@ class CharacterGroupCandidate:
             "name": self.name,
             "role_description": self.role_description,
             "keywords": self.keywords,
+            "ability": self.ability,
             "status": self.status,
             "weight": self.weight,
             **({"group_name": self.group_name} if self.group_name else {}),
@@ -460,6 +462,7 @@ class CharacterGroupSelection:
                 return {
                     "role_description": candidate.role_description,
                     "keywords": candidate.keywords,
+                    "ability": candidate.ability,
                 }
         return {}
 
@@ -498,6 +501,7 @@ class CharacterPairSelection:
         profile = {
             "role_description": candidate.role_description,
             "keywords": candidate.keywords,
+            "ability": candidate.ability,
         }
         return {
             "role": role,
@@ -532,7 +536,7 @@ class CharacterGroupSelectionService:
     """Select active, positively weighted roles from ``anime.anime_roles``."""
 
     _QUERY = """
-        SELECT role_name_en, role_description, keywords, status, weight
+        SELECT role_name_en, role_description, keywords, ability, status, weight
         FROM anime.anime_roles
         WHERE group_name = %s
           AND status = 1
@@ -541,7 +545,7 @@ class CharacterGroupSelectionService:
         ORDER BY id
     """
     _GLOBAL_QUERY = """
-        SELECT group_name, role_name_en, role_description, keywords, status, weight
+        SELECT group_name, role_name_en, role_description, keywords, ability, status, weight
         FROM anime.anime_roles
         WHERE status = 1
           AND COALESCE(weight, 0) > 0
@@ -608,6 +612,7 @@ class CharacterGroupSelectionService:
                     name=name,
                     role_description=str(row.get("role_description") or "").strip()[:1200],
                     keywords=str(row.get("keywords") or "").strip()[:500],
+                    ability=str(row.get("ability") or "").strip()[:500],
                     status=status,
                     weight=weight,
                     group_name=str(row.get("group_name") or "").strip(),

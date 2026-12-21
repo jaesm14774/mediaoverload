@@ -29,6 +29,7 @@ from agentic.runtime.prompt_tasks.real_world_intruder import (
     sketch_prompt,
 )
 from agentic.skills.real_world_intruder import LOCKED_SCENE, RealWorldIntruderSkills
+from agentic.tools.context_services import CharacterGroupSelectionService
 from agentic.tools.ffmpeg_adapter import FFmpegAdapter
 from agentic.tools.sketch_inset_adapter import SketchInsetAdapter
 from provider_fakes import ScriptedLLMManager
@@ -41,6 +42,7 @@ NEWS = {
     "content": "嘉義市文化路夜市今天推出草莓冰沙，攤位前擺滿新鮮草莓，排隊人潮繞整條街。",
 }
 PINK = "Kirby is a round pink puffball with two short stubby arms, two round red feet, big dark-blue oval eyes and rosy cheeks"
+ABILITY = "Inhales enemies and objects to copy their abilities or spit them out as star projectiles."
 MOUTHLESS = "Waddle Dee is a tan, round creature with no mouth, small stubby arms, honey-colored feet"
 
 
@@ -49,11 +51,12 @@ def story_payload() -> dict:
         "premise": "A pink puffball wanders onto a night-market counter and tries to move a real strawberry.",
         "source_anchors": [{"source_excerpt": "新鮮草莓", "visual_mapping": "a glossy heap of fresh strawberries"}],
         "news_mood": "busy, sweet, crowded street-food excitement",
+        "ability": "Uses its stubby arms and heavy round body to shove things much bigger than itself.",
         "intent": "The character wants to claim the biggest strawberry for itself because the whole street is queuing for them.",
         "real_scene": "a night-market stall counter lit by warm bulbs, a glossy heap of fresh strawberries on a steel tray",
         "setup_beat": "The character shoves one strawberry across the steel tray with both stubby arms, straining.",
         "escalation_beat": "The strawberry wobbles and squishes with a juicy splat; the character bounces back and flings its arms up.",
-        "payoff_beat": "A string of bulbs above the stall pops with a bang and sparks; the character leaps in fright, tumbles off the strawberry and the camera snaps in close on its wide eyes as it keeps flailing.",
+        "payoff_beat": "A string of bulbs above the stall pops with a bang and sparks; the character leaps in fright, tumbles off the strawberry and keeps flailing, eyes wide.",
         "soundscape": "distant night-market chatter, soft wet squish, tiny bouncy boing",
         "music": "N/A",
     }
@@ -62,7 +65,7 @@ def story_payload() -> dict:
 def write_story(payload: dict, profile: str = PINK) -> dict:
     client = PromptClient(mode="llm", manager=ScriptedLLMManager([payload], repeat_last=True))
     return generate_real_world_intruder_story(
-        client, character="Kirby", character_profile=profile, news_context=NEWS
+        client, character="Kirby", character_profile=profile, character_ability=ABILITY, news_context=NEWS
     )
 
 
@@ -131,6 +134,100 @@ def test_user_given_a_still_ending_a_gentle_beat_or_a_flat_key_object_when_the_s
 
     with pytest.raises(ValueError, match=field):
         write_story(payload)
+
+
+def test_user_given_a_story_without_the_characters_own_ability_when_it_is_written_then_it_is_rejected():
+    """User Given an LLM answer that never names what this character is known for doing, When the story is written, Then it is rejected, because the moment must be that ability used on the real world, not a generic push."""
+    payload = story_payload()
+    del payload["ability"]
+
+    with pytest.raises(ValueError, match="ability"):
+        write_story(payload)
+
+
+def test_user_given_a_character_with_a_mouth_when_its_ability_uses_the_mouth_then_the_story_is_kept():
+    """User Given Kirby, who has a mouth, When the story makes inhaling its ability and the intent, Then the story is kept so the ability shows on screen."""
+    payload = story_payload()
+    payload["ability"] = "Opens its mouth wide and inhales whatever is in front of it."
+    payload["intent"] = "The character wants to inhale the biggest strawberry in one go."
+
+    story = write_story(payload)
+
+    assert "inhales" in story["ability"] and story["intent"] == payload["intent"]
+
+
+@pytest.mark.parametrize("ability", ["Inhales whatever is in front of it.", "Swallows the object whole."])
+def test_user_given_a_mouthless_character_when_its_ability_needs_a_mouth_then_it_is_rejected(ability):
+    """User Given a character whose profile says it has no mouth, When the story picks an ability that works through a mouth, Then it is rejected so no video is asked to draw one."""
+    payload = story_payload()
+    payload["ability"] = ability
+
+    with pytest.raises(ValueError, match="mouth"):
+        write_story(payload, profile=MOUTHLESS)
+
+
+def test_user_given_an_ability_when_the_writer_is_asked_then_the_request_carries_the_character_and_asks_for_that_ability():
+    """User Given a character and a news item, When the story writer is asked, Then the request names the character's own description and asks for its signature ability, so the model is not left to invent a generic prop push."""
+    manager = ScriptedLLMManager([story_payload()], repeat_last=True)
+    generate_real_world_intruder_story(
+        PromptClient(mode="llm", manager=manager), character="Kirby", character_profile=PINK, character_ability=ABILITY, news_context=NEWS
+    )
+
+    asked = " ".join(str(message["content"]) for message in manager.text_model.requests[0]["messages"])
+    assert PINK in asked and "ability" in asked
+
+
+@pytest.mark.parametrize(
+    "words", ["In one unbroken, gently tracking shot, the character", "The camera pushes in on the character", "The shot zooms in as the character"]
+)
+def test_user_given_a_beat_that_moves_the_camera_when_the_story_is_written_then_it_is_rejected(words):
+    """User Given a beat that tracks, pushes in or zooms, When the story is written, Then it is rejected, because a camera word makes the video model follow the character and swell it to fill the frame."""
+    payload = story_payload()
+    payload["setup_beat"] = f"{words} shoves one strawberry across the steel tray."
+
+    with pytest.raises(ValueError, match="setup_beat"):
+        write_story(payload)
+
+
+
+
+def prepare_story_request(tmp_path, *, ability):
+    """Run the story step of a Kirby plan and return the text the writer model was sent."""
+    manager = ScriptedLLMManager([story_payload()], repeat_last=True)
+    engine = SimpleNamespace(client=PromptClient(mode="llm", manager=manager))
+    goal = SimpleNamespace(
+        prompt="", media_type="real_world_intruder", style="cute 2D cartoon",
+        constraints={
+            "character": "Kirby", "news_context": NEWS,
+            "subject_context": {"subjects": [{"name": "Kirby", "profile": {"role_description": PINK, "ability": ability}}]},
+        },
+    )
+    context = SimpleNamespace(plan=SimpleNamespace(goal=goal), node=SimpleNamespace(inputs={}, depends_on=[]),
+                              state=RunState(goal={}, metadata={}, node_outputs={}))
+    result = RealWorldIntruderSkills(RecordingTools(), tmp_path, llm_engine=engine).prepare_story(context)
+    return result, " ".join(str(m["content"]) for m in manager.text_model.requests[0]["messages"])
+
+
+def test_user_given_a_character_with_a_stored_ability_when_the_story_is_prepared_then_the_writer_is_given_that_ability(tmp_path):
+    """User Given a character whose role row lists its abilities, When the story is prepared, Then the writer is handed exactly those abilities to pick from instead of guessing them."""
+    result, asked = prepare_story_request(tmp_path, ability=ABILITY)
+
+    assert result.status == "success" and ABILITY in asked
+
+
+def test_user_given_a_character_without_a_stored_ability_when_the_story_is_prepared_then_the_run_stops(tmp_path):
+    """User Given a character whose role row has no ability, When the story is prepared, Then the run stops instead of inventing one."""
+    with pytest.raises(ValueError, match="ability"):
+        prepare_story_request(tmp_path, ability="")
+
+
+@pytest.mark.skipif(not CharacterGroupSelectionService().is_configured(), reason="needs the role table (MySQL settings)")
+def test_user_given_the_kirby_group_when_its_roles_load_then_every_role_carries_an_ability_into_its_profile():
+    """User Given the Kirby group in the role table, When its roles are loaded, Then every role has an ability and the selected role's profile carries it."""
+    selection = CharacterGroupSelectionService().select_random_character("Kirby")
+
+    assert selection.candidates and all(candidate.ability for candidate in selection.candidates)
+    assert selection.selected_profile["ability"]
 
 
 # ---- the plan ----

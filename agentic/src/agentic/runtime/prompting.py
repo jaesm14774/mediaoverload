@@ -50,6 +50,15 @@ def selected_role_description(goal: GoalRequest) -> str:
     return name or description
 
 
+def selected_ability(goal: GoalRequest) -> str:
+    """The abilities the role table lists for the primary character; empty when the row lists none."""
+    subject_context = goal.constraints.get("subject_context")
+    subjects = subject_context.get("subjects") if isinstance(subject_context, dict) else None
+    primary = subjects[0] if isinstance(subjects, list) and subjects and isinstance(subjects[0], dict) else {}
+    profile = primary.get("profile") if isinstance(primary.get("profile"), dict) else goal.constraints.get("character_profile")
+    return " ".join(str((profile or {}).get("ability") or "").split())
+
+
 def include_role_description(prompt: object, goal: GoalRequest) -> str:
     prompt_text = str(prompt or "").strip()
     role_description = selected_role_description(goal)

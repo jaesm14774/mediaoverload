@@ -453,6 +453,7 @@ def resolve_character_selection(
             selection_payload["selected_profile"] = {
                 "role_description": str(named_candidate.get("role_description") or ""),
                 "keywords": str(named_candidate.get("keywords") or ""),
+                "ability": str(named_candidate.get("ability") or ""),
             }
             selection_payload["selection_source"] = "prompt_named_role"
     return _annotate_subject_selection(

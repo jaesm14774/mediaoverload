@@ -21,6 +21,7 @@ FEATURE_ACTIONS = {
         r"laugh\w*", r"sing", r"sings", r"singing", r"sang", r"shout\w*", r"cheer", r"cheers", r"cheered", r"cheering",
         r"yell\w*", r"scream\w*", r"gasp\w*", r"smil\w*", r"grin", r"grins", r"grinned", r"grinning", r"giggl\w*",
         r"delighted\w*",
+        r"inhal\w*", r"exhal\w*", r"swallow\w*", r"gulp\w*", r"slurp\w*",
         r"chuckl\w*", r"eat\w*", r"chew\w*", r"bite\w*", r"kiss\w*", r"talk\w*", r"speak\w*", r"whistl\w*",
         r"voice\w*", r"exclaim\w*", r"hum", r"hums", r"humming", r"lips?", r"teeth", r"tongue",
     ),
