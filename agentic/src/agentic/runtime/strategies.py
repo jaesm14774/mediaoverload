@@ -28,6 +28,8 @@ class GenerationStrategy:
     news_random_inspiration: bool = False
     # Only these news categories, when the strategy needs everyday material (a loop needs a drawable thing).
     news_categories: tuple[str, ...] = ()
+    # Only items whose headline names people in a relationship: a story needs people who want something.
+    news_human_situation: bool = False
 
 
 # Everyday news with drawable things in it; business, markets, politics and celebrity news gave loop props
@@ -117,8 +119,14 @@ GENERATION_STRATEGIES = {
     "game_sprite": GenerationStrategy(
         "game_sprite", ("video_workflow_name", "image_workflow_name")
     ),
+    # A fiction card: the news is only the seed of a human situation, so it takes a light random pick about people.
     "story_card": GenerationStrategy(
-        "story_card", _IMAGE, image_only=True, news_grounded=True
+        "story_card",
+        _IMAGE,
+        image_only=True,
+        news_grounded=True,
+        news_random_inspiration=True,
+        news_human_situation=True,
     ),
     # One fixed scene, one page per group member; the pages publish as one set.
     "series_carousel": GenerationStrategy("carousel", _IMAGE, image_only=True),

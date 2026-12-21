@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from agentic.app.generation_routing import news_selection_options
-from agentic.runtime.news_grounding import is_light_news
+from agentic.runtime.news_grounding import is_light_news, names_human_situation, shows_human_interaction
 from agentic.runtime.news_selection import (
     select_news_candidate,
     select_random_news_inspiration,
@@ -346,6 +346,7 @@ def test_user_given_a_loop_run_when_news_is_picked_then_it_is_a_light_random_ite
     assert not is_light_news("板橋公寓火災 住戶逃生", "")
     assert not is_light_news("今年最後天赦日！命理師曝3大禁忌", "")
     assert not is_light_news("瘦瘦針健保給付放寬", "")
+    assert not is_light_news("才送走爸爸！藝人再痛失94歲阿嬤 告別式悲喊想祢", "")
     assert not is_light_news("頭條新聞》今日各大報頭版一覽", "")
     assert is_light_news("騎YouBike注意！台北1.7萬輛車將暫停服務", "YouBike;系統維護")
 
@@ -366,3 +367,44 @@ def test_user_given_the_configured_news_store_when_a_loop_run_picks_news_then_it
     categories = {part.strip() for part in str(pick.category).replace("；", ";").split(";")}
     assert categories & set(options["include_categories"])
     assert is_light_news(pick.title, pick.keyword)
+
+
+def test_user_given_a_headline_about_people_in_a_relationship_when_checked_then_it_counts_as_a_human_situation_and_a_schedule_does_not():
+    """User Given a headline about a grandmother and her son and a headline about a pumping-station schedule When each is checked for a human situation Then only the one naming people in a relationship passes."""
+    assert names_human_situation("退休後想花自己的錢也不行？72歲阿嬤想出國玩 兒子反應讓她好心寒", "退休;退休生活")
+    assert names_human_situation("鄰居輪流照顧獨居長輩 巷口多了一桌共餐", "")
+    assert not names_human_situation("台南強化麻豆區治水 海埔中排抽水站拚汛期運作", "台南市政府;水利署")
+    assert not names_human_situation("功夫巨星新片上映 母公司股價走高", "")
+
+
+def test_user_given_a_story_card_run_when_its_news_is_picked_then_it_asks_for_a_light_human_situation_and_does_not_follow_the_season():
+    """User Given a story-card run When its news options are built Then the pick is a random light item about people, taken from the ordinary pool and not from a season theme."""
+    options = news_selection_options("story_card")
+
+    assert options["random_inspiration"] is True
+    assert options["human_situation"] is True
+    assert "社會" not in options["exclude_categories"]
+
+
+def test_user_given_an_article_body_when_checked_for_human_interaction_then_people_who_keep_talking_to_each_other_pass_and_an_institutional_notice_does_not():
+    """User Given a body where a mother and her son speak to each other and a body that is only an institution's notice When each is checked Then only the first shows a situation people could seed a story from."""
+    talking = "兒子問媽媽：「這趟花費沒問題嗎？」媽媽說：「這是我的錢。」兒子又說：「孩子要考大學。」"
+    notice = "市府今天宣布抽水站完工，預計汛期前啟用，工程費三億元，由水利署審查。"
+    assert shows_human_interaction(talking)
+    assert not shows_human_interaction(notice)
+    assert not shows_human_interaction("")
+
+
+# Reads the maintainer's live news store; CI has no such store.
+@pytest.mark.integration
+def test_user_given_the_configured_news_store_when_a_story_card_run_picks_news_then_its_body_shows_people_talking():
+    """User Given the configured news store When a story-card run picks its article Then the article is light and its body shows people in a relationship talking, never an institutional notice."""
+    service = NewsContextService()
+    if not service.is_configured():
+        pytest.skip("MySQL news credentials are not configured.")
+
+    pick = service.select_news(**news_selection_options("story_card"), random_source=random.Random(0))
+
+    assert pick is not None
+    assert is_light_news(pick.title, pick.keyword)
+    assert shows_human_interaction(pick.content)

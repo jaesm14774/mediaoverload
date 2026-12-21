@@ -133,9 +133,10 @@ def prepare_publish_caption(
     news_context = goal.constraints.get("news_context")
     if not isinstance(news_context, dict):
         news_context = {}
+    # A story card is invented; the news only seeded it, so the caption must not report the event.
     news_grounding_required = bool(
         goal.constraints.get("news_grounding_required", False)
-    )
+    ) and goal.media_type != "story_card"
     news_trace_contract = str(
         goal.constraints.get(
             "news_trace_contract",
@@ -175,6 +176,16 @@ def prepare_publish_caption(
                 "when the supplied context is insufficient."
             ),
             f"Optional prefix context: {prefix}",
+            *(
+                [
+                    "The media is an openly fictional short story: its people and events are invented and "
+                    "the news only seeded the situation. Say in the caption that it is a story "
+                    "(虛構故事), never present it as a real person's account, a reader submission or a "
+                    "report of the news event."
+                ]
+                if goal.media_type == "story_card"
+                else []
+            ),
         ]
     )
     publish_retry_raw = os.environ.get(

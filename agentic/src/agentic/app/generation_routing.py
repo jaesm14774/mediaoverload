@@ -996,6 +996,10 @@ def news_selection_options(generation_type: str) -> dict[str, Any]:
             "random_inspiration": True,
             "exclude_categories": list(NewsContextService.TONE_FIT_EXCLUDE_CATEGORIES),
         }
+        if strategy.news_human_situation:
+            # Human-interest stories live in 社會 and 國際 too; is_light_news already drops harm and crime.
+            options["human_situation"] = True
+            options["exclude_categories"] = list(NewsContextService.DEFAULT_EXCLUDE_CATEGORIES)
         if strategy.news_categories:
             options["include_categories"] = list(strategy.news_categories)
         return options
