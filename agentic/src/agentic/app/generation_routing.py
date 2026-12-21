@@ -558,18 +558,6 @@ def _collect_workflow_stage_candidates(
                     generation_workflows.get("text2image2video"),
                 ],
             }
-        elif generation_type == "game_sprite":
-            sprite_config = dict(generation.get("game_sprite", {}) or {})
-            inferred = {
-                "image_workflow_name": [
-                    sprite_config.get("keyframe_workflow_name"),
-                    sprite_config.get("image_workflow_name"),
-                ],
-                "video_workflow_name": [
-                    sprite_config.get("video_workflow_name"),
-                    sprite_config.get("workflow_name"),
-                ],
-            }
         elif generation_type == "text2image2image":
             inferred = {
                 "image_workflow_name": [
@@ -857,8 +845,6 @@ def _native_recipe_for_generation(
         if selected:
             return selected
         return dict(generation.get("native_h3_story", {}) or {})
-    if generation_type == "game_sprite":
-        return dict(generation.get("game_sprite", {}) or {})
     return dict(generation.get("native_h3_story", {}) or {})
 
 
@@ -897,9 +883,6 @@ def _resolve_duration_seconds(
         return native_duration
     if config_generation_type == "text2image2video":
         return max(MIN_VIDEO_DURATION_SECONDS, requested or 10)
-    if config_generation_type == "game_sprite":
-        sprite_config = dict((generation or {}).get("game_sprite", {}) or {})
-        return requested or int(sprite_config.get("duration_seconds", 5))
     return normalize_video_duration(
         media_type_for_generation(config_generation_type), requested or 30
     )

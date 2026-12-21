@@ -98,19 +98,6 @@ generation:
     brand_label: CHARACTER NOTE
   # Longvideo stories are generated from the current brief/news context. A
   # static meadow preset here silently replaced unrelated news prompts.
-  # Additive game asset route. It remains separate from the story, sticker,
-  # and social-video recipes above while being available for explicit or
-  # weighted-random selection.
-  game_sprite:
-    keyframe_workflow_name: krea2_turbo
-    video_workflow_name: minimax_h3_i2va
-    # The atlas keeps 16 frames at 128x128, so the clip only needs a short run
-    # on a small canvas. H3 rounds 5 seconds up to 124 frames.
-    duration_seconds: 7
-    video_max_edge: 384
-    fps: 12
-    cell_width: 128
-    cell_height: 128
   native_h3_story:
     storyboard_path: configs/storyboards/native_h3_15s.yaml
     duration_seconds: 15
@@ -228,8 +215,8 @@ generation:
     # native_h3_ref2va: 0.1
     # text2image2native_h3_ref2va: 0.1
     sticker_pack: 1
-    story_card: 1
-    series_carousel: 0.5
+    story_card: 0.6
+    series_carousel: 1
     game_sprite: 0.5
     news_fusion_story: 1
     real_world_intruder: 1.5

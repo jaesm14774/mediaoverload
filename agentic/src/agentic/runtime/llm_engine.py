@@ -253,9 +253,6 @@ class LLMPromptEngine:
             round_number=round_number,
         )
 
-    def build_dynamic_sprite_motion_plan(self, goal: GoalRequest) -> dict[str, Any]:
-        return graphics.build_dynamic_sprite_motion_plan(self.client, goal)
-
     def build_series_template(
         self, goal: GoalRequest, members: list[dict[str, Any]]
     ) -> dict[str, Any]:

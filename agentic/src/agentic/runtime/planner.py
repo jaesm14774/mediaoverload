@@ -21,9 +21,9 @@ from agentic.runtime.planning.images import (
 )
 from agentic.runtime.planning.stickers import (
     build_sticker_pack,
-    build_game_sprite,
     build_animated_sticker,
 )
+from agentic.runtime.planning.game_sprite import build_game_sprite
 from agentic.runtime.planning.editing import (
     build_video_narrate,
     build_image_sequence_edit,

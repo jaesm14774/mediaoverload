@@ -29,6 +29,7 @@ VIDEO_OUTPUT_MEDIA_TYPES = frozenset(
         "text2image2native_h3_ref2va",
         "news_fusion_story",
         "real_world_intruder",
+        "game_sprite",
         "image_to_video",
         "image_to_video_audio",
         "video_narrate",

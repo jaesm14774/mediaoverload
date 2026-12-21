@@ -33,7 +33,8 @@ class GenerationStrategy:
 
 
 # Everyday news with drawable things in it; business, markets, politics and celebrity news gave loop props
-# nobody could connect back to the article (12-16: a server-rack door from an acquisition, a council chair).
+# nobody could connect back to the article (12-16: a server-rack door from an acquisition, a council chair), and a
+# game skill needs a physical thing to be made of and to hit (12-21: a supply-chain item gave an abstract "package").
 LOOP_NEWS_CATEGORIES = (
     "生活", "life", "地方", "local", "寶島", "體育", "運動", "旅遊", "文教", "藝文", "時尚", "3C", "3C家電", "科技",
 )
@@ -116,8 +117,13 @@ GENERATION_STRATEGIES = {
     "sticker_pack": GenerationStrategy(
         "sticker_pack", (*_IMAGE, "video_workflow_name"), image_only=True
     ),
+    # A new skill made from one news item: the character uses it on a news-derived target in one locked clip.
     "game_sprite": GenerationStrategy(
-        "game_sprite", ("video_workflow_name", "image_workflow_name")
+        "game_sprite",
+        ("video_workflow_name", "image_workflow_name"),
+        news_grounded=True,
+        news_random_inspiration=True,
+        news_categories=LOOP_NEWS_CATEGORIES,
     ),
     # A fiction card: the news is only the seed of a human situation, so it takes a light random pick about people.
     "story_card": GenerationStrategy(

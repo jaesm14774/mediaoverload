@@ -66,7 +66,6 @@ def collect_media_paths_from_run_result(run_result: dict[str, Any]) -> list[str]
         return [final_video_candidates[-1]]
 
     preferred_package_nodes = (
-        "sprite-package",
         "story-card-compose",
         "package-carousel",
         "native-h3-package",
@@ -244,6 +243,23 @@ def _resolve_publish_prompt(
                     ]
                 ),
                 "real_world_intruder",
+            )
+        skill = node_outputs.get("sprite-story")
+        if isinstance(skill, dict):
+            news = skill.get("news_context") or {}
+            return (
+                "\n".join(
+                    [
+                        f"News that inspired it: {news.get('title', '')}",
+                        f"Premise: {skill['premise']}",
+                        f"New skill: {skill['skill_name']}, {skill['skill']}",
+                        f"Target: {skill['target']}, which {skill['target_reaction']}",
+                        f"What happens: {skill['windup_beat']} {skill['release_beat']} {skill['impact_beat']}",
+                        "Write publish copy about this new game skill made from the news, "
+                        "claiming only what the story and the video show.",
+                    ]
+                ),
+                "game_sprite",
             )
         native_story = node_outputs.get("native-story-prompt")
         if isinstance(native_story, dict):

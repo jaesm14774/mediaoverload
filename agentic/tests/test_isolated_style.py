@@ -3,12 +3,10 @@
 from pathlib import Path
 
 from PIL import Image
-import pytest
 
 from agentic.runtime.contracts import ExecutionNode, ExecutionPlan, GoalRequest, RunState, SkillContext
 from agentic.runtime.prompting import build_goal_brief
 from agentic.runtime.registry import ToolRegistry
-from agentic.skills.agent_primitives import AgentMediaSkills
 from agentic.skills.comfy_image import ComfyImageSkills
 
 
@@ -22,16 +20,10 @@ PROFILE = {
 }
 
 
-@pytest.mark.parametrize(("media_type", "renderer"), [("sticker_pack", "image"), ("game_sprite", "keyframe")])
-def test_user_given_scene_style_when_rendering_assets_then_each_asset_keeps_its_background_contract(
-    tmp_path, media_type, renderer,
-):
-    """User Given a scene-oriented style When a sticker or sprite reaches the renderer Then the subject takes the style's rendering while the scene, composition and exclusions stay out."""
-    request = (
-        "Kirby waves in a colorful garden"
-        if media_type == "game_sprite"
-        else "Kirby waves on a flat uniform chroma-key background #18e06f"
-    )
+def test_user_given_scene_style_when_rendering_a_sticker_then_it_keeps_its_background_contract(tmp_path):
+    """User Given a scene-oriented style When a sticker reaches the renderer Then the subject takes the style's rendering while the scene, composition and exclusions stay out."""
+    media_type = "sticker_pack"
+    request = "Kirby waves on a flat uniform chroma-key background #18e06f"
     goal = GoalRequest(
         prompt=request,
         media_type=media_type, style=PROFILE["label"],
@@ -58,19 +50,14 @@ def test_user_given_scene_style_when_rendering_assets_then_each_asset_keeps_its_
         ExecutionPlan(goal=goal, workflow_name="isolated-asset", nodes=[node]), node,
         RunState(goal={}, metadata={}, node_outputs={"brief": brief}),
     )
-    result = (
-        ComfyImageSkills(tools, tmp_path).render_image(context)
-        if renderer == "image"
-        else AgentMediaSkills(tools, tmp_path).generate_keyframe(context)
-    )
+    result = ComfyImageSkills(tools, tmp_path).render_image(context)
 
     assert result.status == "success"
     assert submitted and all(Path(path).is_file() for path in result.outputs["saved_files"])
     for payload in submitted:
         prompt = payload["prompt"]
         assert PROFILE["prompt"] in prompt
-        if media_type != "game_sprite":
-            assert "#18e06f" in prompt
+        assert "#18e06f" in prompt
         assert PROFILE["composition"] not in prompt
         assert PROFILE["avoid"] not in prompt
         assert PROFILE["avoid"] not in payload["negative_prompt"]

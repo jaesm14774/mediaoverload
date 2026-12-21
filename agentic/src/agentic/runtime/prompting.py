@@ -11,7 +11,7 @@ from agentic.video_directing import (
 )
 
 
-SINGLE_SUBJECT_MEDIA_TYPES = frozenset({"sticker_pack", "animated_sticker", "game_sprite"})
+SINGLE_SUBJECT_MEDIA_TYPES = frozenset({"sticker_pack", "animated_sticker"})
 
 
 def texts_are_alike(first: str, second: str) -> bool:
@@ -35,7 +35,7 @@ def selected_role_description(goal: GoalRequest) -> str:
                 if name or description:
                     identities.append(f"{name}: {description}" if name and description else name or description)
         if identities:
-            # A sticker or sprite is one isolated subject; a second cast
+            # A sticker is one isolated subject; a second cast
             # member would be drawn into every frame of it.
             if goal.media_type in SINGLE_SUBJECT_MEDIA_TYPES:
                 return identities[0]
@@ -182,46 +182,6 @@ Response in English only.
 STICKER_SYSTEM_PROMPT = "Follow the user's sticker brief and selected character identity. Derive scene content from the brief; the selected style controls visual treatment only."
 
 
-DEFAULT_GAME_SPRITE_VISUAL_CONTRACT = (
-    "Clean full-colour 2D game character in the selected style: its medium, line, and light stay on the "
-    "character, with a clear readable silhouette, a crisp clean edge against the backdrop, and deliberate "
-    "pose exaggeration."
-)
-
-
-DYNAMIC_SPRITE_SYSTEM_PROMPT = (
-    "You write prompts for one small 2D game sprite animation of a cute character. image_prompt describes one still "
-    "frame: exactly one character (the requested subject, never a duplicate or a second character), "
-    "full body, centered, in the pose just before the action, with at most one small prop and no "
-    "description of any backdrop, ground, shadow, or scenery (a plain backdrop is added later). Never describe a sprite sheet, storyboard, panels, key frames, or several "
-    "poses in image_prompt. video_prompt is one short paragraph of plain motion for that same frame, "
-    "under 70 words: the character acts out the one small everyday action the theme is about, with its whole "
-    "body. It gets ready, does the action, reacts to what happens with a clear change of face and body, and "
-    "settles back into the pose it started in; fixed camera, no new characters, no cuts. The action is the "
-    "theme's own action done at the character's size, never an attack, weapon swing, energy blast, or "
-    "explosion. A long theme must be reduced to that one action and at most one prop; drop every "
-    "other element, because the sprite is read at thumbnail size. Never mention frames, atlas, grid, "
-    "fps, seconds, loops, or the rendering pipeline. The selected style sets the "
-    "character's rendering; the configured game-sprite visual contract only requires a readable "
-    "silhouette against the backdrop. Return image_prompt, video_prompt, and exactly five ordered beats."
-)
-
-
-def build_game_sprite_reference_context(goal: GoalRequest) -> dict[str, Any]:
-    """Resolve the game-sprite visual contract configured for this route."""
-
-    strategy_context = goal.constraints.get("strategy_context") or {}
-    if not isinstance(strategy_context, dict):
-        strategy_context = {}
-    return {
-        "pack_version": str(strategy_context.get("reference_pack_version") or "strategy_context"),
-        "visual_contract": " ".join(
-            str(strategy_context.get("visual_contract") or DEFAULT_GAME_SPRITE_VISUAL_CONTRACT)
-            .split()
-        ).strip(),
-    }
-
-
 def build_goal_brief(goal: GoalRequest, selected_style: str, idea_variants: list[dict[str, Any]]) -> dict[str, Any]:
     subject_anchor = _subject_anchor_clause(goal)
     news_context = _news_context(goal)
@@ -347,201 +307,6 @@ def build_animated_sticker_motion_prompt(goal: GoalRequest) -> str:
     )
 
 
-def _dynamic_sprite_fallback_beats(request: str) -> list[dict[str, Any]]:
-    return [
-        {
-            "time_start": 0.0,
-            "time_end": 0.2,
-            "purpose": "anticipation",
-            "action": request,
-            "body_change": "The character plants its feet, shifts its weight, and draws into a readable ready pose.",
-        },
-        {
-            "time_start": 0.2,
-            "time_end": 0.4,
-            "purpose": "charge",
-            "action": "The body leans into the action and its first movement begins.",
-            "body_change": "The silhouette compresses or leans as the movement starts.",
-            "cause": "The ready pose leads straight into the movement.",
-        },
-        {
-            "time_start": 0.4,
-            "time_end": 0.6,
-            "purpose": "release",
-            "action": "The character carries out the requested action with its whole body.",
-            "body_change": "The body follows through in the direction of the action.",
-            "cause": "The movement that began in the previous beat completes.",
-        },
-        {
-            "time_start": 0.6,
-            "time_end": 0.8,
-            "purpose": "impact_or_peak",
-            "action": "What the action causes becomes visible, and the character's face and pose react to it.",
-            "spatial_change": "The prop or the character ends up somewhere visibly different.",
-            "cause": "The completed action produces its result.",
-        },
-        {
-            "time_start": 0.8,
-            "time_end": 1.0,
-            "purpose": "recovery",
-            "action": "The reaction eases and the character settles back into its starting pose.",
-            "body_change": "The character relaxes and regains a stable stance.",
-            "cause": "The reaction winds down into rest.",
-        },
-    ]
-
-
-def normalize_dynamic_sprite_beats(
-    raw_beats: object,
-    fallback_beats: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Keep optional motion notes for traceability without validating creative structure."""
-    source = [item for item in raw_beats if isinstance(item, dict)] if isinstance(raw_beats, list) else []
-    if not source:
-        source = list(fallback_beats)
-    if not source:
-        return []
-    normalized: list[dict[str, Any]] = []
-    count = len(source)
-    for index, item in enumerate(source):
-        start = index / count
-        end = (index + 1) / count
-        normalized_item: dict[str, Any] = {
-            "time_start": round(start, 4),
-            "time_end": round(end, 4),
-            "purpose": str(item.get("purpose") or f"moment_{index + 1}").strip(),
-            "action": str(item.get("action") or item.get("visual") or "").strip(),
-        }
-        for key in ("body_change", "spatial_change", "cause", "transition"):
-            value = str(item.get(key) or "").strip()
-            if value:
-                normalized_item[key] = value
-        normalized.append(normalized_item)
-    return normalized
-
-def dynamic_sprite_frame_map(beats: list[dict[str, Any]], frame_count: int = 16) -> list[dict[str, Any]]:
-    """Map optional motion notes to atlas sample frames for lineage."""
-
-    output: list[dict[str, Any]] = []
-    for index in range(frame_count):
-        progress = (index + 0.5) / frame_count
-        beat = next(
-            (item for item in beats if float(item["time_start"]) <= progress <= float(item["time_end"])),
-            beats[-1],
-        )
-        output.append(
-            {
-                "index": index,
-                "beat": str(beat["purpose"]),
-                "description": str(beat.get("action") or beat.get("purpose") or ""),
-            }
-        )
-    return output
-
-
-SPRITE_BACKDROP_CLAUSE = (
-    "a perfectly flat, solid, pure green (#00FF00) backdrop that fills the whole frame, with no ground, "
-    "shadow, scenery, gradient, texture, or border"
-)
-
-
-def compile_dynamic_sprite_image_prompt(
-    creative_prompt: str, visual_contract: str = ""
-) -> str:
-    """Bracket the creative text with the one-character, green-backdrop contract so a scenic idea cannot survive."""
-    prompt = str(creative_prompt or "").strip()
-    subject_contract = (
-        "One game sprite keyframe of exactly one character, full body, centered in a single frame and "
-        "large, about two thirds of the frame height, in the pose just before its action, with its one prop visible; never a sprite sheet, "
-        f"storyboard, collage, panels, duplicate characters, or several poses; set on {SPRITE_BACKDROP_CLAUSE}."
-    )
-    configured_contract = str(visual_contract or "").strip()
-    contract_clause = f"Required rendering: {configured_contract}" if configured_contract else ""
-    closing_reminder = (
-        f"Final check: exactly one character, centered, on {SPRITE_BACKDROP_CLAUSE}; "
-        "no green on the character or its effect."
-    )
-    parts = [
-        subject_contract,
-        contract_clause,
-        f"Character and theme: {prompt.rstrip('. ')}." if prompt else "",
-        closing_reminder,
-    ]
-    return " ".join(part for part in parts if part)
-
-
-def compile_dynamic_sprite_video_prompt(
-    creative_prompt: str, visual_contract: str = ""
-) -> str:
-    """Add a short choreography contract; the text encoder reads every word of it."""
-    prompt = str(creative_prompt or "").strip()
-    action_contract = (
-        "One continuous small action with a fixed camera and only the single character from the "
-        "first frame: it gets ready, does the action with its whole body, reacts with a clear change "
-        "of face and pose, and settles back into its starting pose. The body silhouette changes in "
-        "every phase; no cuts, no new characters, no camera drift, no idle holds, and no energy "
-        "effects, blasts, or explosions. The character stays at the same position in the frame, its "
-        "face stays visible, and nothing leaves the frame. The flat pure green backdrop stays solid and unchanged for the whole clip, with no "
-        "bokeh, rain, particles, light spots, or shadows on it, and no green in the character or its prop."
-    )
-    configured_contract = str(visual_contract or "").strip()
-    art_contract = (
-        f"Rendering: {configured_contract}"
-        if configured_contract
-        else ""
-    )
-    return " ".join(part for part in (prompt, art_contract, action_contract) if part)
-
-
-def build_dynamic_sprite_motion_fallback(goal: GoalRequest) -> dict[str, Any]:
-    """Pass the user's sprite prompt through with the technical atlas settings."""
-
-    character = str(goal.constraints.get("character") or "the featured subject").strip()
-    request = str(goal.prompt or "an original playful game-like motion").strip()
-    style = str(goal.style or "clean stylized game art").strip()
-    profile = goal.constraints.get("visual_style_profile")
-    character_style_parts = [style]
-    if isinstance(profile, dict):
-        character_style_parts.extend(
-            str(profile.get(key) or "").strip()
-            for key in ("prompt", "palette")
-            if str(profile.get(key) or "").strip()
-        )
-    character_style = "; ".join(character_style_parts)
-    strategy_context = goal.constraints.get("strategy_context") or {}
-    visual_contract = (
-        str(strategy_context.get("visual_contract") or DEFAULT_GAME_SPRITE_VISUAL_CONTRACT).strip()
-        if isinstance(strategy_context, dict)
-        else DEFAULT_GAME_SPRITE_VISUAL_CONTRACT
-    )
-    configured_fps = float(goal.constraints.get("sprite_fps") or 12)
-    fps = min(24.0, max(4.0, configured_fps))
-    video_duration = float(goal.duration_seconds)
-    beats = _dynamic_sprite_fallback_beats(request)
-    creative_prompt = (
-        f"{request}; character identity and theme: {character}; style references "
-        f"(rendering, palette, lighting, and materials): {character_style}"
-    )
-    return {
-        "motion_name": "llm_defined_motion",
-        "layout_mode": "single_motion",
-        "motion_plan_mode": "direct_prompt",
-        "beats": beats,
-        "image_prompt": compile_dynamic_sprite_image_prompt(
-            f"{character}, {request}, compatible style references: {character_style}",
-            visual_contract,
-        ),
-        "creative_video_prompt": creative_prompt,
-        "video_prompt": compile_dynamic_sprite_video_prompt(creative_prompt, visual_contract),
-        "negative_prompt": str(goal.constraints.get("negative_prompt") or ""),
-        "animation_kind": "one_shot",
-        "fps": fps,
-        "video_duration_seconds": video_duration,
-        "grid": {"rows": 4, "columns": 4},
-        "frame_map": dynamic_sprite_frame_map(beats),
-    }
-
-
 def build_autonomous_scene_prompt(
     *,
     character: str,
@@ -643,10 +408,7 @@ def style_profile_direction(
     if isolated_subject and isinstance(profile, dict):
         # Scene composition and unstructured exclusions can prohibit the very
         # isolation that sticker renderers require.
-        # A sprite clip keeps a fixed camera and a flat backdrop, so the style's
-        # scene motion (rain, drifting light) is left out for it.
-        kept = ("prompt", "palette") if goal.media_type == "game_sprite" else ("prompt", "palette", "motion")
-        profile = {key: profile.get(key) for key in kept}
+        profile = {key: profile.get(key) for key in ("prompt", "palette", "motion")}
     if include_motion is None:
         include_motion = goal.media_type != "image"
     direction = visual_style_profile_direction(
