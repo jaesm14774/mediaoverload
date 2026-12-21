@@ -29,6 +29,7 @@ PLACEMENTS = (
 )
 # Instagram and Threads carousels hold two to ten items.
 SERIES_PAGE_RANGE = (2, 10)
+SCENE_WORD_LIMIT = 70
 
 
 def _named_members(text: str, members: list[dict[str, Any]]) -> set[str]:
@@ -84,6 +85,7 @@ def select_series_members(
             "name": str(member["name"]).strip(),
             "role_description": str(member.get("role_description") or ""),
             "keywords": str(member.get("keywords") or ""),
+            "ability": " ".join(str(member.get("ability") or "").split()),
         }
         for member in cast
     ]
@@ -114,6 +116,12 @@ def series_prompt_sets(
     scene = " ".join(str(scene or "").split())
     if not scene:
         raise ValueError("Series scene is empty")
+    # The shared world repeats on every page, so a long one outweighs each page's own moment.
+    if len(scene.split()) > SCENE_WORD_LIMIT:
+        raise ValueError(
+            f"Series scene must stay within {SCENE_WORD_LIMIT} words, got {len(scene.split())}; "
+            "keep the shared world short so each page's own moment leads"
+        )
     if "{" in scene or any("{" in str(page.get("moment", "")) for page in pages):
         raise ValueError("Series scene and moments must not contain a template slot")
     if _named_members(scene, members):
