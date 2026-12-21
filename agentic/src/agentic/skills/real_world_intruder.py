@@ -18,21 +18,24 @@ from agentic.runtime.prompt_tasks.real_world_intruder import (
     keyframe_prompt,
     sketch_prompt,
 )
-from agentic.runtime.prompting import include_role_description, selected_role_description
+from agentic.runtime.prompting import include_role_description, selected_ability, selected_role_description
 from agentic.runtime.registry import SkillRegistry, ToolRegistry
 from agentic.skills.shared import VIDEO_SUFFIXES, build_run_dir, first_file
 
 FRAME_KEYS = ("selected_frame_path", "selected_assets", "saved_files")
 # The reference clips lose their charm when the camera drifts or the intruder swells to fill the frame.
 # The lock holds for the whole clip: when it covered only the first two shots, 3 of 5 clips reframed onto
-# the character as the payoff began at ten seconds.
+# the character as the payoff began at ten seconds. The 12-20 and 12-21 clips still reframed (Kracko jumped at 5 s and
+# 9 s, Kirby was pushed in from 5 s until it filled the frame): "covers real distance across the frame" made the video
+# model follow a character that travelled, so the big motion now happens in place and the real thing does the travelling.
 LOCKED_SCENE = (
-    "Real photograph look with one flat 2D cartoon character; locked-off static tripod shot, the camera never moves and "
-    "never zooms for the whole clip, and nothing in the real photo moves except the character and what it touches; "
-    "the character stays small, about one fifth of the frame height, for the whole clip; "
+    "Real photograph look with one flat 2D cartoon character; a locked-off static tripod shot holding the same wide framing "
+    "from the first frame to the last, so the room stays exactly where it is and nothing in the real photo moves except "
+    "the character and what it touches; "
+    "the character stays small, about one fifth of the frame height, for the whole clip, and stays on its own small patch of floor; "
     "the character acts cutely and curiously with its whole body, and the real things it touches visibly respond; "
-    "large, fast, lively whole-body motion in the second and third shots that covers real distance across the frame, "
-    "and the real things it touches move a long way, until the last frame, ending in the middle of a motion and never in a calm pose."
+    "large, fast, lively whole-body motion in the second and third shots, played in place on that patch of floor, "
+    "while the real things it touches move a long way across the frame, until the last frame, still in motion on the last frame."
 )
 
 
@@ -81,7 +84,11 @@ class RealWorldIntruderSkills:
         character = str(constraints.get("character") or "the protagonist")
         profile = selected_role_description(goal)
         story = generate_real_world_intruder_story(
-            self.llm_engine.client, character=character, character_profile=profile, news_context=news_context
+            self.llm_engine.client,
+            character=character,
+            character_profile=profile,
+            character_ability=selected_ability(goal),
+            news_context=news_context,
         )
         outputs = {
             **story,

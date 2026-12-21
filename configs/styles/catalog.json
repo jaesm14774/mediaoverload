@@ -5901,6 +5901,76 @@
       "palette": "cerulean and cobalt blue sky with white cloud lights, fresh green and warm cream accents, one pink accent on the character",
       "motion": "in video, keep the painted clouds and bloom steady; clouds drift slowly and a light breeze moves grass while the character makes one lively readable action",
       "avoid": "glossy 3D, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "faceted_low_poly",
+      "order": 303,
+      "name": "faceted low-poly paper-prism world",
+      "descriptor": "matte low-poly faceted paper-sculpture world built from crisp triangular planes, sharp geometric folds, directional rim lighting, and subtle floating prism sparkles",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "the character sits small inside an expansive faceted landscape of angular clouds, cliffs, or foliage, framed by clear geometric foreground and open sky",
+      "palette": "soft blush pink, deep twilight indigo, and warm apricot facets with one glittering gold prism accent, clear warm-lit planes and cool violet shadows",
+      "motion": "in video, keep every surface made of crisp matte triangular facets; light glints across turning geometric planes while tiny prism particles drift around one lively action",
+      "avoid": "smooth plastic shading, glossy 3D render, photographic skin, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "lineless_gouache_sunlight",
+      "order": 304,
+      "name": "lineless blocky gouache in dappled sunlight",
+      "descriptor": "lineless matte gouache illustration painted in chunky flat-brush polygonal dabs, crisp dappled sunlight and sharp leaf-shadow cutouts across warm painted surfaces and subtle paper grain",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "a calm sunlit corner of blocky painted foliage, benches, or walls fills the scene, with the character grounded inside a bright patch of dappled sun and scattered drifting petals",
+      "palette": "deep garden green, warm vermilion wood, and cool slate shadows with crisp cream-white floral accents and sunlit ochre patches",
+      "motion": "in video, keep the lineless blocky gouache strokes and paper texture steady; dappled leaf shadows sway gently and petals drift while the character moves with lively weight",
+      "avoid": "heavy black outlines, glossy 3D, airbrushed gradients, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "sunlit_water_gouache",
+      "order": 305,
+      "name": "sunlit water-bounce painterly gouache",
+      "descriptor": "luminous painterly gouache illustration with bold flat-brush water ripples, warm overhead sunlight, vivid turquoise-cyan bounce light along the character's underside, and crisp star-shaped specular sparkles on droplets",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "an open sunlit waterside or shallow wave setting stretches behind the character, grounded by wet reflections and footprints in the foreground with clear depth into sparkling water",
+      "palette": "clear turquoise sea, sunlit apricot gold, and warm sand beige with bright cyan reflected underside light and crisp white star glints",
+      "motion": "in video, keep the bold flat-brush ripples and turquoise bounce light consistent; water splashes and star-like glints shimmer around one energetic character action",
+      "avoid": "photorealistic CGI water, muddy grey shadows, glossy 3D plastic, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "stippled_pastel_gouache",
+      "order": 306,
+      "name": "stippled halftone pastel gouache",
+      "descriptor": "lineless muted pastel gouache illustration with chalky stippled canvas-weave highlights on sunlit curves, soft flat matte colour shapes, and delicate glossy cream-like specular touches",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "soft plump forms and familiar tactile props nest closely around the character in a balanced vignette, with quiet pastel tones and gentle contrast framing the face",
+      "palette": "dusty blush pink, warm cocoa taupe, and soft cream with one deep berry-indigo accent and airy stippled white highlights",
+      "motion": "in video, preserve the muted pastel fills and chalky stippled highlight grain across every frame while the character makes one bouncy readable action",
+      "avoid": "harsh black ink outlines, neon oversaturation, glossy 3D plastic, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "ink_hatch_mineral_wash",
+      "order": 307,
+      "name": "fine ink-hatched mineral watercolor",
+      "descriptor": "fine black-ink contour drawing with dense parallel pen-hatching in rock and shadow planes, layered with translucent muted mineral watercolor washes on aged textured vellum paper",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "a sweeping cloud-sea or mountain-cliff world fills the scene with ink-hatched foreground rocks framing the small clear character against open misty distance",
+      "palette": "aged parchment cream, muted celadon jade, and misty slate-blue with one warm cinnabar-ochre horizon accent",
+      "motion": "in video, keep the crisp black pen-hatching, aged paper grain, and muted mineral washes steady while misty clouds drift slowly past one lively character action",
+      "avoid": "glossy 3D, neon digital glow, thick airbrush shading, readable text, logos, watermarks, interface overlays"
     }
   ],
   "source": {
