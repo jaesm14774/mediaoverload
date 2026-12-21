@@ -200,15 +200,16 @@ def test_user_given_a_second_clip_that_opens_on_the_first_clips_last_picture_whe
 def test_user_given_a_clip_that_freezes_on_its_last_picture_when_joining_with_hold_collapse_then_the_pause_shrinks_to_one_picture(
     tmp_path,
 ):
-    """User Given a bridge clip that moves for a second and a half then sits on its last picture for half a second When the clips are joined collapsing seam holds Then the held half second is gone, the movement is kept, and picture and sound stay the same length."""
+    """User Given a bridge clip that moves for a second and a half then sits on one flat picture for half a second When the clips are joined collapsing seam holds Then the held half second is gone, the movement is kept, and picture and sound stay the same length."""
 
-    def make_clip(name, picture):
+    def make_clip(name, graph):
         target = tmp_path / name
         subprocess.run(
             [
                 "ffmpeg", "-v", "error", "-y",
-                "-f", "lavfi", "-i", picture,
+                "-filter_complex", graph,
                 "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=32000:duration=2",
+                "-map", "[v]", "-map", "0:a",
                 "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-ac", "2", "-t", "2", str(target),
             ],
@@ -217,9 +218,13 @@ def test_user_given_a_clip_that_freezes_on_its_last_picture_when_joining_with_ho
         )
         return target
 
-    moving = "testsrc2=size=160x96:rate=24:duration=2"
-    # 36 frames of movement, then the last of them repeated for 12 more.
-    held = "testsrc2=size=160x96:rate=24:duration=1.5,loop=loop=12:size=1:start=35"
+    # 36 frames of movement, then 12 identical flat frames: the hold.
+    held = (
+        "testsrc2=size=160x96:rate=24:duration=1.5[m];"
+        "color=c=gray:size=160x96:rate=24:duration=0.5[h];"
+        "[m][h]concat=n=2:v=1:a=0[v]"
+    )
+    moving = "testsrc2=size=160x96:rate=24:duration=2[v]"
     first = make_clip("held.mp4", held)
     second = make_clip("moving.mp4", moving)
     joined = tmp_path / "joined.mp4"
@@ -230,9 +235,9 @@ def test_user_given_a_clip_that_freezes_on_its_last_picture_when_joining_with_ho
 
     media = FFmpegAdapter().probe_media(str(joined))
     frames = round(float(media["video_duration"]) * 24)
-    # The first clip keeps its 36 moving frames (the last of them is the one picture that stays of the
-    # hold), plus the second clip minus its first frame.
-    assert frames == pytest.approx(36 + 47, abs=2)
+    # The first clip keeps its 36 moving frames and one of the held ones, plus the second clip minus its
+    # first frame; without the collapse the join would be 48 + 47.
+    assert frames == pytest.approx(37 + 47, abs=2)
     assert media["audio_duration"] == pytest.approx(media["video_duration"], abs=1 / 24)
 
 
