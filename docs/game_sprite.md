@@ -1,195 +1,43 @@
-# Game Sprite Mode
+# Game Sprite：用新聞現創一個技能
 
-`game_sprite` is an additive MediaOverload generation mode for game-ready
-motion assets. It does not replace or modify the existing image, sticker,
-story, Native H3, audio, review, publishing, or scheduler contracts.
+一則新聞給一樣實物，角色把自己的招牌能力和它融合成一個全新的遊戲技能，朝新聞裡的另一樣實物放出去，打中、目標誇張反應、角色全身反應，整支是一個固定鏡頭的 10 秒影片。技能不是固定招式：每一天、每一則新聞都給不同的技能，所以沒有任何招式清單。
 
-## What it produces
-
-The mode passes the requested motion to image and video prompt generation and
-packages the rendered result as:
-
-- a 4x4 RGBA atlas with exactly 16 frames of the character cut out of its backdrop;
-- individual RGBA PNG frames;
-- a looping GIF when the generated motion is periodic;
-- a lossless animated WebP;
-- `manifest.json` with frame geometry, timing, background handling, prompt
-  lineage, and deterministic QA results.
-
-The 4x4 grid is only the export format. The creative motion is not limited to
-fixed states or a closed action vocabulary. Each LLM request receives a small,
-ephemeral sample from the `game_sprite` strategy context in
-`configs/routing.yaml`. These
-notes are abstract inspiration only: they are not character abilities, a
-moveset, a history, or a uniqueness database. The LLM may ignore them and
-freely decide the motion.
-
-The system records optional motion notes when the prompt model supplies them.
-They do not need a fixed beat count or causal structure, and the system does
-not rewrite them through an identity or scene repair pass. The keyframe is
-rendered on a flat green backdrop and packaging keys it out.
-
-The reference pack is sampled per request and recorded in the motion plan for
-lineage. Nothing is written back to the strategy config, and no character is
-permanently associated with any reference.
-
-## Explicit route
-
-Use the direct agentic route when the mode should be fixed:
-
-```bash
-agentic --goal "Kirby folds a glowing leaf into a tiny glider and returns" \
-        --media-type game_sprite \
-        --character Kirby \
-        --style "bright toy game art" \
-        --duration-seconds 5 \
-        --execute \
-        --comfy-host 127.0.0.1 \
-        --comfy-port 8188
+```powershell
+python run_media_interface.py --character kirby --generation-type game_sprite --news-driven --no-publish
 ```
 
-The Kirby character workflow can also select the mode explicitly with
-`preferred_generation_type=game_sprite`. In that path, the selected
-`generation.creative_profile.canvas` sets the run's source-image and video
-canvas. `generation.game_sprite` supplies the Krea/H3 workflows, timing, and
-atlas cell settings. The mode uses Krea for one clean source image,
-MiniMax H3 I2V for the continuous clip, then samples that clip into 16 frames
-in one decode pass. The manifest records the exact interval-midpoint sample
-times under `sampling.timestamps_seconds`.
+2026-12-21 之前這個策略是「一個角色站在綠幕上做一個日常小動作，再縮成 16 格 128px 圖集」。使用者退回的原因：128px 放大後很糊、有一格變形成 T 字、動作只是拉毛衣下擺，沒有目標也沒有特效，新聞的毛衣根本沒畫出來。根因在程式：寫手提示詞寫著「one small everyday action、never an attack、at most one prop、no backdrop」，封裝又把影片縮成圖集。現在整條改成下面這樣，圖集、綠幕去背、GIF、128px 格子都刪掉，成品就是影片。
 
-## Packaging
+## 設定
 
-The keyframe is rendered on a flat green backdrop and the clip keeps it. The
-packager works in full colour and never reduces the look the style gave the
-character:
+- 候選策略：`configs/routing.yaml` 的 `routing.strategy_candidates` 列出 `game_sprite`；工作流程階段為 `krea2_turbo`（關鍵幀）與 `minimax_h3_i2va`（影片），各只有一個候選。
+- 隨機抽選：Kirby 的 `generation.generation_type_weights.game_sprite`。沒列在權重表的角色抽不到它，但仍可用 `--generation-type game_sprite` 指定。
+- 新聞：`news_grounded` 加 `news_random_inspiration`，並限定 `LOOP_NEWS_CATEGORIES` 列的日常類別（生活、地方、體育、旅遊、文教、藝文、時尚、科技等）。技能要由實物組成、也要打在實物上：12-21 第一次實跑抽到供應鏈新聞，寫出的材料是抽象的「reusable package」。
+- 單一主角：一律只有一個主角（`character_selection.SINGLE_PROTAGONIST_GENERATION_TYPES`）。
+- 畫布：用這次執行選到的畫布（`generation.creative_profile.canvas`），關鍵幀畫成影片畫布的兩倍。影片不再縮到 384 邊長。
+- 沒有自己的設定區塊，也不經過人工關鍵幀審核；最後仍由 Discord 審核決定發不發。
 
-- **Keying.** Green leading red and blue by 60 is backdrop, by 30 or less is
-  subject, and the band between is feathered, so edges stay anti-aliased. The
-  green spill is removed from the edge.
-- **Specks.** H3 sometimes invents bokeh, rain, or light spots on the backdrop.
-  The character stays put while those drift, so only pixels the character
-  occupies in at least 30% of the frames, widened by 12 source pixels for its
-  motion, can survive, and tiny stray clusters inside that area are dropped.
-  The video prompt also forbids such specks. Specks that touch the character
-  can still leave a faint residue; review the atlas. A frame with no green
-  backdrop at all is kept whole instead of being erased.
-- **Resampling.** Every frame is cropped to one shared box so the scale never
-  changes, then resampled with premultiplied Lanczos. There is no palette
-  reduction, no block grid, and no nearest-neighbour enlargement.
+## 流程
 
-The atlas and frames are transparent PNGs with soft alpha. `animation.gif`
-cannot hold partial transparency, so its edge is a hard cut at half opacity and
-its colours are limited to 255 by the GIF format; `animation.webp` and the
-showcase clip keep the smooth edge.
+1. **寫手（`sprite-story`）** 先從角色資料表 `anime.anime_roles.ability` 列出的能力裡挑一項（`ability`），再從新聞自己的名詞裡取一個可畫的實物或特徵（`news_material`），寫出把兩者融合的 `skill`（`skill_name` 是遊戲招式名；`skill` 必須逐字含有 `news_material`，所以技能真的是用它做成的，不是常見招式換個名字）。接著寫 `target`（新聞地點裡的一樣實物，不是人也不是動物，同一句寫出被打中時它會怎麼反應）、`stage`（簡化的側視遊戲舞台）與三個動作段落、`soundscape`，並引用新聞原文當錨點。三段是 `windup_beat`（0 到 3 秒，蓄力、技能在身邊聚起）、`release_beat`（3 到 6 秒，放出，技能本身橫越舞台打到目標；角色待在自己的那一小塊地方）、`impact_beat`（6 到 10 秒，目標做出大而好笑的物理反應，之後角色是句子的主詞，用全身反應，最後一幀仍在動）。提示詞不舉任何技能或目標的例子：變化只能來自新聞。
 
-## Render budget
+   寫手拒絕這些情況，沒有模板備援，壞答案直接停止：格式不全；錨點不是新聞原文；`news_material` 或 `target` 是紙、螢幕、海報等沒東西可動的物件；技能不含 `news_material`；後兩段出現靜止用語（freeze、rest、settle…）或 tiny、gentle、slight 等小動作用語；任何一段提到鏡頭（camera、zoom、pan…）；沒嘴的角色出現靠嘴的能力或表情。資料表沒列能力的角色直接停止。
+2. **關鍵幀（`sprite-keyframe`）**：提示詞由程式組合，不由 LLM 寫：一格遊戲技能動畫畫面，舞台、角色（約畫面高度三分之一，全身與臉都看得到，處於蓄力準備姿勢）、隔著一段空地面對它的目標，技能剛開始聚集。選到的畫風只提供媒材、表面與色盤；畫風自己的場景與構圖會被去掉，否則它會取代舞台。角色缺少的部位會另外再寫一句（`character_anatomy.anatomy_canon`）。沒有綠幕：影片需要真實的舞台與目標。
+3. **影片（`sprite-clip`）**：H3 I2VA 從關鍵幀渲染 10 秒（243 幀）。三段依起始時間切成三個鏡頭，整支鎖定同一個構圖，角色全程維持大而清楚、待在自己的位置，技能與目標會動。最後一段的角色反應持續整段直到最後一幀；這句是獨立寫的，因為埋在長句裡時 H3 只動了事件、角色站著不動。
+4. 接著走原生 H3 的收尾節點：畫布、剪輯節奏、NVIDIA VFX、技術 QA、預覽 GIF 與打包。
 
-The atlas keeps 16 frames at 128x128, so the H3 clip is sized for that, not for
-a finished video. Measured runs spent 12 to 58 minutes in the H3 stage and
-under two minutes everywhere else, because the clip was 10 seconds
-(243 frames) at the full keyframe canvas.
+## 刻意不做的事
 
-- `generation.game_sprite.duration_seconds` sets the clip length (default 5,
-  which H3 rounds up to 124 frames). `game_sprite` is exempt from the
-  ten-second minimum that applies to other video routes.
-- `generation.game_sprite.video_max_edge` (default 384) caps the clip canvas.
-  The clip keeps the keyframe's aspect ratio, aligned to 32 pixels, and never
-  drops below H3's 256-pixel minimum edge. The Krea keyframe still renders at
-  the full run canvas.
-- The route has no editorial-pacing or NVIDIA upscale/frame-generation node.
-  Pacing exists to keep audio in sync and the upscale feeds 128x128 cells, so
-  both cost minutes and VRAM swaps for no visible gain.
+- **不做像素風也不做圖集。** 11-15 退回的是把 AI 畫作壓成像素；12-21 退回的是 128px 小格與微型像素角色。成品是正常解析度的影片，畫風由選到的畫風決定，不強制任何風格。
+- **不用固定招式表。** pixelfx（像素特效庫）的招式乾淨、有蓄力與打擊停頓，被評為「招式對，但就那幾招、不能變形」。只借它的演出結構（蓄力、放出、打中、目標反應、收招），不用它的程式或招式。
+- **不加打擊停頓與畫面震動的後製。** H3 的打中時間點不精確，先看第一次渲染的結果再決定。
 
-Lower `duration_seconds` or `video_max_edge` for speed; raise them if motion
-or detail in the 128x128 cells looks too coarse. Review a rendered atlas after
-changing either value.
+## 還沒驗證的事
 
-## Random route selection
+- 提示詞是契約，不是保證：Krea2 可能沒把目標畫在對面，H3 可能沒畫出技能效果、或目標沒有反應，也可能在放技能時推近鏡頭。
+- 角色群組的資料表要有能力欄位；「Creature」群組目前是空的。
 
-Kirby's `generation.generation_type_weights` now contains `game_sprite: 1`.
-When a character workflow is invoked without a preferred generation type and
-provides its normal RNG, the existing weighted selector may choose
-`game_sprite`. The global `routing.strategy_candidates` list also exposes the
-new mode to the existing route planner. Existing weights are unchanged; the
-new mode is simply an additional candidate.
+## 實測紀錄
 
-To make a run deterministic, pass the explicit generation type. To let the
-existing scheduler or character workflow choose, omit the preference and keep
-the configured RNG/history path. Every selected run records
-`source_generation_type`, `routing_selection_source`, selected workflows, and
-the sprite manifest in its run evidence.
-
-## Route isolation
-
-`game_sprite` reads only its own `generation.game_sprite` recipe for Krea/H3
-and packaging values. It does not inherit the `native_h3_story` recipe, so
-Native H3 story fields such as `require_human_review: true`, 15-second story
-timing, and required audio remain unchanged and do not leak into this asset
-route.
-
-The adapter computes one shared alpha bounding box across the frames and fits
-them into one stable cell size. It rejects fully transparent source frames. The exported
-atlas contains exactly 16 sampled frames. These checks are deterministic;
-visual review of the resulting atlas is still recommended for art quality,
-silhouette readability, and game feel.
-
-## One character per keyframe
-
-A run once produced a five-panel storyboard with five cropped copies of the
-character, and the atlas sampled that. The cause was the prompt, which asked
-the model to stage five phases and mentioned the atlas and a ten-second clip.
-Now:
-
-- The model is told to write one still frame with exactly one character, at
-  most one prop, and one visual motif from a crowded news brief. It is not told
-  about the atlas, frame count, fps, or clip length.
-- The compiled keyframe prompt starts with the one-character, no-sheet,
-  plain-backdrop contract and a short rendering contract: a clean full-colour
-  character with a readable silhouette and a crisp edge against the backdrop.
-  The contract does not ask for pixel art. The selected style comes last and
-  renders the character (medium, line, light, palette), the same way a sticker
-  takes its style: its scene, composition, and exclusions are dropped so it
-  cannot add scenery or turn the frame into a sheet.
-- The video prompt is one short paragraph plus a compact choreography
-  contract, because the H3 text encoder reads every word.
-- The run casts one character. When the scheduler draws a pair and then
-  routes it to game_sprite, only the pair's first subject and its own
-  description are used (`character_selection.SINGLE_PROTAGONIST_GENERATION_TYPES`,
-  shared with story_card, series_carousel and real_world_intruder), so the
-  partner's description never reaches the prompt. The draw's candidate list
-  stays in the run's constraints for the record and reaches no prompt.
-
-These are prompt contracts, not guarantees. Krea can still ignore them, so
-review the keyframe before trusting the atlas.
-
-## Skill-effect motion
-
-`game_sprite` treats the character, theme, and style as references for one
-playable skill animation. A quiet or static brief supplies its mood and visual
-design; it does not leave the character idle. The video prompt asks for a
-single action with visible anticipation, charge, release, impact or effect
-peak, and recovery. The character's pose and the effect must change together:
-the VFX originates from a visible source, travels or expands with the action,
-then resolves with a contact cue and follow-through. A brief held impact pose
-can sell force; long idle holds and camera-only movement cannot substitute for
-the skill animation. The prompt also keeps the character large and readable in
-the keyframe, with room for the effect to move.
-
-**User Given** a game-sprite request whose scene or style is quiet or static,
-**When** the motion plan and clip are generated, **Then** the scene is re-staged
-as one readable skill effect with distinct preparation, charge, release,
-impact or peak, and recovery phases in the 16-frame atlas; each phase changes
-the character pose or visible effect, and the requested identity and visual
-style remain recognizable. A still character with only camera or background
-movement does not satisfy this scenario.
-
-This is a generation prompt contract, not proof of a provider's output. The
-manifest and deterministic packaging QA do not establish that the skill is
-readable or sufficiently animated; review the resulting atlas and animation.
-
-## Output checks
-
-The packager checks frame count, configured cell and atlas dimensions, transparent
-cell corners, and nonempty frames. Subject size, identity, motion, background, and
-appearance remain creative review decisions. A pixel-area ratio is not a proxy
-for character quality.
+- 2026-12-21 兩次實跑（Kirby 群組，免費文字模型鏈、本機 Krea2 與 H3，輸出 1920x1080、約 10 秒、有聲音）。(1) 台北馬拉松雨中開跑：Bandana Waddle Dee 的長矛被「雨」包成螺旋水環，擲向賽道水窪，水窪炸成水冠，角色跳起反應；舞台、角色與目標都清楚，鏡頭沒動。問題：目標的反應寫在 `target` 裡，關鍵幀因此一開始就畫出水窪已經炸開；現已拆成 `target` 與 `target_reaction`，關鍵幀只畫完好的目標。(2) Tiffany 出借珠寶拍《鍍金年代》：長矛變成冰藍色的 Tiffany 鑽石螺旋，打向舞廳吊燈，吊燈炸成水晶碎片；關鍵幀的吊燈是完好的。問題：打中之後畫面有些位移（吊燈離開畫面），角色在笑時畫出嘴（它沒有嘴）。
+- 只看了這兩支，沒有跑其他角色或其他類別的新聞；打擊停頓與畫面震動沒做。

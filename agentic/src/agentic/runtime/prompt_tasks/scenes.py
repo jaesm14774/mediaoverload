@@ -1162,7 +1162,6 @@ def expand_goal(
     elif video_request and goal.media_type not in {
         "sticker_pack",
         "animated_sticker",
-        "game_sprite",
     }:
         still_prompt_contract = (
             "Apply this still-image contract only to opening_keyframe_prompt; keep prompt motion-only. "

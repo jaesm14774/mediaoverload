@@ -373,18 +373,6 @@ class AgentPlanningSkills:
             logs=["Prepared an animated sticker motion prompt from the rendered sticker batch."],
         )
 
-    def build_dynamic_sprite_motion_plan(self, context: SkillContext) -> SkillResult:
-        plan = self.prompt_engine.build_dynamic_sprite_motion_plan(context.plan.goal)
-        frame_map = list(plan.get("frame_map") or [])
-        if len(frame_map) != 16:
-            raise ValueError("Dynamic sprite motion plan must contain exactly sixteen frame-map entries")
-        return SkillResult(
-            status="success",
-            outputs=plan,
-            metrics={"frame_count": len(frame_map)},
-            logs=[f"Generated open-ended sprite motion plan '{plan.get('motion_name', '')}'."],
-        )
-
     def build_series_prompt_set(self, context: SkillContext) -> SkillResult:
         members = list(context.plan.goal.constraints.get("series_members") or [])
         if not members:
@@ -1551,79 +1539,6 @@ class AgentMediaSkills:
             logs=["Packaged carousel outputs for downstream agent use."],
         )
 
-    def package_game_sprite_outputs(self, context: SkillContext) -> SkillResult:
-        motion_node = str(context.node.inputs.get("motion_node") or "sprite-motion-plan")
-        video_node = str(context.node.inputs.get("video_node") or "sprite-motion-video")
-        image_node = str(context.node.inputs.get("image_node") or "sprite-master-image")
-        motion_plan = context.state.node_outputs.get(motion_node, {})
-        video_output = context.state.node_outputs.get(video_node, {})
-        image_output = context.state.node_outputs.get(image_node, {})
-        if not isinstance(motion_plan, dict) or not isinstance(video_output, dict):
-            raise RuntimeError("Game sprite packaging requires motion-plan and video outputs")
-
-        video_paths = [
-            str(path)
-            for path in video_output.get("saved_files", [])
-            if Path(str(path)).suffix.lower() in {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
-        ]
-        video_path = video_paths[0] if video_paths else str(video_output.get("video_path") or "")
-        if not video_path:
-            raise RuntimeError("Game sprite packaging could not resolve a generated motion video")
-
-        run_dir = self._build_run_dir(context.plan.goal.prompt, "game_sprite")
-        result = self.tools.call(
-            "media.video_to_sprite",
-            {
-                "video_path": video_path,
-                "output_dir": str(run_dir),
-                "cell_width": int(context.node.inputs.get("cell_width", 128)),
-                "cell_height": int(context.node.inputs.get("cell_height", 128)),
-                "fps": float(context.node.inputs.get("fps", motion_plan.get("fps", 12))),
-                "loop": str(motion_plan.get("animation_kind") or "periodic") == "periodic",
-                "frame_map": motion_plan.get("frame_map", []),
-            },
-        )
-        image_paths = [
-            str(path)
-            for path in image_output.get("saved_files", [])
-            if Path(str(path)).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
-        ] if isinstance(image_output, dict) else []
-        summary_path = run_dir / "game_sprite_summary.json"
-        summary = {
-            "asset_kind": "game_sprite",
-            "goal": context.plan.goal.prompt,
-            "style": context.plan.goal.style,
-            "motion_plan": motion_plan,
-            "master_image_path": image_paths[0] if image_paths else "",
-            "source_video": video_path,
-            "outputs": result,
-            "prompt_lineage": self._collect_prompt_lineage(context),
-            "node_prompt_modes": self._collect_node_prompt_modes(context),
-        }
-        summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
-        saved_files = [str(summary_path), *[str(item) for item in result.get("saved_files", [])]]
-        if image_paths:
-            saved_files.insert(1, image_paths[0])
-        saved_files = list(dict.fromkeys(path for path in saved_files if path))
-        return SkillResult(
-            status="success",
-            outputs={
-                **result,
-                # The raw clip still has its green backdrop; the showcase is
-                # the cut-out sprite and is what review and publishing use.
-                "final_video_path": str(result["showcase_path"]),
-                "source_video_path": video_path,
-                "master_image_path": image_paths[0] if image_paths else "",
-                "summary_path": str(summary_path),
-                "saved_files": saved_files,
-                "motion_plan": motion_plan,
-                "prompt_lineage": summary["prompt_lineage"],
-                "node_prompt_modes": summary["node_prompt_modes"],
-            },
-            metrics={"frame_count": len(result.get("frame_paths", []))},
-            logs=["Cut the sprite out of its green backdrop into a 4x4 atlas and a looping showcase clip."],
-        )
-
     def package_animated_sticker_outputs(self, context: SkillContext) -> SkillResult:
         video_node = str(
             context.node.inputs.get("video_node") or context.node.depends_on[0]
@@ -1785,7 +1700,6 @@ def register_agent_primitive_skills(
     skill_registry.register("agent.sticker.expressions", planning.generate_sticker_expressions, "Generate sticker expression ideas")
     skill_registry.register("agent.sticker.prompt_set", planning.build_sticker_prompt_set, "Build sticker prompt sets")
     skill_registry.register("agent.sticker.motion_prompt", planning.build_sticker_motion_prompt, "Build an animated sticker motion prompt")
-    skill_registry.register("agent.sprite.motion_plan", planning.build_dynamic_sprite_motion_plan, "Generate an open-ended game sprite motion plan")
     skill_registry.register("agent.series.prompt_set", planning.build_series_prompt_set, "Write one fixed series scene and fill it per cast member")
     skill_registry.register("agent.story_card.write", planning.write_story_card, "Write a dedicated story-card article")
     skill_registry.register("media.ensure_workflow", media.ensure_workflow, "Check workflow assets for any agent step")
@@ -1810,7 +1724,6 @@ def register_agent_primitive_skills(
     skill_registry.register("media.video.extract_last_frame", media.extract_last_frame, "Extract the last frame as an agent media primitive")
     skill_registry.register("agent.sticker.package", media.package_sticker_outputs, "Package sticker artifacts for downstream agent use")
     skill_registry.register("agent.sticker.animate.package", media.package_animated_sticker_outputs, "Package animated sticker artifacts for downstream agent use")
-    skill_registry.register("agent.sprite.package", media.package_game_sprite_outputs, "Package dynamic game sprite artifacts")
     skill_registry.register("agent.carousel.package", media.package_carousel_outputs, "Package carousel artifacts for downstream agent use")
     skill_registry.register("agent.output.collect", media.collect_outputs, "Collect upstream artifacts for downstream agent steps")
     skill_registry.register("agent.summary.persist", media.persist_workflow_summary, "Persist a structured workflow summary artifact")

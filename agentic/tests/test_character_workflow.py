@@ -12,6 +12,7 @@ from agentic.app.character_publishing import _effective_publish_after_generate, 
 from agentic.app.generation_routing import _asset_qualified_workflow_candidates
 from agentic.app.character_payload import build_goal_payload_from_character_config
 from agentic.app.character_selection import resolve_character_selection
+from agentic.runtime.contracts import MIN_VIDEO_DURATION_SECONDS
 from character_workflow_helpers import make_character_workflow_request
 
 
@@ -59,30 +60,20 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
             self.assertEqual(selection["subject_mode"], "single", f"seed {seed}")
             self.assertFalse(selection.get("subjects") and len(selection["subjects"]) > 1, f"seed {seed}")
 
-    def test_user_given_a_selected_canvas_and_requested_sprite_duration_when_payload_is_built_then_sprite_uses_the_run_canvas_and_resolved_duration(self) -> None:
-        """User Given a game-sprite route and selected run canvas When its payload is built Then the source image uses that canvas, the clip never exceeds it, and frame count follows the resolved duration."""
+    def test_user_given_a_game_sprite_request_when_the_payload_is_built_then_it_is_a_video_route_on_the_run_canvas(self) -> None:
+        """User Given a game-sprite route and a selected run canvas When its payload is built Then it is a video of at least the pipeline's minimum length that renders on the run canvas."""
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             config_path = root / "sprite.yaml"
             config_path.write_text(
-                yaml.safe_dump(
-                    {
-                        "character": {"name": "Kirby"},
-                        "generation": {
-                            "game_sprite": {
-                                "video_length": 600,
-                            }
-                        },
-                    },
-                    sort_keys=False,
-                ),
+                yaml.safe_dump({"character": {"name": "Kirby"}}, sort_keys=False),
                 encoding="utf-8",
             )
             payload = build_goal_payload_from_character_config(
                 make_character_workflow_request(
                     self.repo_root,
                     config_path,
-                    prompt="Kirby crosses a changing sprite world",
+                    prompt="Kirby uses a new skill",
                     preferred_generation_type="game_sprite",
                     duration_seconds=2,
                     publish_after_generate=False,
@@ -90,21 +81,10 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
             )
 
         constraints = payload["constraints"]
-        self.assertEqual(
-            constraints["sprite_video_length"],
-            max(1, round(payload["duration_seconds"] * 24.0)),
-        )
-        self.assertNotEqual(constraints["sprite_video_length"], 600)
-        self.assertEqual(
-            constraints["sprite_source_width"], constraints["canvas_width"]
-        )
-        self.assertEqual(
-            constraints["sprite_source_height"], constraints["canvas_height"]
-        )
-        self.assertLessEqual(
-            constraints["sprite_video_width"] * constraints["sprite_video_height"],
-            constraints["canvas_width"] * constraints["canvas_height"],
-        )
+        self.assertEqual(payload["media_type"], "game_sprite")
+        self.assertEqual(constraints["source_generation_type"], "game_sprite")
+        self.assertGreaterEqual(payload["duration_seconds"], MIN_VIDEO_DURATION_SECONDS)
+        self.assertGreater(constraints["canvas_width"] * constraints["canvas_height"], 0)
 
     def test_collect_media_paths_prefers_the_last_editorial_output_for_publish(self) -> None:
         paths = collect_media_paths_from_run_result(

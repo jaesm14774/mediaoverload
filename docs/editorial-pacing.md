@@ -1,6 +1,6 @@
 # 剪輯節奏（Editorial Pacing）
 
-成片在包裝階段（canvas 之後、NVIDIA VFX 之前）依畫面動態量自動調整各段播放倍率，讓影片有快有慢，而不是原片倍率照單全收。H3 原生、長片串接、短片、圖轉影片、動態貼圖等會產出影片的路線共用同一個節點 `media.video.editorial_pacing`；Game Sprite 路線不經過。
+成片在包裝階段（canvas 之後、NVIDIA VFX 之前）依畫面動態量自動調整各段播放倍率，讓影片有快有慢，而不是原片倍率照單全收。H3 原生、長片串接、短片、圖轉影片、動態貼圖、誤闖真實世界、Game Sprite 等會產出影片的路線共用同一個節點 `media.video.editorial_pacing`。
 
 ## 規則
 

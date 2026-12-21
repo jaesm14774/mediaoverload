@@ -11,7 +11,6 @@ from agentic.tools.ffmpeg_adapter import FFmpegAdapter
 from agentic.tools.motion_graphics_adapter import MotionGraphicsAdapter
 from agentic.tools.notebook_adapter import NotebookFilmAdapter
 from agentic.tools.sketch_inset_adapter import SketchInsetAdapter
-from agentic.tools.sprite_adapter import SpriteAdapter
 from agentic.tools.tts_adapter import TTSAdapter
 
 
@@ -26,7 +25,6 @@ class MediaServiceTools:
         self.input_roots = tuple(input_roots)
         self.output_root.mkdir(parents=True, exist_ok=True)
         self._ffmpeg = ffmpeg
-        self._sprite: SpriteAdapter | None = None
         self._editing: OpenCutEditAdapter | None = None
         self._motion_graphics: MotionGraphicsAdapter | None = None
         self._tts: TTSAdapter | None = None
@@ -309,17 +307,6 @@ class MediaServiceTools:
             )
         }
 
-    def video_to_sprite(self, payload: dict[str, object]) -> dict[str, object]:
-        return self._sprite_service().video_to_sprite(
-            video_path=str(payload["video_path"]),
-            output_dir=str(payload["output_dir"]),
-            cell_width=int(payload.get("cell_width", 128)),
-            cell_height=int(payload.get("cell_height", 128)),
-            fps=float(payload.get("fps", 12)),
-            loop=bool(payload.get("loop", True)),
-            frame_map=payload.get("frame_map") if isinstance(payload.get("frame_map"), list) else None,
-        )
-
     def compose_edit(self, payload: dict[str, object]) -> dict[str, object]:
         service = self._editing_service()
         raw_plan = payload.get("edit_plan")
@@ -363,11 +350,6 @@ class MediaServiceTools:
             self._ffmpeg = FFmpegAdapter()
         return self._ffmpeg
 
-    def _sprite_service(self) -> SpriteAdapter:
-        if self._sprite is None:
-            self._sprite = SpriteAdapter(self._ffmpeg_service())
-        return self._sprite
-
     def _editing_service(self) -> OpenCutEditAdapter:
         if self._editing is None:
             self._editing = OpenCutEditAdapter(output_root=self.output_root, input_roots=self.input_roots)
@@ -397,7 +379,6 @@ def register_media_service_tools(
     tool_registry.register("media.normalize_video_canvas", tools.normalize_video_canvas, "Fit video inside an exact canvas while preserving aspect ratio")
     tool_registry.register("media.trim_video", tools.trim_video, "Trim a packaged video to an explicit duration")
     tool_registry.register("media.video_to_gif", tools.video_to_gif, "Convert a video to a GIF")
-    tool_registry.register("media.video_to_sprite", tools.video_to_sprite, "Convert a generated motion video to a game sprite atlas while preserving its background")
     tool_registry.register("media.video_qa", tools.video_qa, "Probe duration/streams and create a video contact sheet")
     tool_registry.register("media.probe_video", tools.probe_video, "Read video stream timing, canvas, and audio metadata")
     tool_registry.register("media.compose_motion_graphics", tools.compose_motion_graphics, "Render a declarative Pillow motion layer over a source video")

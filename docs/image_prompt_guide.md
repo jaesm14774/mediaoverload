@@ -393,7 +393,7 @@ explicitly required.
 - 貼圖寫手（`sticker_expressions`，`sticker_pack` 與 `animated_sticker` 共用）在新聞驅動時讀的是報導的事件（第一階段 `source_anchors` 的 visual_mapping 加標題），不讀第一階段那段為單張插畫寫、夾帶畫風與留白規則的場景 prompt；沒有新聞時才用 prompt 本身。寫手先選出一個「主題物件」（新聞的核心東西，1–6 個英文字）：縮成拇指大小時光看輪廓就認得的單一物件；場所、場景，或要靠文字標示才看得懂的東西都不算，新聞講的是場所時，改取場所裡最會被拿起或指著的那樣東西（2026-12 以「narrow training lane」與化石標本為主題的兩包被要求重做，通過的是「Santa suit」「rain puddle」）。每張貼圖都是角色和這個物件之間不同的一個有趣或可愛的片刻，情緒從那個片刻來；物件與身體的位置、大小、互動方式每張都要不同，物件可以畫得比角色大。每張的 `body` 必須用同樣的字點名主題物件，沒點名就退回重寫。整表 prompt 開頭點名這個物件，各格描述排在角色身份描述之前（避免身份裡的眼睛描述把每格拉回同一張臉），白色描邊包住角色和它玩的物件，只清掉背景場景。
 - `sticker_pack` 的張數是 4、6、8、9、12 時只生成一張整表圖，讓同一包貼圖維持同一個角色與畫風；畫布依格數調整（例如 8 張是 2×4 的橫圖），每格是正方形，總像素約維持原本的預算；目前沒有切格，成品就是整張表。其他張數逐張生成。`animated_sticker` 要拿單張圖做動畫，一律逐張生成。
 - `agentic/src/agentic/skills/comfy_image.py`、與 `agentic/src/agentic/skills/agent_primitives.py`
-  - 所有 runtime 的文字生圖入口（含影片首幀、原生 H3 keyframe 與 story-card 小插畫）會把精簡品質要求附在實際靜態圖 prompt；品質要求不強迫三層景深或單一光源，`sticker_pack`、`animated_sticker`、`game_sprite` 保留各自的素材規格，影片 motion prompt 維持獨立。
+  - 所有 runtime 的文字生圖入口（含影片首幀、原生 H3 keyframe 與 story-card 小插畫）會把精簡品質要求附在實際靜態圖 prompt；品質要求不強迫三層景深或單一光源，`sticker_pack`、`animated_sticker` 保留各自的素材規格，影片 motion prompt 維持獨立。
 - `agentic/src/agentic/runtime/illustration_style.py`
   - 一般圖片不再無條件追加通用 storybook 風格段落；只有貼圖隔離主體保留其去背輪廓與背景規格。媒材與情緒由當次 brief 和選定風格決定。
 

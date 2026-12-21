@@ -7,16 +7,9 @@ import re
 from typing import Any
 from agentic.runtime.contracts import GoalRequest
 from agentic.runtime.prompting import (
-    DYNAMIC_SPRITE_SYSTEM_PROMPT,
     LONG_VIDEO_SYSTEM_PROMPT,
     STICKER_SYSTEM_PROMPT,
     build_animated_sticker_motion_prompt,
-    build_dynamic_sprite_motion_fallback,
-    build_game_sprite_reference_context,
-    compile_dynamic_sprite_image_prompt,
-    compile_dynamic_sprite_video_prompt,
-    dynamic_sprite_frame_map,
-    normalize_dynamic_sprite_beats,
     include_role_description,
     selected_role_description,
     style_profile_direction,
@@ -436,135 +429,6 @@ def review_motion_graphics_plan(
         }
     except Exception as exc:
         raise client.generation_error("review_motion_graphics_plan", exc) from exc
-
-
-def _sprite_theme(goal: GoalRequest) -> str:
-    """What the sprite acts out: the happening this run took from its source.
-
-    The scene brief also carries the run's rendering style, which a sprite
-    must not inherit, so the theme is the source-to-scene mapping, or the
-    headline when the run has none.
-    """
-    return _source_happening(goal) or str(goal.prompt or "").strip()
-
-
-def build_dynamic_sprite_motion_plan(
-    client: PromptClient, goal: GoalRequest
-) -> dict[str, Any]:
-    """Build direct sprite prompts with only renderer-required metadata."""
-    fallback = build_dynamic_sprite_motion_fallback(goal)
-    reference_context = build_game_sprite_reference_context(goal)
-    target_duration_seconds = min(362 / 24, float(goal.duration_seconds))
-    user_prompt = "\n".join(
-        part
-        for part in (
-            f"Subject: {goal.constraints.get('character') or ''}",
-            f"Theme (the character acts out its one action): {_sprite_theme(goal)}",
-            season_theme_clause(goal.constraints.get("news_context")),
-            f"Mandatory game-sprite visual contract: {reference_context['visual_contract']}",
-            "Reduce the theme to the one everyday action it is about and at most one prop; drop the rest of the scene. "
-            "Stage that action so its phases (getting ready, starting, doing it, what happens, settling back) each change "
-            "the silhouette.",
-            "Return JSON with image_prompt and video_prompt, plus exactly five ordered beats for the same phases.",
-        )
-        if part
-    )
-    try:
-        manager = client.require_manager()
-        payload = client.generate_json(
-            manager,
-            DYNAMIC_SPRITE_SYSTEM_PROMPT,
-            user_prompt,
-            schema_name="dynamic_game_sprite_prompts",
-            schema={
-                "type": "object",
-                "properties": {
-                    "image_prompt": {"type": "string"},
-                    "video_prompt": {"type": "string"},
-                    "beats": {
-                        "type": "array",
-                        "minItems": 5,
-                        "maxItems": 5,
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "purpose": {"type": "string"},
-                                "action": {"type": "string"},
-                                "body_change": {"type": "string"},
-                                "spatial_change": {"type": "string"},
-                                "cause": {"type": "string"},
-                                "transition": {"type": "string"},
-                            },
-                            "required": ["purpose", "action"],
-                            "additionalProperties": True,
-                        },
-                    },
-                    "animation_kind": {"type": "string"},
-                    "fps": {"type": "number"},
-                    "negative_prompt": {"type": "string"},
-                    "motion_name": {"type": "string"},
-                },
-                "required": ["image_prompt", "video_prompt"],
-                "additionalProperties": True,
-            },
-        )
-        if not isinstance(payload, dict):
-            raise ValueError("dynamic sprite prompt response must be an object")
-        beats = normalize_dynamic_sprite_beats(
-            payload.get("beats"), list(fallback.get("beats") or [])
-        )
-        phases = ("anticipation", "charge", "release", "impact_or_peak", "recovery")
-        if len(beats) != len(phases):
-            beats = list(fallback.get("beats") or [])
-        else:
-            for beat, phase in zip(beats, phases):
-                beat["purpose"] = phase
-        creative_video_prompt = str(
-            payload.get("video_prompt") or fallback["creative_video_prompt"]
-        ).strip()
-        creative_image_prompt = str(payload.get("image_prompt") or "").strip()
-        image_prompt = (
-            compile_dynamic_sprite_image_prompt(
-                creative_image_prompt, reference_context["visual_contract"]
-            )
-            if creative_image_prompt
-            else str(fallback["image_prompt"])
-        )
-        animation_kind = str(
-            goal.constraints.get("sprite_animation_kind") or "one_shot"
-        ).strip()
-        if animation_kind not in {"periodic", "one_shot"}:
-            animation_kind = "one_shot"
-        normalized = {
-            **fallback,
-            "motion_name": str(
-                payload.get("motion_name") or fallback["motion_name"]
-            ).strip(),
-            "motion_plan_mode": "direct_prompt",
-            "image_prompt": image_prompt,
-            "creative_video_prompt": creative_video_prompt,
-            "beats": beats,
-            "video_prompt": compile_dynamic_sprite_video_prompt(
-                creative_video_prompt, reference_context["visual_contract"]
-            ),
-            "negative_prompt": str(goal.constraints.get("negative_prompt") or ""),
-            "animation_kind": animation_kind,
-            "fps": max(4.0, min(24.0, float(payload.get("fps", fallback["fps"])))),
-            "video_duration_seconds": target_duration_seconds,
-            "action_reference_pack": reference_context["pack_version"],
-            "frame_map": dynamic_sprite_frame_map(beats),
-        }
-        return client.mark_payload(normalized)
-    except Exception as exc:
-        fallback["action_reference_pack"] = reference_context["pack_version"]
-        fallback["video_duration_seconds"] = target_duration_seconds
-        fallback["video_prompt"] = compile_dynamic_sprite_video_prompt(
-            str(fallback.get("creative_video_prompt") or goal.prompt),
-            reference_context["visual_contract"],
-        )
-        return client.template_fallback(
-            fallback, exc, fallback_reason="json_parse_failed"
-        )
 
 
 SERIES_SCENE_CONTRACT = (
