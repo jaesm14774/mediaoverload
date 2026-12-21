@@ -568,17 +568,23 @@ def build_dynamic_sprite_motion_plan(
 
 
 SERIES_SCENE_CONTRACT = (
-    "Write one shared world and one page per cast member. The scene opens with one sentence naming the selected "
-    "medium with two or three observable surface cues from the style rules, then fixes only what every page "
-    "shares: the place, the weather and light, and the objects that make the scene recognisable. It holds no "
-    "character, writes no cast member's name, and fixes no camera angle, pose, or action. Each page is that member's "
-    "own moment inside the world: a moment is one or two sentences that name only that member, say what it is doing "
-    "and how large it is drawn, and use only the body parts and props that member's own description lists. Give every "
-    "page a different part of the happening, with the first page on its main part, so the set tells the whole "
-    "happening instead of repeating one picture. Do not give pages the same action, and do not default to a still "
-    "pose. Each page also names where the member sits in the frame, one of the nine grid spots; spread the pages "
-    "across the frame, put at most one page at the centre, and let no spot hold more than half the pages. Each picture holds that one character and the scene "
-    "only, with no writing, numbers, labels, or signs."
+    "Write one shared world and one page per cast member. The scene is at most two short sentences: the first names "
+    "the selected medium with two or three observable surface cues from the style rules, the second fixes only what "
+    "every page shares, the place, the weather and light, and the two or three big objects from the source happening "
+    "that make it recognisable (for example a lit landmark, a stage, falling rain or snow). It holds no character, "
+    "writes no cast member's name, and fixes no camera angle, pose, or action. "
+    "The pages are a relay: read in cast order they advance the one source happening step by step, the first page on "
+    "its main part and the last page on its payoff, and every page works on a different object or beat of it. "
+    "Each page is that member's own moment inside the world: one or two sentences that name only that member, say "
+    "how large it is drawn, and show the member using its signature ability from the cast JSON on one concrete object "
+    "or beat of the source happening. Turn the ability into one visible, playful cue the picture can actually draw "
+    "(a swirl of air pulling snow in, a spinning spear lifting a star up a tree, a hammer slam that sets lights "
+    "glowing, fruit tossed in an arc); a fighting, damaging, or explosive ability is shown as its festive or helpful "
+    "counterpart, never as an attack. The member keeps the body parts its description lists, and may also hold or "
+    "touch the source objects and the props its ability needs. Do not give pages the same action, and do not default "
+    "to a still pose. Each page also names where the member sits in the frame, one of the nine grid spots; spread the "
+    "pages across the frame, put at most one page at the centre, and let no spot hold more than half the pages. "
+    "Each picture holds that one character and the scene only, with no writing, numbers, labels, or signs."
 )
 
 
@@ -611,6 +617,7 @@ def build_series_template(
         {
             "name": str(member["name"]),
             "description": str(member.get("role_description") or ""),
+            "ability": str(member.get("ability") or ""),
         }
         for member in members
     ]

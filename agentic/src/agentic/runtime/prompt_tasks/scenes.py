@@ -498,6 +498,27 @@ NEWS_IMAGE_THING_CONTRACT = (
     "with two or three observable surface cues. Leave canvas, scale, and composition to the picture writer. "
 )
 
+# A series carousel has one page per cast member, so its source scene needs several drawable parts to hand around.
+CAROUSEL_SOURCE_ANCHOR_LIMIT = 4
+CAROUSEL_NEWS_PREMISE_CONTRACT = (
+    "This scene comes from the article, so a reader of the article must recognise it. It seeds a set of pictures that "
+    "each show one cast member working on a different part of the reported event, so from the article take the "
+    "event's place, weather, and light, and three or four different things in it that can each be drawn and acted on "
+    "(a lit landmark, falling rain or snow, a stage, prizes, local produce, a seasonal change), each one a concrete "
+    "object or beat the article actually reports. Do not boil the article down to one small detail. The prompt "
+    "describes that place and those things in a few plain sentences, names the character once as the one who "
+    "takes part in the event in place of the people in the article, and states the selected medium with two or three "
+    "observable surface cues. The picture may hold the article's objects and scenery; the reported people, "
+    "officials, organisations, flags, logos, slogans, numbers, and writing stay out of it. Put up to "
+    f"{CAROUSEL_SOURCE_ANCHOR_LIMIT} exact short source excerpts, each with its matching visual_mapping, into "
+    "source_anchors, one per drawable thing. Each source_excerpt is copied character for character from the "
+    "article in the article's own language and is never translated or paraphrased; it is the one field the "
+    "English-only rule does not apply to. Each visual_mapping is one short clause that draws that part of the "
+    "event, with the thing and what happens to it, and every visual_mapping is included verbatim in prompt. Keep "
+    "what happened true to the article and add no fact it does not state. Style controls medium, surface, "
+    "palette, and composition only."
+)
+
 NEWS_PREMISE_CONTRACT = _news_premise_contract(pair=False)
 NEWS_PAIR_PREMISE_CONTRACT = _news_premise_contract(pair=True)
 
@@ -848,7 +869,7 @@ def _shown(value: str, limit: int = 120) -> str:
 
 
 def validate_news_grounded_scene_response(
-    payload: Any, news_context: dict[str, Any]
+    payload: Any, news_context: dict[str, Any], *, max_anchors: int = 2
 ) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("news-grounded scene response must be an object.")
@@ -858,8 +879,10 @@ def validate_news_grounded_scene_response(
         _normalize_anchor_text(news_context.get(key)) for key in QUOTABLE_NEWS_KEYS
     ]
     raw_anchors = payload.get("source_anchors")
-    if not isinstance(raw_anchors, list) or not 1 <= len(raw_anchors) <= 2:
-        raise ValueError("source_anchors must contain one or two source-to-scene mappings.")
+    if not isinstance(raw_anchors, list) or not 1 <= len(raw_anchors) <= max_anchors:
+        raise ValueError(
+            f"source_anchors must contain one to {max_anchors} source-to-scene mappings."
+        )
 
     validated_anchors: list[dict[str, str]] = []
     normalized_prompt = _normalize_anchor_text(prompt)
@@ -908,6 +931,13 @@ def generate_autonomous_scene_prompt(
     )
     normalized_news_context = dict(news_context or {})
     news_grounding_required = bool(news_grounding_required)
+    carousel = media_type == "carousel"
+    max_anchors = CAROUSEL_SOURCE_ANCHOR_LIMIT if carousel else 2
+    premise_contract = (
+        CAROUSEL_NEWS_PREMISE_CONTRACT
+        if carousel
+        else NEWS_PAIR_PREMISE_CONTRACT if pair else NEWS_PREMISE_CONTRACT
+    )
     fallback = build_autonomous_scene_prompt(
         character=character,
         style=style,
@@ -947,7 +977,7 @@ def generate_autonomous_scene_prompt(
                     else ""
                 ),
                 (
-                    (NEWS_PAIR_PREMISE_CONTRACT if pair else NEWS_PREMISE_CONTRACT)
+                    premise_contract
                     if news_grounding_required
                     else (
                         "The supplied article is optional creative inspiration. Draw on one or two concrete people, things, places, or events it names when shaping the scene, and make their visual relationship to the scene recognizable. A character may act as an imaginative stand-in, but keep reported facts distinct from invented action. Do not add unsupported claims about what a real person did."
@@ -976,7 +1006,7 @@ def generate_autonomous_scene_prompt(
         if news_grounding_required:
             schema_properties["source_anchors"] = {
                 "type": "array",
-                "maxItems": 2,
+                "maxItems": max_anchors,
                 "items": {
                     "type": "object",
                     "properties": {
@@ -998,7 +1028,7 @@ def generate_autonomous_scene_prompt(
                 # if isinstance(payload, dict) and payload.get("suitable") is False:
                 #     return payload
                 return validate_news_grounded_scene_response(
-                    payload, normalized_news_context
+                    payload, normalized_news_context, max_anchors=max_anchors
                 )
         else:
             validate_response = validate_scene_response
