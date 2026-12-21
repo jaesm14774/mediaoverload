@@ -40,7 +40,17 @@ class MediaServiceTools:
         video_paths = [str(path) for path in payload.get("video_paths", [])]
         output_path = str(payload["output_path"])
         method = str(payload.get("method", "demuxer"))
-        return {"video_path": service.concat_videos(video_paths=video_paths, output_path=output_path, method=method)}
+        trim_head_frames = int(payload.get("trim_head_frames", 0))
+        collapse_seam_holds = bool(payload.get("collapse_seam_holds", False))
+        return {
+            "video_path": service.concat_videos(
+                video_paths=video_paths,
+                output_path=output_path,
+                method=method,
+                trim_head_frames=trim_head_frames,
+                collapse_seam_holds=collapse_seam_holds,
+            )
+        }
 
     def analyze_editorial_pacing(self, payload: dict[str, object]) -> dict[str, object]:
         service = self._ffmpeg_service()

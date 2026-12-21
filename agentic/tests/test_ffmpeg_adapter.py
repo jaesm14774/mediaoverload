@@ -146,6 +146,96 @@ def test_user_given_resumed_segment_reviews_repeat_a_video_path_when_concatenati
     assert media["video_duration"] == pytest.approx(4, abs=1 / 24)
 
 
+def test_user_given_a_second_clip_that_opens_on_the_first_clips_last_picture_when_joining_with_head_trim_then_the_picture_is_not_shown_twice(
+    tmp_path,
+):
+    """User Given a bridge clip whose first frame repeats the previous clip's last picture When the clips are joined dropping each later clip's first frame Then that repeated picture is gone, picture and sound stay the same length, and the join stays in order."""
+
+    def make_clip(name, colour, opening_colour):
+        target = tmp_path / name
+        picture = (
+            f"color=c={colour}:size=160x96:rate=24:duration=2,"
+            f"drawbox=x=0:y=0:w=160:h=96:color={opening_colour}:t=fill:enable='eq(n,0)'"
+        )
+        subprocess.run(
+            [
+                "ffmpeg", "-v", "error", "-y",
+                "-f", "lavfi", "-i", picture,
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=32000:duration=2",
+                "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-ac", "2", str(target),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        return target
+
+    first = make_clip("first.mp4", "red", "red")
+    # The second clip opens on a blue frame, standing for the picture the first clip already ended on.
+    second = make_clip("second.mp4", "green", "blue")
+    joined = tmp_path / "joined.mp4"
+
+    FFmpegAdapter().concat_videos(
+        [str(first), str(second)], str(joined), method="filter", trim_head_frames=1
+    )
+
+    def frame_colour(index):
+        frame = tmp_path / f"frame_{index}.png"
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", str(joined), "-vf", f"select=eq(n\\,{index})", "-frames:v", "1", str(frame)],
+            check=True,
+            capture_output=True,
+        )
+        red, green, blue = Image.open(frame).convert("RGB").getpixel((80, 48))
+        return "blue" if blue > 150 and red < 100 else "green" if green > 100 and blue < 100 else "red"
+
+    media = FFmpegAdapter().probe_media(str(joined))
+    assert media["has_video"] and media["has_audio"]
+    assert media["video_duration"] == pytest.approx(4 - 1 / 24, abs=1 / 48)
+    assert media["audio_duration"] == pytest.approx(media["video_duration"], abs=1 / 24)
+    assert frame_colour(47) == "red"
+    assert frame_colour(48) == "green"
+
+
+def test_user_given_a_clip_that_freezes_on_its_last_picture_when_joining_with_hold_collapse_then_the_pause_shrinks_to_one_picture(
+    tmp_path,
+):
+    """User Given a bridge clip that moves for a second and a half then sits on its last picture for half a second When the clips are joined collapsing seam holds Then the held half second is gone, the movement is kept, and picture and sound stay the same length."""
+
+    def make_clip(name, picture):
+        target = tmp_path / name
+        subprocess.run(
+            [
+                "ffmpeg", "-v", "error", "-y",
+                "-f", "lavfi", "-i", picture,
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=32000:duration=2",
+                "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-ac", "2", "-t", "2", str(target),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        return target
+
+    moving = "testsrc2=size=160x96:rate=24:duration=2"
+    # 36 frames of movement, then the last of them repeated for 12 more.
+    held = "testsrc2=size=160x96:rate=24:duration=1.5,loop=loop=12:size=1:start=35"
+    first = make_clip("held.mp4", held)
+    second = make_clip("moving.mp4", moving)
+    joined = tmp_path / "joined.mp4"
+
+    FFmpegAdapter().concat_videos(
+        [str(first), str(second)], str(joined), method="filter", trim_head_frames=1, collapse_seam_holds=True
+    )
+
+    media = FFmpegAdapter().probe_media(str(joined))
+    frames = round(float(media["video_duration"]) * 24)
+    # The first clip keeps its 36 moving frames (the last of them is the one picture that stays of the
+    # hold), plus the second clip minus its first frame.
+    assert frames == pytest.approx(36 + 47, abs=2)
+    assert media["audio_duration"] == pytest.approx(media["video_duration"], abs=1 / 24)
+
+
 def test_user_given_a_changing_video_when_creating_a_preview_then_the_gif_is_decodable_and_animated(
     source_factory,
     tmp_path,

@@ -211,6 +211,18 @@ def test_user_given_human_review_when_the_plan_is_built_then_no_video_renders_be
     assert nodes["fusion-bridge-out-01"].inputs["anchor_nodes"]["last"] == "fusion-keyframe-review-02"
 
 
+def test_user_given_a_fusion_video_when_the_clips_are_joined_then_no_seam_repeats_a_picture(tmp_path):
+    """User Given clips that each open on the previous clip's last picture, When the plan joins them, Then every later clip loses its first frame, in story order."""
+    nodes = by_id(build_plan(tmp_path, beats=3))
+
+    concat = nodes["concat-final-video"].inputs
+    assert concat["method"] == "filter"
+    assert concat["trim_head_frames"] >= 1
+    assert concat["collapse_seam_holds"] is True
+    assert concat["video_node_ids"][0] == "fusion-clip-01"
+    assert concat["video_node_ids"][-1] == "fusion-clip-03"
+
+
 class RecordingTools:
     """A file-free fake at the public comfy.render_h3 tool boundary."""
 

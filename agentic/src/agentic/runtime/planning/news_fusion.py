@@ -228,7 +228,15 @@ def build_news_fusion_story(context: PlanningContext, goal: GoalRequest) -> Exec
         ExecutionNode(
             node_id="concat-final-video",
             skill_name="media.video.concat",
-            inputs={"method": "demuxer", "video_node_ids": list(video_order)},
+            # Every clip after the first is rendered from the previous clip's last picture, so it opens on
+            # a repeat of it, and each bridge half settles onto its last frame for up to a second. Cutting
+            # both keeps one picture per seam instead of a repeat and a freeze.
+            inputs={
+                "method": "filter",
+                "trim_head_frames": 1,
+                "collapse_seam_holds": True,
+                "video_node_ids": list(video_order),
+            },
             depends_on=list(video_order),
             tags=["package", "video", "news-fusion"],
             tool_name="media.concat_videos",

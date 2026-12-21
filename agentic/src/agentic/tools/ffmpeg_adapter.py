@@ -12,6 +12,7 @@ import uuid
 from pathlib import Path
 from typing import IO, Iterable, Literal
 
+import numpy as np
 from PIL import Image, ImageChops, ImageStat
 
 from agentic.editorial_pacing import MAX_SPEED, MIN_SPEED, motion_pacing_speeds
@@ -24,6 +25,14 @@ PREVIEW_ENCODE_ATTEMPTS = 3
 PREVIEW_MIN_VIDEO_BPS = 16_000
 PREVIEW_MIN_AUDIO_BPS = 16_000
 PREVIEW_MAX_AUDIO_BPS = 48_000
+# Mean luma difference (0-255, on a 96x96 gray thumbnail) below which two frames read as one picture.
+# A clip that settles onto its last frame creeps by under 1; a conditioning frame the video model has
+# re-decoded differs from its source by up to about 4.
+SEAM_TAIL_SAME_PICTURE = 1.0
+SEAM_HEAD_SAME_PICTURE = 4.0
+# A seam never eats more than this share of a clip, so a clip that is simply still keeps its length.
+SEAM_MAX_TRIM_SHARE = 0.4
+SEAM_AUDIO_FADE_SECONDS = 0.01
 
 
 class FFmpegAdapter:
@@ -359,10 +368,26 @@ class FFmpegAdapter:
         video_paths: list[str],
         output_path: str,
         method: Literal["demuxer", "filter"] = "demuxer",
+        *,
+        trim_head_frames: int = 0,
+        collapse_seam_holds: bool = False,
     ) -> str:
+        """Join clips in order.
+
+        ``demuxer`` copies the streams untouched. ``filter`` re-encodes, and can drop
+        ``trim_head_frames`` frames (with their sound) from the start of every clip after the
+        first: a clip that was rendered from the previous clip's last picture opens on a repeat of it.
+        ``collapse_seam_holds`` also cuts, at each join, the run of frames that keep showing the seam
+        picture (a clip frozen on its last frame, the next one opening on the same picture), so the
+        seam shows that picture once.
+        """
         self._ensure_binaries()
         if not video_paths:
             raise ValueError("video_paths cannot be empty")
+        if trim_head_frames < 0:
+            raise ValueError("trim_head_frames cannot be negative")
+        if (trim_head_frames or collapse_seam_holds) and method != "filter":
+            raise ValueError("Trimming frames needs method='filter'; the demuxer copies frames untouched")
         self._ensure_parent(output_path)
         if len(video_paths) == 1:
             shutil.copy2(video_paths[0], output_path)
@@ -370,7 +395,7 @@ class FFmpegAdapter:
         if method == "demuxer":
             return self._concat_demuxer(video_paths, output_path)
         if method == "filter":
-            return self._concat_filter(video_paths, output_path)
+            return self._concat_filter(video_paths, output_path, trim_head_frames, collapse_seam_holds)
         raise ValueError(f"Unknown method: {method}")
 
     def analyze_editorial_pacing(self, video_path: str) -> dict[str, object]:
@@ -1350,28 +1375,122 @@ class FFmpegAdapter:
                 os.unlink(list_path)
         return output_path
 
-    def _concat_filter(self, video_paths: list[str], output_path: str) -> str:
+    def _concat_filter(
+        self,
+        video_paths: list[str],
+        output_path: str,
+        trim_head_frames: int,
+        collapse_seam_holds: bool,
+    ) -> str:
+        count = len(video_paths)
+        heads = [trim_head_frames if index else 0 for index in range(count)]
+        tails = [0] * count
+        if collapse_seam_holds:
+            thumbnails = [self._gray_thumbnails(path) for path in video_paths]
+            for index in range(count):
+                frames = len(thumbnails[index])
+                if index:
+                    heads[index] = max(
+                        heads[index], self._same_picture_run(thumbnails[index], thumbnails[index - 1][-1], SEAM_HEAD_SAME_PICTURE, from_end=False)
+                    )
+                if index < count - 1:
+                    tails[index] = self._same_picture_run(
+                        thumbnails[index][:-1], thumbnails[index][-1], SEAM_TAIL_SAME_PICTURE, from_end=True
+                    )
+                allowed = int(frames * SEAM_MAX_TRIM_SHARE)
+                heads[index] = min(heads[index], allowed)
+                tails[index] = min(tails[index], max(0, allowed - heads[index]))
+
         inputs: list[str] = []
-        filter_parts: list[str] = []
+        pieces: list[str] = []
+        labels: list[str] = []
         for index, path in enumerate(video_paths):
             inputs.extend(["-i", path])
-            filter_parts.append(f"[{index}:v][{index}:a]")
-        filter_complex = f"{''.join(filter_parts)}concat=n={len(video_paths)}:v=1:a=1[v][a]"
+            info = self.probe_media(path)
+            frame_rate = float(info["frame_rate"] or 0)
+            duration = float(info["video_duration"] or info["duration"] or 0)
+            frames = round(duration * frame_rate)
+            head, end = heads[index], frames - tails[index]
+            if (head or tails[index]) and (frame_rate <= 0 or end <= head):
+                raise ValueError(f"Cannot trim {head} head and {tails[index]} tail frame(s) from '{path}'")
+            video_trim = f"trim=start_frame={head}:end_frame={end}," if head or tails[index] else ""
+            pieces.append(f"[{index}:v]{video_trim}setpts=PTS-STARTPTS[v{index}]")
+            # The sound is padded or cut to the picture's length, so a clip whose audio ends a few
+            # milliseconds early or late cannot shift every later clip out of sync. Each join gets a
+            # short fade so cutting mid-wave does not click.
+            start = head / frame_rate if head else 0.0
+            stop = end / frame_rate if frame_rate else duration
+            fades = ""
+            if index:
+                fades += f",afade=t=in:d={SEAM_AUDIO_FADE_SECONDS}"
+            if index < count - 1:
+                fades += f",afade=t=out:st={max(0.0, stop - start - SEAM_AUDIO_FADE_SECONDS):.6f}:d={SEAM_AUDIO_FADE_SECONDS}"
+            pieces.append(
+                f"[{index}:a]apad=whole_dur={duration:.6f},"
+                f"atrim=start={start:.6f}:end={stop:.6f},asetpts=PTS-STARTPTS{fades}[a{index}]"
+            )
+            labels.append(f"[v{index}][a{index}]")
+        pieces.append(f"{''.join(labels)}concat=n={count}:v=1:a=1[v][a]")
         self._run(
             [
                 "ffmpeg",
                 *inputs,
                 "-filter_complex",
-                filter_complex,
+                ";".join(pieces),
                 "-map",
                 "[v]",
                 "-map",
                 "[a]",
+                "-c:v",
+                "libx264",
+                "-crf",
+                "14",
+                "-preset",
+                "veryfast",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-movflags",
+                "+faststart",
                 "-y",
                 output_path,
             ]
         )
         return output_path
+
+    @staticmethod
+    def _gray_thumbnails(video_path: str, size: int = 96) -> np.ndarray:
+        """Every frame as a small gray picture, for judging whether two frames show the same thing."""
+        try:
+            sampled = subprocess.run(
+                [
+                    "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", video_path,
+                    "-vf", f"scale={size}:{size}:flags=area,format=gray",
+                    "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=True,
+                timeout=FFMPEG_COMMAND_TIMEOUT_SECONDS,
+            )
+        except subprocess.CalledProcessError as exc:
+            error = exc.stderr.decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"FFmpeg frame sampling failed: {error}") from exc
+        frames = np.frombuffer(sampled.stdout, dtype=np.uint8)
+        if frames.size == 0 or frames.size % (size * size):
+            raise RuntimeError("FFmpeg frame sampling returned no whole frames")
+        return frames.reshape(-1, size, size).astype(np.float32)
+
+    @staticmethod
+    def _same_picture_run(frames: np.ndarray, picture: np.ndarray, tolerance: float, *, from_end: bool) -> int:
+        """How many frames in a row, from the end or the start, still show ``picture``."""
+        differences = np.abs(frames - picture).mean(axis=(1, 2))
+        ordered = differences[::-1] if from_end else differences
+        different = np.flatnonzero(ordered > tolerance)
+        return int(different[0]) if different.size else len(ordered)
 
     @staticmethod
     def _atempo_filters(speed: float) -> list[str]:

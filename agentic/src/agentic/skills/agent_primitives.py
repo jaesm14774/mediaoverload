@@ -1016,6 +1016,8 @@ class AgentMediaSkills:
                 "video_paths": video_paths,
                 "output_path": str(video_dir / "merged.mp4"),
                 "method": str(context.node.inputs.get("method", "demuxer")),
+                "trim_head_frames": int(context.node.inputs.get("trim_head_frames", 0)),
+                "collapse_seam_holds": bool(context.node.inputs.get("collapse_seam_holds", False)),
             },
         )
         return SkillResult(status="success", outputs=result, logs=["Concatenated videos for an agent step."])
