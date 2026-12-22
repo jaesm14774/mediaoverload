@@ -105,6 +105,58 @@ class PublishingDeliveryVariantTests(unittest.TestCase):
                 self.assertGreater(rgb.getpixel((160, 160))[0], 170)
                 self.assertGreater(min(rgb.getpixel((480, 160))), 235)
 
+    def test_user_given_a_tall_hires_render_when_preparing_publication_media_then_only_the_width_is_capped(self) -> None:
+        """User Given 4:5, 9:16 and 1:2 renders larger than social limits When publication media is prepared Then each is delivered at the full 1440 width with its whole height, not shrunk by its long side."""
+        with tempfile.TemporaryDirectory(prefix="mediaoverload-tall-delivery-") as temp_dir:
+            root = Path(temp_dir)
+            sources = {(1792, 2240): (1440, 1800), (1440, 2560): (1440, 2560), (1440, 2880): (1440, 2880)}
+            for width, height in sources:
+                Image.new("RGB", (width, height), "#203050").save(root / f"{width}x{height}.png")
+
+            result = SocialServiceTools(root / "runtime").process_media(
+                {
+                    "media_paths": [str(root / f"{w}x{h}.png") for w, h in sources],
+                    "output_dir": str(root / "publish_ready"),
+                    "platforms": [],
+                }
+            )
+
+            for path, expected in zip(result["media_paths"], sources.values(), strict=True):
+                with Image.open(path) as delivered:
+                    self.assertEqual(delivered.size, expected)
+
+    def test_user_given_a_9x16_still_when_preparing_delivery_then_instagram_gets_the_whole_picture_in_4x5_and_others_keep_9x16(self) -> None:
+        """User Given a 9:16 still When delivery is prepared Then Instagram, which rejects feed images taller than 4:5, gets a 4:5 frame holding the whole picture, and other platforms get the original shape."""
+        with tempfile.TemporaryDirectory(prefix="mediaoverload-tall-still-") as temp_dir:
+            root = Path(temp_dir)
+            source = root / "tall.png"
+            picture = Image.new("RGB", (720, 1280), (40, 60, 90))
+            picture.paste((230, 30, 30), (0, 0, 720, 80))
+            picture.paste((30, 200, 60), (0, 1200, 720, 1280))
+            picture.save(source)
+
+            variants = SocialServiceTools(root / "runtime").process_media(
+                {
+                    "media_paths": [str(source)],
+                    "output_dir": str(root / "publish_ready"),
+                    "platforms": ["instagram_graph", "threads"],
+                }
+            )["delivery_variants"]
+
+            instagram = variants["instagram_graph"]["delivery"][0]
+            self.assertEqual(instagram["aspect_ratio"], "4:5")
+            self.assertLessEqual(instagram["width"], 1440)
+            self.assertEqual(variants["threads"]["delivery"][0]["aspect_ratio"], "9:16")
+            with Image.open(instagram["media_path"]) as delivered:
+                self.assertEqual(delivered.format, "JPEG")
+                middle = delivered.width // 2
+                top = delivered.convert("RGB").getpixel((middle, 10))
+                bottom = delivered.convert("RGB").getpixel((middle, delivered.height - 10))
+            self.assertGreater(top[0], 180)
+            self.assertLess(top[1], 90)
+            self.assertGreater(bottom[1], 150)
+            self.assertLess(bottom[0], 90)
+
 _PREVIEW = {"filename": "ComfyUI_temp_preview_00001_.png", "subfolder": "", "type": "temp"}
 _PREVIEW_BYTES = b"preview-bytes"
 _COMFY_HISTORY = {

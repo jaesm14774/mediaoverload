@@ -54,6 +54,9 @@ python run_media_interface.py --character kirby --prompt "Kirby接住滑落的�
 # 固定模板系列輪播：同場景、同種子換同群組角色（頁數由 routing.yaml 決定），只生成不審不發
 python run_media_interface.py --character kirby --generation-type series_carousel --prompt "卡比蓋著星星被睡著" --no-publish --no-review
 
+# 超高品質手機直式靜態圖（4:5、9:16 或 1:2，大畫布，不產生影片；見 docs/masterwork.md）
+python run_media_interface.py --character kirby --generation-type masterwork --prompt "卡比在暴風雨中守住最後一盞燈" --no-publish --no-review
+
 # 連載短片（須經 Discord 審核與設定發布，不支援 --no-publish / --no-review）
 python run_media_interface.py --character kirby --generation-type serial_video
 ```

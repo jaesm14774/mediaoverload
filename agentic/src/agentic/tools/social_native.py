@@ -36,6 +36,9 @@ REEL_DELIVERY_PLATFORMS = {"instagram", "instagram_graph", "facebook"}
 DELIVERY_VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".webm", ".mkv", ".m4v", ".gif"}
 REEL_DELIVERY_WIDTH = 720
 REEL_DELIVERY_HEIGHT = 1280
+# Instagram rejects a feed image taller than 4:5, so a taller still is framed for it.
+FEED_STILL_PLATFORMS = {"instagram", "instagram_graph"}
+FEED_STILL_MAX_WIDTH = 1440
 
 
 class SocialPlatform(Protocol):
@@ -152,6 +155,28 @@ def _aspect_ratio(width: int, height: int) -> str:
 def _delivery_filename(path: Path, suffix: str) -> str:
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", path.stem).strip("._-") or "media"
     return f"{stem}{suffix}"
+
+
+def _is_taller_than_feed(path: Path) -> bool:
+    from PIL import Image
+
+    with Image.open(path) as image:
+        return image.width * 5 < image.height * 4
+
+
+def _frame_for_feed(source: Path, destination: Path) -> None:
+    """Put the whole picture on a 4:5 frame, filling the sides with a blurred copy of itself."""
+    from PIL import Image, ImageFilter, ImageOps
+
+    with Image.open(source) as image:
+        art = image.convert("RGB")
+        width = min(FEED_STILL_MAX_WIDTH, art.height * 4 // 5)
+        width -= width % 4
+        size = (width, width * 5 // 4)
+        frame = ImageOps.fit(art, size, Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(width // 30))
+        whole = ImageOps.contain(art, size, Image.Resampling.LANCZOS)
+        frame.paste(whole, ((size[0] - whole.width) // 2, (size[1] - whole.height) // 2))
+        frame.save(destination, "JPEG", quality=95, subsampling=0, icc_profile=image.info.get("icc_profile"))
 
 
 class CloudinaryUploadService:
@@ -1901,6 +1926,17 @@ class PublishingService:
                     delivery_paths.append(delivery_path)
                     delivery_evidence.append(dict(evidence))
                     continue
+
+                if (
+                    normalized_platform in FEED_STILL_PLATFORMS
+                    and source.suffix.lower() not in DELIVERY_VIDEO_EXTENSIONS
+                    and _is_taller_than_feed(source)
+                ):
+                    framed_root = Path(output_dir) / "platform_variants" / "feed_4x5"
+                    framed_root.mkdir(parents=True, exist_ok=True)
+                    delivery_path = str(framed_root / f"{source_index:02d}_{_delivery_filename(source, '.4x5.jpg')}")
+                    _frame_for_feed(source, Path(delivery_path))
+                    transform = "frame_to_4:5"
 
                 delivery_paths.append(delivery_path)
                 if source.suffix.lower() in DELIVERY_VIDEO_EXTENSIONS:

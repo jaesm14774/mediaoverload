@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from agentic.tools.context_services import fit_review_uploads
 
@@ -67,3 +68,25 @@ def test_user_given_a_large_image_and_a_large_video_when_review_is_posted_then_o
 
     assert uploads.media_paths[0] == str(image)
     assert sum(Path(path).stat().st_size for path in uploads.media_paths) <= limit
+
+
+def test_user_given_large_image_candidates_over_the_limit_when_review_is_posted_then_smaller_previews_are_uploaded_and_originals_are_kept(tmp_path):
+    """User Given several high-resolution candidates larger than one message allows When the review is posted Then the reviewer sees every candidate as a smaller preview under the limit and the originals are unchanged."""
+    images = []
+    for index in range(4):
+        path = tmp_path / f"candidate_{index}.png"
+        Image.effect_noise((900, 1600), 64 + index).convert("RGB").save(path)
+        images.append(path)
+    sizes = [path.stat().st_size for path in images]
+    limit = sum(sizes) // 10
+
+    uploads = fit_review_uploads(
+        [str(path) for path in images], [], limit_bytes=limit, work_dir=tmp_path / "preview"
+    )
+
+    assert len(uploads.media_paths) == len(images)
+    assert sum(Path(path).stat().st_size for path in uploads.media_paths) <= limit
+    for preview in uploads.media_paths:
+        with Image.open(preview) as picture:
+            assert picture.height / picture.width == pytest.approx(16 / 9, rel=0.01)
+    assert [path.stat().st_size for path in images] == sizes

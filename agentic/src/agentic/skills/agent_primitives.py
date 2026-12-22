@@ -385,6 +385,15 @@ class AgentPlanningSkills:
             logs=["Wrote one shared world with a moment and a spot per cast member."],
         )
 
+    def write_masterwork(self, context: SkillContext) -> SkillResult:
+        bundle = self.prompt_engine.build_masterwork(context.plan.goal, int(context.node.inputs["take_count"]))
+        return SkillResult(
+            status="success",
+            outputs=bundle,
+            metrics={"prompt_count": len(bundle["prompt_sets"])},
+            logs=[f"Wrote {len(bundle['prompt_sets'])} takes of one idea: {bundle['concept']}"],
+        )
+
     def write_story_card(self, context: SkillContext) -> SkillResult:
         goal = context.plan.goal
         if "page_count" in context.node.inputs:
@@ -1703,6 +1712,7 @@ def register_agent_primitive_skills(
     skill_registry.register("agent.sticker.prompt_set", planning.build_sticker_prompt_set, "Build sticker prompt sets")
     skill_registry.register("agent.sticker.motion_prompt", planning.build_sticker_motion_prompt, "Build an animated sticker motion prompt")
     skill_registry.register("agent.series.prompt_set", planning.build_series_prompt_set, "Write one fixed series scene and fill it per cast member")
+    skill_registry.register("agent.masterwork.write", planning.write_masterwork, "Write several compositions of one large still")
     skill_registry.register("agent.story_card.write", planning.write_story_card, "Write a dedicated story-card article")
     skill_registry.register("media.ensure_workflow", media.ensure_workflow, "Check workflow assets for any agent step")
     skill_registry.register("media.image.refine", media.refine_image, "Refine an image as an agent media primitive")

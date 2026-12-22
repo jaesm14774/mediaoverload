@@ -17,7 +17,7 @@ from agentic.runtime.strategies import (
     GENERATION_STRATEGIES,
     NATIVE_STORY_GENERATION_TYPES,
     NEWS_GROUNDED_GENERATION_TYPES,
-    REPLAYABLE_LOOP_GENERATION_TYPES,
+    OWN_SCENE_GENERATION_TYPES,
     WORKFLOW_STAGE_KEYS,
     active_count_policy,
     media_type_for_generation,
@@ -1055,8 +1055,8 @@ def _resolve_autonomous_prompt(
                 "News-driven generation did not receive a usable news context."
             )
 
-        if generation_type in REPLAYABLE_LOOP_GENERATION_TYPES:
-            # The loop takes any hook from the article as a springboard; the
+        if generation_type in OWN_SCENE_GENERATION_TYPES:
+            # Any hook from the article is a springboard for the strategy's own writer; the
             # article is never a fact contract, so grounding is not required.
             return {
                 "prompt": "",

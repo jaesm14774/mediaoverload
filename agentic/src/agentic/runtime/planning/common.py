@@ -119,7 +119,7 @@ class PlanningContext:
         }
 
     # Goal media types, not strategy names: the series_carousel strategy plans as "carousel".
-    STILL_IMAGE_MEDIA_TYPES = frozenset({"image", "text2img2img", "carousel", "sticker_pack"})
+    STILL_IMAGE_MEDIA_TYPES = frozenset({"image", "text2img2img", "carousel", "sticker_pack", "masterwork"})
 
     @classmethod
     def canvas_dimensions(

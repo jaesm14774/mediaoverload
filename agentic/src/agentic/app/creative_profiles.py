@@ -8,7 +8,7 @@ from typing import Any
 from agentic.app.style_catalog import StyleLibrary
 
 
-ALLOWED_ASPECT_RATIOS = frozenset({"16:9", "4:5", "1:1"})
+ALLOWED_ASPECT_RATIOS = frozenset({"16:9", "4:5", "1:1", "9:16", "1:2"})
 _REQUIRED_STYLE_FIELDS = ("label", "prompt")
 _INLINE_STYLE_KEYS = frozenset({"profiles", "random_weights", "catalog", "ids"})
 DEFAULT_STYLE_MODEL = "krea2"
@@ -49,6 +49,22 @@ def resolve_creative_profile(
     )
     style = _resolve_style(dict(config.get("style") or {}), rng=rng, library=style_library)
     return {"canvas": canvas, "still_canvas": still_canvas, "style": style}
+
+
+# How many art directions a run offers a writer that stages every picture itself. A fresh subset each run
+# keeps the writer from falling back on the same favourites.
+ART_DIRECTIONS_OFFERED = 6
+
+
+def resolve_art_recipe(recipe: dict[str, Any], *, rng: random.Random | None = None) -> dict[str, Any]:
+    """Resolve a strategy's own canvas and the art directions this run may use."""
+    canvas = _resolve_canvas(dict(recipe.get("canvas") or {}), rng=rng, kind="canvas")
+    pool = str(recipe.get("art_pool") or "").strip()
+    if not pool:
+        raise ValueError("art_pool is required: the name of a file in configs/styles")
+    profiles = StyleLibrary(pool).profiles()
+    offered = (rng or random.Random()).sample(list(profiles), min(ART_DIRECTIONS_OFFERED, len(profiles)))
+    return {"canvas": canvas, "art_directions": [{"id": style_id, **profiles[style_id]} for style_id in offered]}
 
 
 def _resolve_canvas(

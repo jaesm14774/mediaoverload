@@ -96,6 +96,31 @@ generation:
     # article excerpt 4-7 pages of 50-120 characters each.
     page_count: auto
     brand_label: CHARACTER NOTE
+  # Collector-grade phone-format stills, never used for video. Each is drawn once
+  # at its final size, so every brush mark is a real one: enlarging a smaller
+  # picture and repainting it broke washes and thin lines. About 4 MP peaks at
+  # 7.8 GB of an 8 GB card and takes under two minutes a picture.
+  masterwork:
+    canvas:
+      mode: random
+      random_weights:
+        portrait_4_5: 1
+        portrait_9_16: 3
+        portrait_1_2: 3
+      profiles:
+        portrait_4_5:
+          aspect_ratio: "4:5"
+          width: 1600
+          height: 2000
+        portrait_9_16:
+          aspect_ratio: "9:16"
+          width: 1440
+          height: 2560
+        portrait_1_2:
+          aspect_ratio: "1:2"
+          width: 1440
+          height: 2880
+    art_pool: krea2_masterwork
   # Longvideo stories are generated from the current brief/news context. A
   # static meadow preset here silently replaced unrelated news prompts.
   native_h3_story:
@@ -217,7 +242,8 @@ generation:
     sticker_pack: 1
     story_card: 0.6
     series_carousel: 1
-    game_sprite: 0.5
+    masterwork: 1
+    game_sprite: 1
     news_fusion_story: 1
     real_world_intruder: 1.5
 

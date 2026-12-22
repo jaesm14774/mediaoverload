@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from agentic.app.character_requests import CharacterWorkflowRequest
 from agentic.assets.registry import resolve_models_root
-from agentic.app.creative_profiles import resolve_creative_profile
+from agentic.app.creative_profiles import resolve_art_recipe, resolve_creative_profile
 from agentic.runtime.contracts import (
     DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS,
     MIN_VIDEO_DURATION_SECONDS,
@@ -18,9 +18,11 @@ from agentic.runtime.contracts import (
 from agentic.runtime.observability import RunRecorder
 from agentic.runtime.prompting import visual_style_profile_direction
 from agentic.runtime.strategies import (
+    GENERATION_STRATEGIES,
     IMAGE_ONLY_GENERATION_TYPES,
     NEWS_GROUNDED_GENERATION_TYPES,
     NATIVE_STORY_GENERATION_TYPES,
+    OWN_SCENE_GENERATION_TYPES,
     media_type_for_generation,
 )
 from agentic.runtime.series_carousel import select_series_members
@@ -235,6 +237,15 @@ def build_goal_payload_from_character_config(
         raise ValueError(
             "--notebook is supported only with the native_h3_story generation type"
         )
+    art_directions: list[dict] = []
+    if GENERATION_STRATEGIES[config_generation_type].own_art_direction:
+        recipe = dict(generation.get(config_generation_type) or {})
+        art = resolve_art_recipe(recipe, rng=creative_rng)
+        canvas_profile = still_canvas_profile = art["canvas"]
+        art_directions = art["art_directions"]
+        # The writer stages each picture in its own direction, so the run has no single style.
+        style_profile, style, style_guidance = {}, "", ""
+        creative_profile = {"canvas": canvas_profile, "still_canvas": still_canvas_profile, "style": style_profile}
     effective_news_driven = bool(
         news_driven
         or (
@@ -335,7 +346,7 @@ def build_goal_payload_from_character_config(
         recorder=recorder,
     )
     if config_generation_type in (
-        {"story_card"} | NATIVE_STORY_GENERATION_TYPES
+        {"story_card"} | NATIVE_STORY_GENERATION_TYPES | OWN_SCENE_GENERATION_TYPES
     ) and (
         effective_news_driven or not str(prompt).strip()
     ):
@@ -512,6 +523,7 @@ def build_goal_payload_from_character_config(
         "still_canvas_width": int(still_canvas_profile["width"]),
         "still_canvas_height": int(still_canvas_profile["height"]),
         "visual_style_profile": style_profile,
+        "art_directions": art_directions,
         "identity_reference": identity_reference,
         "seed": int(requested_seed) if requested_seed is not None else None,
         "h3_video_defaults": dict(generation.get("video_defaults") or {}),

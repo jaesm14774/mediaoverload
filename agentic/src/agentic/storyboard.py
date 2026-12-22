@@ -8,7 +8,7 @@ from typing import Any
 
 from agentic.character_anatomy import anatomy_canon
 from agentic.minimax_prompting import as_sentence, clean_prompt_text, compose_minimax_h3_prompt
-from agentic.video_directing import LOOP_MOTION_DIRECTION
+from agentic.video_directing import LOOP_MOTION_DIRECTION, STORY_MOTION_DIRECTION
 
 try:
     import yaml
@@ -366,11 +366,12 @@ def format_native_h3_prompt(
     duration = int(duration_seconds or storyboard.get("native_duration_seconds") or 15)
     render_mode = str(render_mode or storyboard.get("render_mode") or "").strip()
     shot_payloads: list[dict[str, Any]] = []
+    # A news story, like the loop, has a camera that never moves; a writer's per-shot camera note
+    # ("a move that reveals ...") only invites the push-in a 12-18 lab loop made.
+    locked_camera = replayable_loop or bool(storyboard.get("twist_story"))
     for index, shot in enumerate(shots, start=1):
         payload = dict(shot) if isinstance(shot, dict) else {"action": str(shot or "")}
-        if replayable_loop:
-            # The loop's camera never moves; a writer's per-shot camera note ("a move that reveals ...")
-            # only invites the push-in a 12-18 lab loop made.
+        if locked_camera:
             payload.pop("camera", None)
         shot_payloads.append(payload)
     native_audio = storyboard.get("native_audio")
@@ -395,7 +396,7 @@ def format_native_h3_prompt(
         subject_context=dict(storyboard.get("subject_context") or {}),
         media_type=render_mode or "native_h3_story",
         # The loop's lock and unchanged place reach the video model itself, not only the story writer.
-        closing=LOOP_MOTION_DIRECTION if replayable_loop else "",
+        closing=LOOP_MOTION_DIRECTION if replayable_loop else STORY_MOTION_DIRECTION if locked_camera else "",
     )
     return f"Duration: {duration} seconds\n\n{prompt.strip()}"
 

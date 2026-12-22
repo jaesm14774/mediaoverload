@@ -16,12 +16,14 @@
 - [minimax_h3_prompting.md](minimax_h3_prompting.md)：H3 提示契約
 - [news-selection.md](news-selection.md)：新聞怎麼抽、熱門事件分群與節慶主題
 - [serial-video.md](serial-video.md)：連載短片的狀態、審核與 MySQL
+- [native-h3-story.md](native-h3-story.md)：原生故事片策略（能力造成轉折、結尾留下改變）與舊版為何沒有記憶點
 - [news-fusion-story.md](news-fusion-story.md)：新聞融合故事策略
 - [real-world-intruder.md](real-world-intruder.md)：誤闖真實世界策略
 - [native-h3-notebook.md](native-h3-notebook.md)：`--notebook` 把原生故事片做成手帳影片與角色破框
 - [html-frame-overlay.md](html-frame-overlay.md)：HTML frame 渲染器與疊圖 adapter（code as frame）
 - [editorial-pacing.md](editorial-pacing.md)：依動態量自動調整各段播放倍率
 - [game_sprite.md](game_sprite.md)：Game Sprite（用新聞現創技能的影片策略）
+- [masterwork.md](masterwork.md)：超高品質手機直式靜態圖策略，以及大圖的發佈與審核交付
 - [run-log.md](run-log.md)：Run Log 營運帳本
 - [llm-providers.md](llm-providers.md)：文字 LLM 供應商、備援鏈與 token 帳
 - [social-tokens.md](social-tokens.md)：Instagram 與 Threads token 的自動續期

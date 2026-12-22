@@ -211,6 +211,21 @@ def _resolve_publish_prompt(
                 ),
                 "series_carousel",
             )
+        masterwork = node_outputs.get("masterwork-write")
+        if isinstance(masterwork, dict):
+            takes = "\n".join(
+                f"Picture {index}: {take['scene']}" for index, take in enumerate(masterwork["prompt_sets"], start=1)
+            )
+            return (
+                "\n".join(
+                    [
+                        f"Idea: {masterwork['concept']}",
+                        takes,
+                        "Write publish copy about these illustrations, claiming only what the pictures and attached images show.",
+                    ]
+                ),
+                "masterwork",
+            )
         fusion = node_outputs.get("fusion-story")
         if isinstance(fusion, dict):
             news = fusion.get("news_context") or {}
@@ -321,6 +336,7 @@ def _build_publish_story_context(
         f"News headline: {str(news.get('title') or trace.get('source_title') or '').strip()}",
         f"News visual translation: {str(trace.get('visual_translation') or '').strip()}",
         f"News visual anchors: {', '.join(str(item).strip() for item in trace.get('visual_anchors', []) if str(item).strip())}",
+        f"Story anchors (article quote -> what the story drew from it): {str(storyboard.get('inspiration') or '').strip()}",
         "Write publish copy about the rendered video. Do not paste the full production prompt or unrelated news text.",
     ]
     return "\n".join(line for line in lines if line.split(": ", 1)[-1].strip())

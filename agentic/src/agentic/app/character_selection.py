@@ -171,7 +171,7 @@ def _annotate_subject_selection(
 # so a drawn pair reaching one of these keeps only its primary subject (12-17: an intruder clip described
 # Tropius beside Waddle Dee though the story never used it).
 SINGLE_PROTAGONIST_GENERATION_TYPES = frozenset(
-    {"story_card", "series_carousel", "game_sprite", "real_world_intruder"}
+    {"story_card", "series_carousel", "game_sprite", "real_world_intruder", "masterwork"}
 )
 
 

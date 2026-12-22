@@ -106,7 +106,7 @@ AIMediaPrompt 範本對 Krea2 的適用度（範例原文、單 seed、1024×102
 
 實測：正式畫布 512×640 與 1024×1280 的質感差異不大（細毛、筆觸都在），所以精緻感的差距主因是 prompt，不是解析度。例外是遠景小角色：角色只佔畫面一小塊時，512×640 的臉和道具會糊掉（2026-12-11），原生故事片的靜態圖因此改為先構圖再放大重繪（見 [comfyui_h3.md](comfyui_h3.md)）。
 
-靜圖畫布：`image`、`text2img2img`、`series_carousel`（規劃時的 media type 是 `carousel`；2026-12-18 前名稱對不上，輪播實際用的是影片畫布 512×640）、`sticker_pack` 用角色 `generation.creative_profile.still_canvas`（kirby 約 1MP，三種比例，與 `canvas` 各自獨立抽）；沒設定 `still_canvas` 的角色沿用 `canvas`。影片與連載一律用較小的 `canvas`，VRAM 用量不變。這只適用角色工作流程；直接執行 `python -m agentic.app.main` 時靜圖仍用 `canvas`。
+靜圖畫布：`image`、`text2img2img`、`series_carousel`（規劃時的 media type 是 `carousel`；2026-12-18 前名稱對不上，輪播實際用的是影片畫布 512×640）、`sticker_pack` 用角色 `generation.creative_profile.still_canvas`（kirby 約 1MP，三種比例，與 `canvas` 各自獨立抽）；沒設定 `still_canvas` 的角色沿用 `canvas`。影片與連載一律用較小的 `canvas`，VRAM 用量不變。`masterwork` 例外，用自己的大尺寸畫布與畫風池（見 [masterwork.md](masterwork.md)）。這只適用角色工作流程；直接執行 `python -m agentic.app.main` 時靜圖仍用 `canvas`。
 
 已知限制（2026-12-09 十則新聞對照）：抽象新聞（股價、費率）靠日常物件才讀得懂；「搜救犬退役」這類有兩個關鍵事實的新聞，寫手可能只抓「全數過關」而丟掉狗；16:9 畫布容易讓近景被裁得擁擠。
 
