@@ -1095,23 +1095,35 @@ def fit_review_uploads(
 ) -> ReviewUploads:
     """Return files whose combined size fits one Discord message.
 
-    Oversized videos are replaced by a smaller preview for display only; the
-    caller keeps the original paths, so selection and publishing never see it.
+    Oversized pictures and videos are replaced by a smaller preview for display only;
+    the caller keeps the original paths, so selection and publishing never see it.
     """
     document_bytes = sum(Path(path).stat().st_size for path in document_paths)
     if document_bytes + sum(Path(path).stat().st_size for path in media_paths) <= limit_bytes:
         return ReviewUploads(list(media_paths), list(document_paths))
 
     unfit = ValueError(f"review files cannot fit the {limit_bytes} byte upload limit")
-    # Only videos can shrink: images keep their size, videos share what is left.
-    video_count = sum(Path(path).suffix.lower() in REVIEW_VIDEO_EXTENSIONS for path in media_paths)
-    fixed_bytes = document_bytes + sum(
-        Path(path).stat().st_size
-        for path in media_paths
-        if Path(path).suffix.lower() not in REVIEW_VIDEO_EXTENSIONS
-    )
+    pictures = [path for path in media_paths if Path(path).suffix.lower() not in REVIEW_VIDEO_EXTENSIONS]
+    # Pictures keep their size while they fit; past that each gets an equal share, and videos share what is left.
+    if pictures and document_bytes + sum(Path(path).stat().st_size for path in pictures) > limit_bytes:
+        share = (limit_bytes - document_bytes) // len(media_paths)
+        previews: dict[str, str] = {}
+        for index, raw_path in enumerate(pictures):
+            if Path(raw_path).stat().st_size > share:
+                preview = work_dir / f"{index}_{Path(raw_path).stem}_review_preview.jpg"
+                if not _write_picture_preview(Path(raw_path), preview, max_bytes=share):
+                    raise unfit
+                previews[raw_path] = str(preview)
+        media_paths = [previews.get(path, path) for path in media_paths]
+        pictures = [previews.get(path, path) for path in pictures]
+    video_count = len(media_paths) - len(pictures)
+    fixed_bytes = document_bytes + sum(Path(path).stat().st_size for path in pictures)
     budget = (limit_bytes - fixed_bytes) // max(1, video_count)
-    if video_count == 0 or budget <= 0:
+    if video_count == 0:
+        if fixed_bytes > limit_bytes:
+            raise unfit
+        return ReviewUploads(list(media_paths), list(document_paths))
+    if budget <= 0:
         raise unfit
     from agentic.tools.ffmpeg_adapter import FFmpegAdapter
 
@@ -1131,6 +1143,24 @@ def fit_review_uploads(
     if total > limit_bytes:
         raise unfit
     return ReviewUploads(uploads, list(document_paths))
+
+
+def _write_picture_preview(source: Path, preview: Path, *, max_bytes: int) -> bool:
+    """Write a JPEG of the picture under max_bytes, shrinking it until it fits; False when it cannot."""
+    from PIL import Image, UnidentifiedImageError
+
+    preview.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with Image.open(source) as image:
+            picture = image.convert("RGB")
+    except UnidentifiedImageError:
+        return False
+    while min(picture.size) >= 256:
+        picture.save(preview, "JPEG", quality=90)
+        if preview.stat().st_size <= max_bytes:
+            return True
+        picture = picture.resize((picture.width * 4 // 5, picture.height * 4 // 5), Image.Resampling.LANCZOS)
+    return False
 
 
 async def _notify_review_failure(channel: Any, exc: Exception) -> None:

@@ -2,7 +2,8 @@
 
 ``configs/styles/catalog.json`` defines every style once. ``configs/styles/<model>.yaml``
 filters that catalog down to the styles one image model is good at, so a new model
-gets its own file and no character config lists styles.
+gets its own file and no character config lists styles. A strategy with its own art
+direction names its own pool file the same way (``krea2_masterwork.yaml``).
 """
 
 from __future__ import annotations

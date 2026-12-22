@@ -469,3 +469,60 @@ def build_series_carousel(context: PlanningContext, goal: GoalRequest) -> Execut
         metadata=metadata,
         description=f"Series carousel: one shared world, one page per character, each its own moment, for goal '{goal.prompt}'",
     )
+
+
+def build_masterwork(context: PlanningContext, goal: GoalRequest) -> ExecutionPlan:
+    """One idea, several compositions, each rendered once at the large still canvas."""
+    image_manifest = context.manifest_from_goal_constraints(
+        goal,
+        "krea2_turbo_hires",
+        constraint_keys=("image_workflow_name", "workflow_name"),
+        allowed_media_types={"image"},
+    )
+    width, height = context.canvas_dimensions(goal, image_manifest)
+    take_count = context.constraint_int(goal, "image_count", 4)
+    nodes = [
+        ExecutionNode(
+            node_id="masterwork-write",
+            skill_name="agent.masterwork.write",
+            inputs={"take_count": take_count},
+            tags=["creative", "masterwork"],
+            stage="prompting",
+        ),
+        ExecutionNode(
+            node_id="image-asset-check",
+            skill_name="image.ensure_workflow",
+            inputs={"workflow_name": image_manifest.name},
+            depends_on=["masterwork-write"],
+            tags=["assets", "masterwork"],
+            stage="assets",
+        ),
+        ExecutionNode(
+            node_id="render-masterwork",
+            skill_name="media.image.render_batch",
+            inputs={
+                "workflow_name": image_manifest.name,
+                "width": width,
+                "height": height,
+                "images_per_prompt": 1,
+                "suffix": "masterwork",
+            },
+            depends_on=["masterwork-write", "image-asset-check"],
+            tags=["render", "masterwork"],
+            stage="render",
+        ),
+    ]
+    return ExecutionPlan(
+        goal=goal,
+        workflow_name=image_manifest.name,
+        nodes=nodes,
+        metadata={
+            "selected_workflow": image_manifest.name,
+            "required_assets": [asset.to_dict() for asset in image_manifest.required_assets],
+            "graph_overview": [node.node_id for node in nodes],
+            "width": width,
+            "height": height,
+            "take_count": take_count,
+        },
+        description=f"Masterwork stills composed at {width}x{height} for goal '{goal.prompt}'",
+    )

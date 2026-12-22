@@ -10,6 +10,7 @@ from agentic.runtime.prompt_tasks import (
     native_h3,
     scenes,
     graphics,
+    masterwork,
     story_cards,
     publishing,
     serial_episodes,
@@ -257,6 +258,9 @@ class LLMPromptEngine:
         self, goal: GoalRequest, members: list[dict[str, Any]]
     ) -> dict[str, Any]:
         return graphics.build_series_template(self.client, goal, members)
+
+    def build_masterwork(self, goal: GoalRequest, take_count: int) -> dict[str, Any]:
+        return masterwork.build_masterwork(self.client, goal, take_count)
 
     def build_story_card(self, goal: GoalRequest) -> dict[str, Any]:
         return story_cards.build_story_card(self.client, goal)

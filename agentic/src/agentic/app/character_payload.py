@@ -18,9 +18,11 @@ from agentic.runtime.contracts import (
 from agentic.runtime.observability import RunRecorder
 from agentic.runtime.prompting import visual_style_profile_direction
 from agentic.runtime.strategies import (
+    GENERATION_STRATEGIES,
     IMAGE_ONLY_GENERATION_TYPES,
     NEWS_GROUNDED_GENERATION_TYPES,
     NATIVE_STORY_GENERATION_TYPES,
+    OWN_SCENE_GENERATION_TYPES,
     media_type_for_generation,
 )
 from agentic.runtime.series_carousel import select_series_members
@@ -235,6 +237,17 @@ def build_goal_payload_from_character_config(
         raise ValueError(
             "--notebook is supported only with the native_h3_story generation type"
         )
+    if GENERATION_STRATEGIES[config_generation_type].own_art_direction:
+        recipe = dict(generation.get(config_generation_type) or {})
+        if not recipe.get("creative_profile"):
+            raise ValueError(f"generation.{config_generation_type}.creative_profile is required")
+        creative_profile = resolve_creative_profile(dict(recipe["creative_profile"]), rng=creative_rng)
+        canvas_profile = dict(creative_profile["canvas"])
+        still_canvas_profile = dict(creative_profile["still_canvas"])
+        style_profile = dict(creative_profile["style"])
+        creative_profile["style"] = style_profile
+        style = str(style_profile["label"])
+        style_guidance = visual_style_profile_direction(style_profile)
     effective_news_driven = bool(
         news_driven
         or (
@@ -335,7 +348,7 @@ def build_goal_payload_from_character_config(
         recorder=recorder,
     )
     if config_generation_type in (
-        {"story_card"} | NATIVE_STORY_GENERATION_TYPES
+        {"story_card"} | NATIVE_STORY_GENERATION_TYPES | OWN_SCENE_GENERATION_TYPES
     ) and (
         effective_news_driven or not str(prompt).strip()
     ):

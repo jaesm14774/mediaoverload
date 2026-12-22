@@ -18,6 +18,7 @@ from agentic.runtime.planning.images import (
     build_text2img2img,
     build_story_card,
     build_series_carousel,
+    build_masterwork,
 )
 from agentic.runtime.planning.stickers import (
     build_sticker_pack,
@@ -38,6 +39,7 @@ PLAN_BUILDERS = {
     "game_sprite": build_game_sprite,
     "animated_sticker": build_animated_sticker,
     "carousel": build_series_carousel,
+    "masterwork": build_masterwork,
     "story_card": build_story_card,
     "sticker_pack": build_sticker_pack,
     "text2img2img": build_text2img2img,

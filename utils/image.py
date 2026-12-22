@@ -63,23 +63,18 @@ class ImageConverter:
     def _check_image_size(self, image: Image.Image) -> tuple[int, int]:
         """
         檢查並調整圖片尺寸以符合 Instagram 要求
+
+        限制的是寬度（320–1440）；直式大圖的高度不另外壓縮，否則 9:16 會縮到 810 寬。
         """
         width, height = image.size
-        max_size = 1440
+        max_width = 1440
         min_size = 320
 
-        if width > max_size or height > max_size:
-            ratio = min(max_size/width, max_size/height)
-            new_width = int(width * ratio)
-            new_height = int(height * ratio)
-            return new_width, new_height
-            
-        elif width < min_size or height < min_size:
+        if width > max_width:
+            return max_width, round(height * max_width / width)
+        if width < min_size or height < min_size:
             ratio = max(min_size/width, min_size/height)
-            new_width = int(width * ratio)
-            new_height = int(height * ratio)
-            return new_width, new_height
-            
+            return int(width * ratio), int(height * ratio)
         return width, height
 
     def convert_to_jpg(self, 

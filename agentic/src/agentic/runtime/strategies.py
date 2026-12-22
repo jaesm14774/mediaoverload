@@ -30,6 +30,10 @@ class GenerationStrategy:
     news_categories: tuple[str, ...] = ()
     # Only items whose headline names people in a relationship: a story needs people who want something.
     news_human_situation: bool = False
+    # Its writer invents the scene itself, so no scene prompt is written first and news is only a springboard.
+    writes_own_scene: bool = False
+    # Canvas and art style come from the strategy's own recipe instead of the run's video-sized draw.
+    own_art_direction: bool = False
 
 
 # Everyday news with drawable things in it; business, markets, politics and celebrity news gave loop props
@@ -79,6 +83,7 @@ GENERATION_STRATEGIES = {
         replayable_loop=True,
         news_random_inspiration=True,
         news_categories=LOOP_NEWS_CATEGORIES,
+        writes_own_scene=True,
     ),
     "native_h3_l2va_story": GenerationStrategy(
         "native_h3_l2va_story",
@@ -134,6 +139,15 @@ GENERATION_STRATEGIES = {
         news_random_inspiration=True,
         news_human_situation=True,
     ),
+    # Very high quality phone-format stills: composed large, in its own art styles, never used for video.
+    "masterwork": GenerationStrategy(
+        "masterwork",
+        _IMAGE,
+        image_only=True,
+        news_random_inspiration=True,
+        writes_own_scene=True,
+        own_art_direction=True,
+    ),
     # One fixed scene, one page per group member; the pages publish as one set.
     "series_carousel": GenerationStrategy("carousel", _IMAGE, image_only=True),
 }
@@ -148,6 +162,9 @@ NEWS_GROUNDED_GENERATION_TYPES = frozenset(
 )
 REPLAYABLE_LOOP_GENERATION_TYPES = frozenset(
     name for name, strategy in GENERATION_STRATEGIES.items() if strategy.replayable_loop
+)
+OWN_SCENE_GENERATION_TYPES = frozenset(
+    name for name, strategy in GENERATION_STRATEGIES.items() if strategy.writes_own_scene
 )
 IMAGE_ONLY_GENERATION_TYPES = frozenset(
     name for name, strategy in GENERATION_STRATEGIES.items() if strategy.image_only

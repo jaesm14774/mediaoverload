@@ -96,6 +96,28 @@ generation:
     # article excerpt 4-7 pages of 50-120 characters each.
     page_count: auto
     brand_label: CHARACTER NOTE
+  # Very high quality phone-format stills, never used for video, so the canvas
+  # is large from the first pass: krea2_turbo_hires composes at this size and
+  # delivers twice it (1792x2240 and 1440x2560).
+  masterwork:
+    creative_profile:
+      canvas:
+        mode: random
+        random_weights:
+          portrait_4_5: 3
+          portrait_9_16: 2
+        profiles:
+          portrait_4_5:
+            aspect_ratio: "4:5"
+            width: 896
+            height: 1120
+          portrait_9_16:
+            aspect_ratio: "9:16"
+            width: 720
+            height: 1280
+      style:
+        mode: random
+        model: krea2_masterwork
   # Longvideo stories are generated from the current brief/news context. A
   # static meadow preset here silently replaced unrelated news prompts.
   native_h3_story:
@@ -217,6 +239,7 @@ generation:
     sticker_pack: 1
     story_card: 0.6
     series_carousel: 1
+    masterwork: 1
     game_sprite: 0.5
     news_fusion_story: 1
     real_world_intruder: 1.5
