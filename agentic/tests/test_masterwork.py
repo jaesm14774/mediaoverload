@@ -142,7 +142,7 @@ def planned(planner, payload):
 
 
 def test_user_given_the_kirby_config_when_masterwork_is_requested_then_it_is_a_large_phone_format_still_in_its_own_art_styles():
-    """User Given the Kirby config, When a masterwork is requested on many runs, Then every run is a still with a 4:5 or 9:16 canvas composed far larger than the video canvas, drawn by the 2x renderer in a style from the masterwork pool, and both phone formats come up."""
+    """User Given the Kirby config, When a masterwork is requested on many runs, Then every run is a still with a 4:5, 9:16 or 1:2 canvas composed far larger than the video canvas, drawn by the 2x renderer in a style from the masterwork pool, and every phone format comes up."""
     pool = set(StyleLibrary("krea2_masterwork").profiles())
     formats = set()
     for seed in range(40):
@@ -161,7 +161,7 @@ def test_user_given_the_kirby_config_when_masterwork_is_requested_then_it_is_a_l
         assert constraints["visual_style_profile"]["id"] in pool
         assert "youtube" not in constraints["platforms"]
 
-    assert formats == {"4:5", "9:16"}
+    assert formats == {"4:5", "9:16", "1:2"}
 
 
 def test_user_given_only_a_news_item_when_a_masterwork_goal_is_built_then_the_news_is_kept_as_inspiration_and_no_scene_is_prewritten():

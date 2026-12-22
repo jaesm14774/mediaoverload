@@ -397,7 +397,7 @@ routing:
       story_card:
         image_workflow_name: "Required text-to-image stage that renders one small vignette per page of the resolved selected character beside that page's own object or action; Pillow dissolves each into cream paper and sets the exact text."
       masterwork:
-        image_workflow_name: "Required two-pass text-to-image stage that composes each take on the large 4:5 or 9:16 canvas and delivers it at twice that size; the pictures are final stills, never video conditioning."
+        image_workflow_name: "Required two-pass text-to-image stage that composes each take on the large 4:5, 9:16 or 1:2 canvas and delivers it at twice that size; the pictures are final stills, never video conditioning."
       series_carousel:
         image_workflow_name: "Required text-to-image stage that renders one page per cast member from one fixed scene with a single seed; only the character differs between pages, so the pages read as one set."
       text2img:
@@ -513,15 +513,15 @@ routing:
           - "Use serial story and episode planning, accepted assets for continuity, per-segment review, and publication approval."
           - "Do not add episode numbers or topic headings to public captions."
       masterwork:
-        summary: "超高品質的手機直式靜態圖（4:5 或 9:16）：LLM 把一個點子寫成四種不同構圖的電影級場景，以收藏級畫風在大畫布上構圖後放大重繪。追求氣勢、光影、層次與材質，不走可愛路線；不產生影片。"
+        summary: "超高品質的手機直式靜態圖（4:5、9:16 或 1:2）：LLM 把一個點子寫成四種不同構圖的場景，用同一個手作媒材方向在大畫布上構圖後放大重繪。一個大形狀、節制的色彩、敢留白；不產生影片。"
         best_for:
-          - "需求是超高品質、高畫質大圖、手機桌布、收藏級插畫、史詩或電影感主視覺。"
-          - "重點是畫面本身的完成度，而不是角色可愛、貼圖或劇情文字。"
+          - "需求是超高品質、高畫質大圖、手機桌布或收藏級插畫。"
+          - "重點是畫面本身的完成度，而不是貼圖或劇情文字。"
         avoid_when:
-          - "需求是可愛日常、表情貼圖、多角色系列、故事字卡或任何影片。"
+          - "需求是表情貼圖、多角色系列、故事字卡或任何影片。"
         hard_rules:
-          - "畫布固定為角色設定中的大尺寸 4:5 或 9:16，不使用影片畫布；畫風只從 configs/styles/krea2_masterwork.yaml 抽。"
-          - "四張各用不同的鏡頭構圖；寫手輸出的場景太短、重複、用品質口號、否定句或可愛字眼時直接失敗，不使用寫死的場景。"
+          - "畫布固定為角色設定中的大尺寸 4:5、9:16 或 1:2，不使用影片畫布；畫風只從 configs/styles/krea2_masterwork.yaml 抽。"
+          - "四張各用不同的鏡頭構圖；寫手輸出的場景太短、重複、用品質口號或否定句時直接失敗，不使用寫死的場景。"
       series_carousel:
         summary: "固定模板系列輪播：LLM 只寫一次場景（鏡頭、道具位置、角色位置與大小都寫死，角色處留一個 {character} 空格），同一個種子畫出同一個群組的多位角色，每頁只有角色不同，看起來就是一整套。不產生影片。"
         best_for:
@@ -699,7 +699,7 @@ routing:
       - "短 gag 只需要一個主道具、一個主動作、一個反應和一個 settled payoff；不要為了填滿時長改走 serial_video 或堆疊多個劇情裝置。"
       - "若需求只有單鏡頭動態或展示型 motion，沒有長篇敘事，優先選 text2video。"
       - "若使用者描述保留原圖、原構圖、原角色，只做修圖或風格微調，優先選 text2image2image。"
-      - "若需求明確要求超高品質大圖、手機桌布、收藏級或史詩電影感靜態圖，且不需要影片，優先選 masterwork。"
+      - "若需求明確要求超高品質大圖、手機桌布或收藏級靜態圖，且不需要影片，優先選 masterwork。"
       - "若需求重點是單張高品質畫面、角色立繪、封面、海報、概念圖，優先選 text2img。"
     workflow_preferences:
       krea2_turbo:

@@ -106,10 +106,10 @@ class PublishingDeliveryVariantTests(unittest.TestCase):
                 self.assertGreater(min(rgb.getpixel((480, 160))), 235)
 
     def test_user_given_a_tall_hires_render_when_preparing_publication_media_then_only_the_width_is_capped(self) -> None:
-        """User Given a 4:5 and a 9:16 render larger than social limits When publication media is prepared Then each is delivered at the full 1440 width with its whole height, not shrunk by its long side."""
+        """User Given 4:5, 9:16 and 1:2 renders larger than social limits When publication media is prepared Then each is delivered at the full 1440 width with its whole height, not shrunk by its long side."""
         with tempfile.TemporaryDirectory(prefix="mediaoverload-tall-delivery-") as temp_dir:
             root = Path(temp_dir)
-            sources = {(1792, 2240): (1440, 1800), (1440, 2560): (1440, 2560)}
+            sources = {(1792, 2240): (1440, 1800), (1440, 2560): (1440, 2560), (1440, 2880): (1440, 2880)}
             for width, height in sources:
                 Image.new("RGB", (width, height), "#203050").save(root / f"{width}x{height}.png")
 

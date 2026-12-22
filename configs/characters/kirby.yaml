@@ -98,7 +98,7 @@ generation:
     brand_label: CHARACTER NOTE
   # Very high quality phone-format stills, never used for video, so the canvas
   # is large from the first pass: krea2_turbo_hires composes at this size and
-  # delivers twice it (1792x2240 and 1440x2560).
+  # delivers twice it (1792x2240, 1440x2560 and 1440x2880).
   masterwork:
     creative_profile:
       canvas:
@@ -106,6 +106,7 @@ generation:
         random_weights:
           portrait_4_5: 1
           portrait_9_16: 3
+          portrait_1_2: 3
         profiles:
           portrait_4_5:
             aspect_ratio: "4:5"
@@ -115,6 +116,10 @@ generation:
             aspect_ratio: "9:16"
             width: 720
             height: 1280
+          portrait_1_2:
+            aspect_ratio: "1:2"
+            width: 720
+            height: 1440
       style:
         mode: random
         model: krea2_masterwork

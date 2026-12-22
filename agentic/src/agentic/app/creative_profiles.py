@@ -8,7 +8,7 @@ from typing import Any
 from agentic.app.style_catalog import StyleLibrary
 
 
-ALLOWED_ASPECT_RATIOS = frozenset({"16:9", "4:5", "1:1", "9:16"})
+ALLOWED_ASPECT_RATIOS = frozenset({"16:9", "4:5", "1:1", "9:16", "1:2"})
 _REQUIRED_STYLE_FIELDS = ("label", "prompt")
 _INLINE_STYLE_KEYS = frozenset({"profiles", "random_weights", "catalog", "ids"})
 DEFAULT_STYLE_MODEL = "krea2"
