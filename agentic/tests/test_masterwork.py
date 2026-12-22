@@ -5,6 +5,7 @@ boundaries; real GPU/LLM picture quality is outside these tests.
 """
 
 import json
+import random
 import re
 from pathlib import Path
 
@@ -30,6 +31,13 @@ from character_workflow_helpers import make_character_workflow_request
 from provider_fakes import ScriptedLLMManager
 
 REPO = Path(__file__).resolve().parents[2]
+
+# A sparse picture in the manner of the creator's collection: one shape and a lot of bare paper.
+SPARE_SCENE = (
+    "Kirby balances a ripe persimmon on its head and waves one small arm, smiling. A single black brush stem "
+    "curves from the ground beside its feet up to one broad leaf near the top edge. Everything else is open warm "
+    "paper. Black ink carries the lines and the persimmon gives the only orange."
+)
 
 BRIEF = "Kirby guards the last lantern while a storm rolls over an old mountain shrine"
 NEWS = {"title": "高山部落舉辦百年燈火祭", "keyword": "燈火祭", "content": "高山部落昨晚點起上千盞燈籠。"}
@@ -97,15 +105,19 @@ def runtime(output, response, *, mode="llm"):
     )
     provider = RecordingImageProvider()
     tools.register("comfy.workflow.text_to_image", provider, "Injected Comfy image provider")
-    engine = LLMPromptEngine(mode=mode, manager=ScriptedLLMManager([response], repeat_last=True))
+    writer = ScriptedLLMManager([response], repeat_last=True)
+    provider.writer = writer.text_model
+    engine = LLMPromptEngine(mode=mode, manager=writer)
     register_agent_primitive_skills(skills, tools, output, prompt_engine=engine)
     register_comfy_image_skills(skills, tools, output)
     runner = WorkflowRunner(skills, retry_policy=RetryPolicy(max_attempts=1))
     return TaskPlanner(AssetRegistry(REPO)), runner, provider
 
 
-def payload_for(**values):
+def payload_for(draw=7, **values):
+    """Build the run payload; `draw` fixes the random canvas and art direction."""
     values.setdefault("prompt", BRIEF)
+    values.setdefault("rng", random.Random(draw))
     return build_goal_payload_from_character_config(
         make_character_workflow_request(
             REPO,
@@ -133,8 +145,8 @@ def test_user_given_the_kirby_config_when_masterwork_is_requested_then_it_is_a_l
     """User Given the Kirby config, When a masterwork is requested on many runs, Then every run is a still with a 4:5 or 9:16 canvas composed far larger than the video canvas, drawn by the 2x renderer in a style from the masterwork pool, and both phone formats come up."""
     pool = set(StyleLibrary("krea2_masterwork").profiles())
     formats = set()
-    for seed in range(12):
-        payload = payload_for(seed=seed)
+    for seed in range(40):
+        payload = payload_for(draw=seed)
         constraints = payload["constraints"]
         width, height = constraints["canvas_width"], constraints["canvas_height"]
         ratio = constraints["canvas_aspect_ratio"]
@@ -165,7 +177,7 @@ def test_user_given_a_brief_when_masterwork_runs_then_every_take_is_rendered_lar
     tmp_path,
 ):
     """User Given a brief, When masterwork runs, Then one large still per take is rendered, each carrying its own scene, the hero and the chosen art style, and all of them are offered for review."""
-    payload = payload_for(seed=7)
+    payload = payload_for()
     planner, runner, provider = runtime(tmp_path, writer_response())
 
     result = runner.run(planned(planner, payload))
@@ -176,7 +188,8 @@ def test_user_given_a_brief_when_masterwork_runs_then_every_take_is_rendered_lar
     for request, scene in zip(provider.payloads, SCENES, strict=True):
         assert scene in request["prompt"]
         assert re.search(r"\bKirby\b", request["prompt"])
-        assert constraints["visual_style_profile"]["prompt"] in request["prompt"]
+        # The medium leads the render prompt: it decides the picture more than any detail after it.
+        assert request["prompt"].startswith(constraints["visual_style_profile"]["prompt"])
         assert (request["width"], request["height"]) == (constraints["canvas_width"], constraints["canvas_height"])
         assert request["workflow_name"] == "krea2_turbo_hires"
         assert not any(other in request["prompt"] for other in SCENES if other != scene)
@@ -194,7 +207,6 @@ def test_user_given_a_brief_when_masterwork_runs_then_every_take_is_rendered_lar
         with_scene(0, SCENES[0].replace("Kirby", "A hero")),
         with_scene(2, SCENES[2] + " Masterpiece, best quality, 8k."),
         with_scene(2, SCENES[2] + " No text anywhere."),
-        with_scene(3, SCENES[3] + " The mood stays cute and chibi."),
     ],
     ids=[
         "no-concept",
@@ -204,12 +216,11 @@ def test_user_given_a_brief_when_masterwork_runs_then_every_take_is_rendered_lar
         "hero-missing",
         "quality-slogan",
         "negative-sentence",
-        "cute-wording",
     ],
 )
-def test_user_given_a_weak_or_cute_scene_set_when_masterwork_runs_then_nothing_is_rendered(tmp_path, response):
-    """User Given a writer result that is thin, repeated, missing the hero, padded with quality slogans, negatively worded or cute, When masterwork runs, Then it fails and no image is rendered."""
-    payload = payload_for(seed=7)
+def test_user_given_a_weak_scene_set_when_masterwork_runs_then_nothing_is_rendered(tmp_path, response):
+    """User Given a writer result that is thin, repeated, missing the hero, padded with quality slogans or negatively worded, When masterwork runs, Then it fails and no image is rendered."""
+    payload = payload_for()
     planner, runner, provider = runtime(tmp_path, response)
 
     result = runner.run(planned(planner, payload))
@@ -218,9 +229,42 @@ def test_user_given_a_weak_or_cute_scene_set_when_masterwork_runs_then_nothing_i
     assert provider.payloads == []
 
 
+def test_user_given_a_cute_and_sparse_scene_on_open_paper_when_masterwork_runs_then_it_is_rendered(tmp_path):
+    """User Given a charming, sparse scene that is mostly bare paper like the reference collection, When masterwork runs, Then it is accepted and rendered, because craft rather than density or seriousness is the bar."""
+    payload = payload_for()
+    planner, runner, provider = runtime(tmp_path, with_scene(0, SPARE_SCENE))
+
+    result = runner.run(planned(planner, payload))
+
+    assert result.status == "success", result.to_dict()
+    assert SPARE_SCENE in provider.payloads[0]["prompt"]
+
+
+def test_user_given_an_art_direction_when_the_writer_is_briefed_then_it_is_told_how_that_direction_composes(tmp_path):
+    """User Given the run drew an art direction, When the writer is briefed, Then it receives that direction's composition and palette so the scenes are laid out the way the direction works."""
+    payload = payload_for()
+    planner, runner, provider = runtime(tmp_path, writer_response())
+
+    runner.run(planned(planner, payload))
+
+    briefing = json.dumps(provider.writer.requests[0]["messages"], ensure_ascii=False)
+    direction = payload["constraints"]["visual_style_profile"]
+    assert direction["composition"] in briefing
+    assert direction["palette"] in briefing
+
+
+def test_user_given_the_masterwork_art_pool_when_any_direction_is_drawn_then_it_says_how_to_compose_and_colour():
+    """User Given any art direction the strategy can draw, When it is read, Then it carries a medium, a way of composing and a palette."""
+    profiles = StyleLibrary("krea2_masterwork").profiles()
+
+    assert profiles
+    for style_id, profile in profiles.items():
+        assert profile.get("prompt") and profile.get("composition") and profile.get("palette"), style_id
+
+
 def test_user_given_no_llm_when_masterwork_runs_then_it_refuses_instead_of_using_a_canned_scene(tmp_path):
     """User Given template mode, When masterwork runs, Then no canned scene is invented and nothing is rendered."""
-    payload = payload_for(seed=7)
+    payload = payload_for()
     planner, runner, provider = runtime(tmp_path, writer_response(), mode="template")
 
     result = runner.run(planned(planner, payload))
@@ -234,7 +278,7 @@ def test_user_given_a_finished_masterwork_when_the_publish_copy_is_requested_the
 ):
     """User Given a finished run, When publish copy is requested, Then the copy is briefed with the shared idea and the takes, not with the render instructions."""
     planner, runner, _ = runtime(tmp_path, writer_response())
-    result = runner.run(planned(planner, payload_for(seed=7)))
+    result = runner.run(planned(planner, payload_for()))
 
     prompt, kind = _resolve_publish_prompt(result.to_dict(), fallback_prompt=BRIEF)
 

@@ -22,27 +22,26 @@ from agentic.runtime.prompting import (
     texts_are_alike,
 )
 
-# One camera idea per take, so the candidates differ in more than wording.
+# One composition idea per take, so the candidates differ in more than wording. Each works for any medium.
 TAKE_SHOTS = (
-    ("hero", "a heroic low-angle view: the hero large in the lower middle, the world towering above"),
-    ("colossal", "a colossal-scale view: the hero small and sharply lit against one enormous subject that fills most of the picture"),
-    ("reflection", "a mirrored view: water, ice, glass or polished stone carries the scene downward, so it reads above and below"),
-    ("immersion", "a close atmospheric view: foreground elements wrap around the hero while weather and particles cross the depth"),
+    ("gesture", "one sweeping shape that belongs to the moment (a tail, stem, bolt, flame, ribbon or stream) runs from the bottom edge to the top, with the character anchoring one end"),
+    ("close", "the character close and large, cropped by the edges, one element of its world surging around it and its eyes the sharpest point"),
+    ("vista", "the character small against one vast sky, sea or land that takes most of the picture"),
+    ("nest", "the character at rest in its place, many small repeated things gathered along the near edge and calm open space above"),
 )
-MIN_SCENE_WORDS = 60
+MIN_SCENE_WORDS = 35
 _SLOGANS = re.compile(
     r"\b(?:masterpiece|best quality|[48]k|ultra[- ]?detailed|hyper[- ]?detailed|award[- ]winning|trending on)\b",
     re.IGNORECASE,
 )
-_CUTE = re.compile(r"\b(?:cute\w*|chibi|kawaii|adorabl\w*)\b", re.IGNORECASE)
 # The renderer ignores negative prompts and draws the words that follow an exclusion.
 _EXCLUSION = re.compile(r"(?:^|[.!?;]\s+)(?:no|without|never|avoid|do not|don't)\b", re.IGNORECASE)
 
 SYSTEM_PROMPT = (
-    "You are the art director of a collector-grade illustration. You turn one idea into finished still pictures that "
-    "are looked at full screen on a phone, so the tall picture has to reward close inspection. The aim is the highest "
-    "craft: grandeur, atmosphere, light and material, with the character treated as a legend in a living world, "
-    "never as a mascot, toy or sticker."
+    "You are the art director of a collector-grade illustration that people keep as their phone wallpaper. You turn "
+    "one idea into finished still pictures: one clear subject, one strong shape, a limited palette, a hand-made "
+    "surface and room to breathe. Restraint beats clutter. The character stays itself, its face clean and instantly "
+    "recognisable, and charm is welcome when it comes from the moment."
 )
 
 
@@ -65,7 +64,6 @@ def validate_masterwork(payload: Any, *, character: str, take_count: int, lacks:
             raise ValueError(f"{where} must name {character}.")
         for pattern, problem in (
             (_SLOGANS, "a quality slogan draws nothing"),
-            (_CUTE, "this picture is about craft, not cuteness"),
             (_EXCLUSION, "the renderer draws the words after an exclusion, so say what the picture does show"),
         ):
             found = pattern.search(scene)
@@ -87,7 +85,9 @@ def build_masterwork(client: PromptClient, goal: GoalRequest, take_count: int) -
     character = clean_text(goal.constraints.get("character")) or "the protagonist"
     profile = selected_role_description(goal)
     lacks = missing_features(profile)
-    # The style supplies the medium, surface and palette only: its own scene and framing would replace the take's.
+    # The writer lays the scenes out the way the art direction composes; the renderer gets medium and palette,
+    # because each scene already says its own layout.
+    direction = style_profile_direction(goal, include_motion=False, include_avoid=False)
     style = style_profile_direction(goal, include_motion=False, include_composition=False, include_avoid=False)
     news = goal.constraints.get("news_context") or {}
     article = {key: clean_text(news.get(key))[:1500] for key in ("title", "keyword", "content")}
@@ -106,21 +106,21 @@ def build_masterwork(client: PromptClient, goal: GoalRequest, take_count: int) -
             ),
             "" if brief or article["title"] else "There is no brief: invent the grandest moment this character could be part of.",
             season_theme_clause(news) if article["title"] else "",
-            f"Art style the pictures are rendered in: {style}" if style else "",
+            f"Art direction (medium, composition and palette; follow all three): {direction}" if direction else "",
             *anatomy_rule_lines(lacks, "concept and scene"),
-            "concept: one English sentence naming the single idea all takes share. The mood is awe, majesty, tension or "
-            f"stillness. {character} may wear armour, robes or regalia that belong to that world.",
+            "concept: one English sentence naming the single idea all takes share, built on one object or force from the "
+            f"world of {character} (a fruit, a bolt, a wave, a leaf, a rainbow) that can become the big shape.",
             f"takes: exactly {take_count}, each a different composition of the concept, in this order:",
             *(f"{number}. {direction}" for number, (_, direction) in enumerate(shots, start=1)),
-            f"scene: 90 to 170 English words describing one frozen instant, naming {character} once, in this order: "
-            "what the character is doing; the foreground, middle distance and far background; one strong line (a stair, "
-            "river, ribbon, trail, trunk or wing) that leads the eye from the bottom edge to the top and uses the tall "
-            "picture; the light source, its direction, its colour and what it visibly does; a three-colour script; "
-            "and the surface texture of at least three materials.",
+            f"scene: 40 to 110 English words describing one frozen instant, naming {character} once: what the character "
+            "does with its face and body; the one big shape and where it runs; what fills the rest of the picture, "
+            "either bare open paper or sky said outright, or a place, as the art direction composes it; one dominant "
+            "colour with at most two accents; and what the paint, ink or light visibly does. Leave out anything the "
+            "picture does not need.",
             "Every sentence says what is visible. Exclusions are rejected: no sentence may start with No, Without, Never, "
             "Avoid or Do not. Signs, screens and banners appear as abstract shapes. Quality slogans (masterpiece, best "
-            "quality, 8k, ultra detailed, award winning) and the words cute, chibi, kawaii and adorable are rejected. "
-            "The art style and the picture's shape are added elsewhere, so the scene names neither.",
+            "quality, 8k, ultra detailed, award winning) are rejected. The art direction's medium and the picture's "
+            "shape are added elsewhere, so the scene names neither.",
         )
         if line
     )
@@ -145,12 +145,13 @@ def build_masterwork(client: PromptClient, goal: GoalRequest, take_count: int) -
         ),
     )
     canon = anatomy_canon(character, profile)
-    finish = f"Rendering style (medium, surface and palette only): {style}" if style else ""
+    # The medium leads: it decides the picture more than any detail written after it.
+    medium = f"{style.rstrip('. ')}." if style else ""
     prompt_sets = [
         {
             "label": f"take-{number}-{shots[number - 1][0]}",
             "scene": scene,
-            "prompt": " ".join(part for part in (include_role_description(scene, goal), canon, finish) if part),
+            "prompt": " ".join(part for part in (medium, include_role_description(scene, goal), canon) if part),
             # The prompt is complete: the shared cute-scale and style clauses would only dilute it.
             "self_contained": True,
         }

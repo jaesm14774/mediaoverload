@@ -104,8 +104,8 @@ generation:
       canvas:
         mode: random
         random_weights:
-          portrait_4_5: 3
-          portrait_9_16: 2
+          portrait_4_5: 1
+          portrait_9_16: 3
         profiles:
           portrait_4_5:
             aspect_ratio: "4:5"

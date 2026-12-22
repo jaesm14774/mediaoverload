@@ -5971,6 +5971,66 @@
       "palette": "aged parchment cream, muted celadon jade, and misty slate-blue with one warm cinnabar-ochre horizon accent",
       "motion": "in video, keep the crisp black pen-hatching, aged paper grain, and muted mineral washes steady while misty clouds drift slowly past one lively character action",
       "avoid": "glossy 3D, neon digital glow, thick airbrush shading, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "ink_gesture_blank_paper",
+      "order": 308,
+      "name": "single-gesture brush painting on open paper",
+      "descriptor": "East Asian brush painting on warm off-white paper, confident wet black strokes with dry-brush streaks and pooled ink, one translucent colour wash with soft blooms inside loose lines, and a clean crisp face drawn with a few exact marks",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "one long brush stroke that belongs to the subject travels the length of the picture and carries the eye, the character sits small at one end, and most of the surface stays bare open paper",
+      "palette": "warm paper white and sumi black with one saturated accent such as persimmon orange, lemon yellow or leaf green"
+    },
+    {
+      "id": "splash_ink_surge",
+      "order": 309,
+      "name": "full-bleed splash ink surge",
+      "descriptor": "explosive splash-ink illustration mixing broad wet washes, flung droplets, scratched dry-brush speed lines and flat cel-clean shapes on grainy paper, with sharp precise eyes against loose turbulent paint",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "the character is huge and close, cropped by the edges, while one swirling mass of water, wind or smoke winds around it from corner to corner and fills the whole surface",
+      "palette": "deep navy, ink black and ivory cream with one electric accent reserved for the eyes"
+    },
+    {
+      "id": "colour_ink_flourish",
+      "order": 310,
+      "name": "flowing colour ink flourish on white",
+      "descriptor": "luminous watercolor and ink illustration on white paper, curling ribbons of pigment with wet-in-wet bleeds, fine black accent lines, flecks of spatter and crisp flat colour on the character itself",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "the character strikes a dynamic pose while a long curling trail of colour, petals, feathers or sparks pours from it across the length of the picture, with generous white around the whole shape",
+      "palette": "clean white with two or three jewel colours that grade into one another and a few black ink spots"
+    },
+    {
+      "id": "grainy_dusk_vista",
+      "order": 311,
+      "name": "grain-textured quiet dusk vista",
+      "descriptor": "painterly animation-background illustration with visible paper grain, crisp flat cel figures, soft gradient skies, glints of scattered light and finely painted grass and water",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "one vast calm sky takes most of the picture above a low horizon, the figures are small and seen from behind or far off, and a dark textured foreground edge holds the bottom",
+      "palette": "a single warm atmosphere of apricot, rose and dusty blue with small bright reds and golds on the figures"
+    },
+    {
+      "id": "silhouette_double_exposure",
+      "order": 312,
+      "name": "silhouette double exposure with a world inside",
+      "descriptor": "refined screen-print style illustration with fine grain, a luminous pale silhouette filled with a painted landscape, soft light shafts, glowing motes and a small metallic-gold square seal",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "a giant silhouette of the character fills the picture and holds its whole world inside its outline, the character itself appears small and fully detailed within that world, and a quiet deep-coloured field surrounds the silhouette",
+      "palette": "one deep dark ground colour with layered tints of a single hue and warm ivory-gold highlights"
     }
   ],
   "source": {

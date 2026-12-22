@@ -1,24 +1,14 @@
-# Art styles the masterwork strategy draws from: painterly, cinematic and ink
-# treatments that reward a large canvas. Definitions live in catalog.json; this
-# file is a pool like krea2.yaml, named by the strategy instead of the model.
+# Art directions the masterwork strategy draws from, matched to the creator's
+# reference collection: one committed hand-made medium, a way of composing and a
+# limited palette. Definitions live in catalog.json; this file is a pool like
+# krea2.yaml, named by the strategy instead of the model.
 enabled:
-- contemporary-ukiyo-e
-- rembrandt-painting
-- chiaroscuro
-- chinese-ink-drawing
-- wet-on-wet-watercolor-ink-painting
-- contemporary-oil-painting
-- impasto
-- atmospheric-matte-painting
-- cinematic-final-fantasy-3d-render
-- yoshitaka-amano-fine-art
-- victo-ngai-style
-- james-jean-style
-- dark-fantasy-illustration
-- contemporary-fantasy-art
-- kekai-kotaki-style
-- anato-finnstark-style
-- bastien-lecouffe-deharme-fantasy
-- cinematic_painterly
-- starry_thick_paint
+- crayon_storybook
+- daylight_sky_anime
+- sunlit_water_gouache
 - ink_hatch_mineral_wash
+- ink_gesture_blank_paper
+- splash_ink_surge
+- colour_ink_flourish
+- grainy_dusk_vista
+- silhouette_double_exposure
