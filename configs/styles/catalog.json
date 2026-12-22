@@ -5813,7 +5813,7 @@
         "原有角色風格"
       ],
       "previews": {},
-      "composition": "a tarot card layout: a thin ornamental gold border, one large planet or moon in the upper third, the character small and seated in the lower centre, and a plain ribbon banner left empty at the bottom",
+      "composition": "a tall tarot card layout: a thin ornamental gold border, one large planet or moon in the upper third, the character small and seated in the lower centre, and a plain ribbon banner left empty at the bottom",
       "palette": "deep navy and indigo with warm gold line work, one large amber or coral planet, and soft lilac highlights on the character",
       "motion": "in video, keep the gold border still while stars twinkle and the character makes one slow gesture",
       "avoid": "photographic textures, glossy 3D, crowded borders, readable text, logos, watermarks, interface overlays"
@@ -5993,8 +5993,8 @@
         "原有角色風格"
       ],
       "previews": {},
-      "composition": "the character is huge and close, cropped by the edges, while one swirling mass of water, wind or smoke winds around it from corner to corner and fills the whole surface",
-      "palette": "deep navy, ink black and ivory cream with one electric accent reserved for the eyes"
+      "composition": "the character is huge and close, cropped by the edges, while one swirling mass of its own element winds around it from corner to corner and fills the whole surface",
+      "palette": "ink black and ivory cream with one deep element colour and one electric accent reserved for the eyes"
     },
     {
       "id": "colour_ink_flourish",
@@ -6017,7 +6017,7 @@
         "原有角色風格"
       ],
       "previews": {},
-      "composition": "one vast calm sky takes most of the picture above a low horizon, the figures are small and seen from behind or far off, and a dark textured foreground edge holds the bottom",
+      "composition": "one vast glowing sky holding a single colossal thing takes most of the picture above a low horizon, the figures are small and seen from behind or far off, and a dark textured foreground edge holds the bottom",
       "palette": "a single warm atmosphere of apricot, rose and dusty blue with small bright reds and golds on the figures"
     },
     {
@@ -6029,8 +6029,104 @@
         "原有角色風格"
       ],
       "previews": {},
-      "composition": "a giant silhouette of the character fills the picture and holds its whole world inside its outline, the character itself appears small and fully detailed within that world, and a quiet deep-coloured field surrounds the silhouette",
+      "composition": "one giant faceless outline in the character's shape fills the picture like a window cut in a quiet deep-coloured field, a whole world is seen through it from top to bottom, and low in that world stands the only drawn character, small and complete",
       "palette": "one deep dark ground colour with layered tints of a single hue and warm ivory-gold highlights"
+    },
+    {
+      "id": "black_ground_element_rush",
+      "order": 313,
+      "name": "element rush on black",
+      "descriptor": "high-contrast key art on a pure black ground, slabs of opaque paint dragged with a ragged dry brush, torn ink edges, long white motion scratches and flying paint chips, crisp cel shading and a hard rim light cutting the character out of the dark",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "the character is gigantic and seen in three-quarter view with its whole face clear, cropped by the edge, looking into empty black, while everything behind its face tears away into ragged slabs of its own element that stream to the opposite edge from top to bottom",
+      "palette": "at least half of the picture stays deep black, and one burning element runs from near-white through full colour to dark"
+    },
+    {
+      "id": "one_hue_luminous_realm",
+      "order": 314,
+      "name": "luminous world in one hue",
+      "descriptor": "richly painted fantasy illustration with deep glowing atmosphere, layered darks with luminous edges, countless sparks and petals catching the light, finely painted rock, leaf and water",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "a colossal place towers over a small character that stands at the brightest point; huge dark forms frame both sides, light falls from far above or burns behind, and large glowing things crowd the dark foreground close to the eye",
+      "palette": "the whole world built from one single hue, from near-black to glowing near-white, with the character's own colours lit by it"
+    },
+    {
+      "id": "storm_eye_sky",
+      "order": 315,
+      "name": "monumental sky with the light behind",
+      "descriptor": "monumental painted sky illustration, heavy sculpted clouds with knife-edged light, fine engraved line texture inside the shadows, sweeping arcs of light and enormous depth",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "the sky turns or opens around one blazing light, the character hangs small and exactly in front of it, its force reaches every corner, and a tiny strip of land or sea at the very bottom gives the scale",
+      "palette": "dark massed tones around one blazing light source"
+    },
+    {
+      "id": "woodblock_element_coil",
+      "order": 316,
+      "name": "woodblock print with a coiling element",
+      "descriptor": "antique Japanese woodblock print on aged fibrous paper, swelling black key lines, flat ink areas with visible wood grain and hand-wiped gradation, curling stylised water, flame and leaves",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "one titanic coil of the character's element winds around it from the top edge to the bottom edge, and a landscape in pale ink recedes through the opening of the coil",
+      "palette": "aged tan paper with two or three deep mineral inks and solid black line"
+    },
+    {
+      "id": "pigment_eruption",
+      "order": 317,
+      "name": "eruption of pure pigment",
+      "descriptor": "explosive ink and gouache on bare white paper, hundreds of flung splinters, splats and dry-brush spikes of pure pigment radiating from one point, thick black brush accents and wet drips",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "the character is small at the bottom or in a lower corner with its whole body strained, and everything it holds bursts out of that point past the far edges, white-hot at the source, while the opposite corners stay bare paper",
+      "palette": "white paper, black ink and one element burning through three neighbouring hues"
+    },
+    {
+      "id": "poured_world_paper",
+      "order": 319,
+      "name": "a whole world pouring across paper",
+      "descriptor": "exquisitely fine storybook print on textured cream paper, delicate pen contour, flat gouache with grain, hundreds of tiny drawn things packed inside one flowing shape whose edge is sharp against the bare paper",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "the character is small in a lower corner and lets one everyday thing spill, unroll or open, and out of it a giant flowing shape packed with a complete miniature world climbs to the top edge; everything outside that shape is bare paper",
+      "palette": "cream paper, one rich family of colour inside the shape and one small warm accent"
+    },
+    {
+      "id": "mirror_still_water",
+      "order": 320,
+      "name": "mirror stillness",
+      "descriptor": "serene fine-grain picture with an immense smooth gradient sky, a razor-sharp horizon and a perfect water mirror",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "an immense empty sky fills the upper three quarters, one glowing, finely detailed thing stands on the low horizon with the tiny character beside it, and the dark water repeats both perfectly upside down",
+      "palette": "one deep night tone over nine tenths of the picture with one narrow band or point of warm glowing light"
+    },
+    {
+      "id": "backlit_garden_depth",
+      "order": 321,
+      "name": "backlit depth through leaves",
+      "descriptor": "luminous digital oil painting with broken confident brush marks, blazing backlight through leaves, blurred bright flowers close to the eye and dissolving haze behind",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "seen from inside the plants: huge blurred leaves or blossoms crowd the edges close to the eye, the character is caught in the lit middle with the sun directly behind it, and the ground falls away into pale haze",
+      "palette": "dark foreground, glowing middle and pale far distance"
     }
   ],
   "source": {

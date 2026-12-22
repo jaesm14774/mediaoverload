@@ -475,7 +475,7 @@ def build_masterwork(context: PlanningContext, goal: GoalRequest) -> ExecutionPl
     """One idea, several compositions, each rendered once at the large still canvas."""
     image_manifest = context.manifest_from_goal_constraints(
         goal,
-        "krea2_turbo_hires",
+        "krea2_turbo",
         constraint_keys=("image_workflow_name", "workflow_name"),
         allowed_media_types={"image"},
     )

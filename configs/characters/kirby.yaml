@@ -96,9 +96,10 @@ generation:
     # article excerpt 4-7 pages of 50-120 characters each.
     page_count: auto
     brand_label: CHARACTER NOTE
-  # Very high quality phone-format stills, never used for video, so the canvas
-  # is large from the first pass: krea2_turbo_hires composes at this size and
-  # delivers twice it (1792x2240, 1440x2560 and 1440x2880).
+  # Collector-grade phone-format stills, never used for video. Each is drawn once
+  # at its final size, so every brush mark is a real one: enlarging a smaller
+  # picture and repainting it broke washes and thin lines. About 4 MP peaks at
+  # 7.8 GB of an 8 GB card and takes under two minutes a picture.
   masterwork:
     canvas:
       mode: random
@@ -109,16 +110,16 @@ generation:
       profiles:
         portrait_4_5:
           aspect_ratio: "4:5"
-          width: 896
-          height: 1120
+          width: 1600
+          height: 2000
         portrait_9_16:
           aspect_ratio: "9:16"
-          width: 720
-          height: 1280
+          width: 1440
+          height: 2560
         portrait_1_2:
           aspect_ratio: "1:2"
-          width: 720
-          height: 1440
+          width: 1440
+          height: 2880
     art_pool: krea2_masterwork
   # Longvideo stories are generated from the current brief/news context. A
   # static meadow preset here silently replaced unrelated news prompts.

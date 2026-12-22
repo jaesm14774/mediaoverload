@@ -22,6 +22,7 @@ from agentic.assets.registry import AssetRegistry
 from agentic.runtime.creativity import RetryPolicy
 from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.planner import TaskPlanner
+from agentic.runtime.prompt_tasks.masterwork import validate_masterwork
 from agentic.runtime.registry import SkillRegistry, ToolRegistry
 from agentic.runtime.runner import WorkflowRunner
 from agentic.skills.agent_primitives import register_agent_primitive_skills
@@ -32,11 +33,18 @@ from provider_fakes import ScriptedLLMManager
 
 REPO = Path(__file__).resolve().parents[2]
 
-# A sparse picture in the manner of the creator's collection: one shape and a lot of bare paper.
+# A sparse picture in the manner of the creator's collection: one enormous shape and a lot of bare paper.
 SPARE_SCENE = (
-    "Kirby balances a ripe persimmon on its head and waves one small arm, smiling. A single black brush stem "
-    "curves from the ground beside its feet up to one broad leaf near the top edge. Everything else is open warm "
-    "paper. Black ink carries the lines and the persimmon gives the only orange."
+    "Kirby sits tiny at the bottom edge, balancing a round paper lantern on its head and leaning back to look up. One "
+    "colossal wet black brush stem climbs from beside its feet, bends across the full height and ends in a single "
+    "broad leaf that leaves the top corner, its dry bristle ends splitting into streaks. Light comes from the bare "
+    "paper itself, which stays open on both sides. Black ink carries everything and the lantern is the only orange."
+)
+
+# Pleasant, but too short to say what fills the picture, how big anything is and where the light comes from.
+CALM_SCENE = (
+    "Kirby sits beside a wooden bench in a garden and smiles at a small butterfly. A basket, two flower pots and a "
+    "watering can stand next to the path, and a few leaves lie on the ground."
 )
 
 BRIEF = "Kirby guards the last lantern while a storm rolls over an old mountain shrine"
@@ -75,8 +83,9 @@ def offered(payload):
     return [direction["id"] for direction in payload["constraints"]["art_directions"]]
 
 
-def writer_response(directions, scenes=SCENES, ideas=IDEAS, concept="One small guardian keeps the last light alive against the storm."):
+def writer_response(directions, scenes=SCENES, ideas=IDEAS, concept="One small guardian keeps the last light alive against the storm.", subject="paper lanterns"):
     return {
+        "subject": subject,
         "concept": concept,
         "takes": [
             {"direction": direction, "idea": idea, "scene": scene}
@@ -164,7 +173,7 @@ def planned(planner, payload):
 
 
 def test_user_given_the_kirby_config_when_masterwork_is_requested_then_it_is_a_large_phone_format_still():
-    """User Given the Kirby config, When a masterwork is requested on many runs, Then every run is a still with a 4:5, 9:16 or 1:2 canvas composed far larger than the video canvas and drawn by the 2x renderer, and every phone format comes up."""
+    """User Given the Kirby config, When a masterwork is requested on many runs, Then every run is a still with a 4:5, 9:16 or 1:2 canvas drawn once at a full phone screen's width, never enlarged from a smaller picture, and every phone format comes up."""
     formats = set()
     for seed in range(40):
         payload = payload_for(draw=seed)
@@ -176,9 +185,9 @@ def test_user_given_the_kirby_config_when_masterwork_is_requested_then_it_is_a_l
 
         assert payload["media_type"] == "masterwork"
         assert width * tall == height * wide
-        assert width >= 720 and height >= 1120
+        assert width >= 1024 and width * height >= 2_000_000
         assert (constraints["still_canvas_width"], constraints["still_canvas_height"]) == (width, height)
-        assert constraints["image_workflow_name"] == "krea2_turbo_hires"
+        assert constraints["image_workflow_name"] == "krea2_turbo"
         assert "youtube" not in constraints["platforms"]
 
     assert formats == {"4:5", "9:16", "1:2"}
@@ -198,6 +207,14 @@ def test_user_given_many_runs_when_art_directions_are_offered_then_each_run_has_
 
     assert len(offers) > 10
     assert set().union(*offers) == pool
+
+
+def test_user_given_the_styles_other_strategies_run_on_when_masterwork_draws_then_it_uses_only_directions_of_its_own():
+    """User Given the styles the running strategies already draw from, When masterwork offers art directions, Then none of them is one of those styles, so the two never change each other."""
+    running = set(StyleLibrary("krea2").profiles())
+
+    for seed in range(20):
+        assert running.isdisjoint(offered(payload_for(draw=seed)))
 
 
 def test_user_given_only_a_news_item_when_a_masterwork_goal_is_built_then_the_news_is_kept_as_inspiration_and_no_scene_is_prewritten():
@@ -229,7 +246,7 @@ def test_user_given_a_brief_when_masterwork_runs_then_every_take_is_rendered_lar
         # The medium leads the render prompt: it decides the picture more than any detail after it.
         assert request["prompt"].startswith(media_by_id[direction].rstrip(". "))
         assert (request["width"], request["height"]) == (constraints["canvas_width"], constraints["canvas_height"])
-        assert request["workflow_name"] == "krea2_turbo_hires"
+        assert request["workflow_name"] == "krea2_turbo"
         assert not any(other in request["prompt"] for other in SCENES if other != scene)
     media = collect_media_paths_from_run_result(result.to_dict())
     assert len(media) == len(SCENES) and all(Path(path).is_file() for path in media)
@@ -242,28 +259,38 @@ def test_user_given_a_brief_when_masterwork_runs_then_every_take_is_rendered_lar
         lambda d: writer_response(d, scenes=SCENES[:2]),
         with_scene(1, SCENES[0]),
         with_scene(0, "Kirby holds a lantern."),
+        with_scene(0, CALM_SCENE),
         with_scene(0, SCENES[0].replace("Kirby", "A hero")),
         with_scene(2, SCENES[2] + " Masterpiece, best quality, 8k."),
         with_scene(2, SCENES[2] + " No text anywhere."),
         lambda d: writer_response([d[0], d[0], d[1], d[2]]),
         lambda d: writer_response([d[0], d[1], d[2], "a-style-nobody-offered"]),
         lambda d: writer_response(d, ideas=("", *IDEAS[1:])),
+        lambda d: writer_response(d, subject=""),
+        lambda d: writer_response(d, subject="燈籠"),
+        with_scene(2, SCENES[2].replace("lantern", "candle")),
+        lambda d: writer_response(d, subject="ant"),
     ],
     ids=[
         "no-concept",
         "too-few-takes",
         "repeated-take",
         "thin-scene",
+        "pleasant-but-too-short",
         "hero-missing",
         "quality-slogan",
         "negative-sentence",
         "same-direction-twice",
         "direction-not-offered",
         "no-idea",
+        "no-subject",
+        "subject-not-in-english",
+        "one-take-without-the-subject",
+        "subject-only-inside-another-word",
     ],
 )
 def test_user_given_a_weak_or_samey_set_when_masterwork_runs_then_nothing_is_rendered(tmp_path, response):
-    """User Given a writer result that is thin, repeated, missing the hero, padded with quality slogans, negatively worded, without an idea, or staging two takes the same way, When masterwork runs, Then it fails and no image is rendered."""
+    """User Given a writer result that is thin, repeated, missing the hero, padded with quality slogans, negatively worded, without an idea, staging two takes the same way, or leaving the subject out of even one picture, When masterwork runs, Then it fails and no image is rendered."""
     payload = payload_for()
     planner, runner, provider = runtime(tmp_path, response(offered(payload)))
 
@@ -271,6 +298,23 @@ def test_user_given_a_weak_or_samey_set_when_masterwork_runs_then_nothing_is_ren
 
     assert result.status != "success"
     assert provider.payloads == []
+
+
+@pytest.mark.parametrize(
+    ("subject", "word"),
+    [("paper lanterns (hung at festivals)", "lantern"), ("Paper Lantern.", "lantern"), ("maple leaves", "leaf"), ("sugar candies", "candy")],
+    ids=["explained", "singular", "leaf-and-leaves", "candy-and-candies"],
+)
+def test_user_given_a_subject_named_in_another_form_when_every_picture_shows_it_then_the_set_is_rendered(tmp_path, subject, word):
+    """User Given a subject written in the plural, with an explanation or with punctuation, When every scene shows it under its everyday name, Then the set is accepted and rendered."""
+    payload = payload_for()
+    scenes = tuple(scene.replace("lantern", word) for scene in SCENES)
+    planner, runner, provider = runtime(tmp_path, writer_response(offered(payload), scenes=scenes, subject=subject))
+
+    result = runner.run(planned(planner, payload))
+
+    assert result.status == "success", result.to_dict()
+    assert len(provider.payloads) == 4
 
 
 def test_user_given_a_cute_and_sparse_scene_on_open_paper_when_masterwork_runs_then_it_is_rendered(tmp_path):
@@ -296,6 +340,34 @@ def test_user_given_offered_art_directions_when_the_writer_is_briefed_then_it_ca
         assert direction["id"] in briefing
         assert direction["composition"] in briefing
         assert direction["palette"] in briefing
+
+
+@pytest.mark.parametrize("draw", [3, 4, 5, 6])
+def test_user_given_a_tall_canvas_when_the_writer_is_briefed_then_it_knows_the_shape_it_has_to_fill(tmp_path, draw):
+    """User Given the canvas drawn for a run, When the writer is briefed, Then it is told that shape, so the picture is composed for its full height instead of leaving part of it empty by accident."""
+    payload = payload_for(draw=draw)
+    planner, runner, provider = runtime(tmp_path, writer_response(offered(payload)[:4]))
+
+    runner.run(planned(planner, payload))
+
+    briefing = provider.writer.requests[0]["messages"][-1]["content"]
+    assert payload["constraints"]["canvas_aspect_ratio"] in briefing
+
+
+def test_user_given_a_character_without_mouth_or_feet_when_a_scene_names_a_colour_or_place_then_only_real_actions_are_refused():
+    """User Given a character without a mouth or feet, When a scene mentions a yellow light or a walkway, Then it is accepted, and it is still refused when the character yells or walks."""
+    rules = {"character": "Kirby", "take_count": 4, "lacks": ("mouth", "feet"), "offered": ("a", "b", "c", "d")}
+
+    def answer(extra):
+        scenes = [scene.replace("at the foot of", "below") for scene in SCENES]
+        return writer_response(list("abcd"), scenes=[f"{scenes[0]} {extra}", *scenes[1:]])
+
+    accepted = validate_masterwork(answer("A yellow glow lies along the stone walkway."), **rules)
+
+    assert len(accepted["takes"]) == 4
+    for action in ("It yells into the wind.", "It walks up the stair."):
+        with pytest.raises(ValueError, match="the character has no"):
+            validate_masterwork(answer(action), **rules)
 
 
 def test_user_given_the_masterwork_art_pool_when_any_direction_is_drawn_then_it_says_how_to_compose_and_colour():

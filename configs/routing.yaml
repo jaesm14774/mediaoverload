@@ -62,10 +62,10 @@ routing:
     series_carousel:
       image_workflow_name:
         - krea2_turbo
-    # Large phone-format stills: always the two-pass renderer, which delivers 2x the composed canvas.
+    # Large phone-format stills, drawn in one pass at their final size.
     masterwork:
       image_workflow_name:
-        - krea2_turbo_hires
+        - krea2_turbo
     text2img:
       image_workflow_name:
         - krea2_turbo
@@ -397,7 +397,7 @@ routing:
       story_card:
         image_workflow_name: "Required text-to-image stage that renders one small vignette per page of the resolved selected character beside that page's own object or action; Pillow dissolves each into cream paper and sets the exact text."
       masterwork:
-        image_workflow_name: "Required two-pass text-to-image stage that composes each take on the large 4:5, 9:16 or 1:2 canvas and delivers it at twice that size; the pictures are final stills, never video conditioning."
+        image_workflow_name: "Required text-to-image stage that draws each take once at the final size of the large 4:5, 9:16 or 1:2 canvas; the pictures are final stills, never video conditioning."
       series_carousel:
         image_workflow_name: "Required text-to-image stage that renders one page per cast member from one fixed scene with a single seed; only the character differs between pages, so the pages read as one set."
       text2img:
@@ -513,7 +513,7 @@ routing:
           - "Use serial story and episode planning, accepted assets for continuity, per-segment review, and publication approval."
           - "Do not add episode numbers or topic headings to public captions."
       masterwork:
-        summary: "超高品質的手機直式靜態圖（4:5、9:16 或 1:2）：LLM 把一個點子寫成四種不同構圖的場景，每張依素材挑一種不同的手作呈現方式，在大畫布上構圖後放大重繪；不產生影片。"
+        summary: "超高品質的手機直式靜態圖（4:5、9:16 或 1:2）：LLM 先定出大家一聽到題材就想到的東西，讓它撐滿每一張，寫成四個不同畫面方向的場景，直接以成品尺寸作畫；不產生影片。"
         best_for:
           - "需求是超高品質、高畫質大圖、手機桌布或收藏級插畫。"
           - "重點是畫面本身的完成度，而不是貼圖或劇情文字。"
@@ -521,7 +521,7 @@ routing:
           - "需求是表情貼圖、多角色系列、故事字卡或任何影片。"
         hard_rules:
           - "畫布固定為角色設定中的大尺寸 4:5、9:16 或 1:2，不使用影片畫布；畫面方向只從 configs/styles/krea2_masterwork.yaml 抽。"
-          - "四張各用不同的畫面方向與點子；寫手輸出的方向重複、場景太短或重複、用品質口號或否定句時直接失敗，不使用寫死的場景。"
+          - "四張各用不同的畫面方向與點子；寫手輸出的方向重複、有一張沒寫到主題、場景太短或重複、用品質口號或否定句時直接失敗，不使用寫死的場景。"
       series_carousel:
         summary: "固定模板系列輪播：LLM 只寫一次場景（鏡頭、道具位置、角色位置與大小都寫死，角色處留一個 {character} 空格），同一個種子畫出同一個群組的多位角色，每頁只有角色不同，看起來就是一整套。不產生影片。"
         best_for:

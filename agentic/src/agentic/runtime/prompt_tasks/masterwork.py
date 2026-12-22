@@ -22,20 +22,24 @@ from agentic.runtime.prompting import (
     visual_style_profile_direction,
 )
 
-MIN_SCENE_WORDS = 35
+MIN_SCENE_WORDS = 55
 _SLOGANS = re.compile(
     r"\b(?:masterpiece|best quality|[48]k|ultra[- ]?detailed|hyper[- ]?detailed|award[- ]winning|trending on)\b",
     re.IGNORECASE,
 )
+# Singular and plural of one noun share what is left when these endings go ("leaf" and "leaves").
+_NUMBER_ENDING = re.compile(r"(?<=\w{3})(?:ies|ves|es|s|y|fe|f)$")
 # The renderer ignores negative prompts and draws the words that follow an exclusion.
 _EXCLUSION = re.compile(r"(?:^|[.!?;]\s+)(?:no|without|never|avoid|do not|don't)\b", re.IGNORECASE)
 
 SYSTEM_PROMPT = (
-    "You are the art director of a collector-grade illustration that people keep as their phone wallpaper. You turn "
-    "one idea into finished still pictures: one clear subject, one strong shape, a limited palette, a hand-made "
-    "surface and room to breathe. Restraint beats clutter. Every subject asks for its own presentation, so no two "
-    "pictures are built the same way. The character stays itself, its face clean and instantly recognisable, and charm "
-    "is welcome when it comes from the moment."
+    "You are the art director of a collector's poster series: pictures that stop a thumb mid-scroll and stay on a phone "
+    "as its wallpaper for a year. Every picture is one overwhelming idea: the very thing it is about, grown past all "
+    "reason, fills the tall picture and dwarfs everything else, it is caught at its peak, and one light decides what "
+    "blazes and what stays dark or bare. Awe comes from force, from scale or from absolute stillness, and each picture "
+    "commits fully to one of them. Two failures go in the bin: a grand picture nobody can connect to its subject, and a "
+    "character sitting or standing beside ordinary things. The character stays itself, instantly recognisable, lit by "
+    "the same light and touched by the same marks as the world around it."
 )
 
 
@@ -47,6 +51,11 @@ def validate_masterwork(
     concept = clean_text(payload.get("concept"))
     if not concept:
         raise ValueError("The masterwork needs a concept sentence.")
+    subject = clean_text(payload.get("subject"))
+    name = re.findall(r"[a-z]+", subject.partition("(")[0].casefold())
+    if not name:
+        raise ValueError("The masterwork needs the plain English name of the subject that every take shows.")
+    shows_subject = re.compile(rf"\b{_NUMBER_ENDING.sub('', name[-1])}", re.IGNORECASE)
     takes = payload.get("takes")
     if not isinstance(takes, list) or len(takes) != take_count:
         raise ValueError(f"The masterwork needs exactly {take_count} takes.")
@@ -64,6 +73,8 @@ def validate_masterwork(
             raise ValueError(f"{where} needs a richly described scene of at least {MIN_SCENE_WORDS} words.")
         if character.casefold() not in scene.casefold():
             raise ValueError(f"{where} must name {character}.")
+        if not shows_subject.search(scene):
+            raise ValueError(f"{where} must show the subject, {subject}, and call it by that name.")
         for pattern, problem in (
             (_SLOGANS, "a quality slogan draws nothing"),
             (_EXCLUSION, "the renderer draws the words after an exclusion, so say what the picture does show"),
@@ -78,7 +89,7 @@ def validate_masterwork(
     if len({take["direction"] for take in staged}) < min(take_count, len(offered)):
         raise ValueError("Every take needs its own art direction.")
     reject_missing_features({f"take {number}": scene for number, scene in enumerate(scenes, start=1)}, lacks)
-    return {"concept": concept, "takes": staged}
+    return {"subject": subject, "concept": concept, "takes": staged}
 
 
 @scoped_model_sequence
@@ -100,6 +111,7 @@ def build_masterwork(client: PromptClient, goal: GoalRequest, take_count: int) -
     news = goal.constraints.get("news_context") or {}
     article = {key: clean_text(news.get(key))[:1500] for key in ("title", "keyword", "content")}
     brief = clean_text(goal.prompt)
+    width, height, ratio = (goal.constraints.get(f"canvas_{key}") for key in ("width", "height", "aspect_ratio"))
     user_prompt = "\n".join(
         line
         for line in (
@@ -111,28 +123,47 @@ def build_masterwork(client: PromptClient, goal: GoalRequest, take_count: int) -
                 if article["title"]
                 else ""
             ),
-            "" if brief or article["title"] else "There is no brief: pick a subject from this character's world that is worth keeping as a picture.",
+            "" if brief or article["title"] else "There is no brief: the subject is a thing of your choice from this character's world.",
             season_theme_clause(news) if article["title"] else "",
             "Art directions on offer for this set:",
             *offers,
-            *anatomy_rule_lines(lacks, "concept and scene"),
-            "Start from the subject itself: what the things in the brief or news are made of, how they move, how big "
-            "they are and where they belong. Let that decide how each picture is presented.",
+            *anatomy_rule_lines(lacks, "scene"),
+            "subject: the plain name, three words at most, of the one thing people in Taiwan picture at once when they hear "
+            "the brief or the news. A festival or a day of the year stands for its own food, object or custom, never for the "
+            "weather or the date. News about people, an organisation or numbers stands for the object, food or place in it.",
+            "Every take is a picture of that subject, and a stranger recognises it before anything else. The subject is the "
+            "dominant thing: grown impossibly large, heaped beyond counting, or become the place the character is in. It is "
+            "shown the way people meet it in life, together with what it is always served, kept, worn or used with, and that "
+            "is large and clear too. It keeps its true shape and its true colours; the palette of the direction goes to the "
+            "light, the ground and the surroundings. Sky, weather and landscape are only its setting. Where a direction is "
+            "composed around a sky, a wave, a coil, a glow or a world, the subject is what that is made of or what stands in "
+            "its place.",
+            "The character does with the subject what people really do with it, or what this character's own nature makes of "
+            "it: a different deed in every take, with the ability it is famous for in one take at most. Where the two are "
+            "alike in colour or shape, the light, the ground or a clear gap sets the character apart.",
             "concept: one English sentence naming what the set is about.",
             f"takes: exactly {take_count}, unrelated visual ideas about that subject, each staged in a different art "
-            "direction from the list. From take to take change the distance, where the character sits, how the eye "
-            "travels, how full the picture is and what kind of picture it is.",
+            "direction from the list. In at least one take the character is gigantic and cropped by the edges; in at least one "
+            "it is tiny against something colossal. Its face is seen in all takes but one.",
             "direction: the id of the art direction that suits this take's idea best.",
-            "idea: one English sentence saying the visual idea this take is built on and why the subject suggests it. "
-            "The composition listed for a direction is how it usually works; bend it whenever the idea asks.",
-            f"scene: 40 to 110 English words describing one frozen instant, naming {character} once: what the character "
-            "does with its face and body; how the idea appears and where it sits in the picture; what fills the rest, "
-            "bare open paper or sky said outright, or a place; one dominant colour with at most two accents; and what "
-            "the medium's marks or light visibly do. Leave out anything the picture does not need.",
+            "idea: one English sentence naming the one thing that fills the picture, what the character is doing with it, "
+            "and what makes someone who knows this character catch their breath. Keep the way the direction is composed: it "
+            "is proven, and the idea supplies what fills it.",
+            f"scene: 70 to 110 English words describing one frozen instant, naming {character} once. Write in concrete "
+            "nouns a painter can draw at once, each with its kind, material and colour; a force is shown as the real thing "
+            "it moves, never as energy or power. In this order: the character, its size and the single spot of the frame its "
+            "body takes, the side it is seen from and the one action its whole body performs on the subject; then the subject, called by its name "
+            "and described by shape, colour, surface and what it comes in, so that a painter who never heard of it draws it "
+            "right; it gets the most words and at least half of the picture, from which edge to which edge it runs, and "
+            "the small details on it that reward a close look; then what else that one place holds, large and close to the eye or tiny and far off for scale; then exactly where the light stands, "
+            "what it turns white-hot and what it leaves dark, with the few colours of the picture by name.",
+            "The action has to read from the pose and from what happens around the character, because small facial "
+            "features disappear at this scale.",
+            f"Canvas: {width}x{height}, a tall {ratio} phone picture; the dominant thing uses its full height.",
             "Every sentence says what is visible. Exclusions are rejected: no sentence may start with No, Without, Never, "
             "Avoid or Do not. Signs, screens and banners appear as abstract shapes. Quality slogans (masterpiece, best "
-            "quality, 8k, ultra detailed, award winning) are rejected. The art direction's medium and the picture's "
-            "shape are added elsewhere, so the scene names neither.",
+            "quality, 8k, ultra detailed, award winning) are rejected. The art direction's medium is added elsewhere, so the "
+            "scene does not name it.",
         )
         if line
     )
@@ -144,6 +175,7 @@ def build_masterwork(client: PromptClient, goal: GoalRequest, take_count: int) -
         schema={
             "type": "object",
             "properties": {
+                "subject": {"type": "string"},
                 "concept": {"type": "string"},
                 "takes": {
                     "type": "array",
@@ -154,7 +186,7 @@ def build_masterwork(client: PromptClient, goal: GoalRequest, take_count: int) -
                     },
                 },
             },
-            "required": ["concept", "takes"],
+            "required": ["subject", "concept", "takes"],
         },
         validate_response=lambda value: validate_masterwork(
             value, character=character, take_count=take_count, lacks=lacks, offered=tuple(directions)
@@ -178,5 +210,11 @@ def build_masterwork(client: PromptClient, goal: GoalRequest, take_count: int) -
             }
         )
     return client.mark_payload(
-        {"concept": payload["concept"], "prompt_sets": prompt_sets, "news_context": dict(news), "negative_prompt": ""}
+        {
+            "subject": payload["subject"],
+            "concept": payload["concept"],
+            "prompt_sets": prompt_sets,
+            "news_context": dict(news),
+            "negative_prompt": "",
+        }
     )

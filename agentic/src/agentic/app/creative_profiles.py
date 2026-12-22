@@ -53,7 +53,7 @@ def resolve_creative_profile(
 
 # How many art directions a run offers a writer that stages every picture itself. A fresh subset each run
 # keeps the writer from falling back on the same favourites.
-ART_DIRECTIONS_OFFERED = 8
+ART_DIRECTIONS_OFFERED = 6
 
 
 def resolve_art_recipe(recipe: dict[str, Any], *, rng: random.Random | None = None) -> dict[str, Any]:

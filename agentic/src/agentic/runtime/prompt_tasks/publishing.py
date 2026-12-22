@@ -70,8 +70,8 @@ Editorial shape:
   genuine discussion. Do not append generic "What do you think?", "comment below",
   "like and share", or follow-for-more bait.
 - Match the language of the supplied article when present. For Traditional Chinese
-  sources, write natural Taiwan Traditional Chinese. Do not let an English visual
-  prompt change the article's language.
+  sources, and whenever no article is supplied, write natural Taiwan Traditional
+  Chinese. An English visual prompt never changes the language of the post.
 - Do not add headings or labels such as Caption:, Hashtags:, Main Content:,
   Draft Post:, Platforms:, or Strategy:. Do not wrap the whole post in quotes.
   Use emojis only when they fit the subject and improve readability.
