@@ -336,6 +336,7 @@ def _build_publish_story_context(
         f"News headline: {str(news.get('title') or trace.get('source_title') or '').strip()}",
         f"News visual translation: {str(trace.get('visual_translation') or '').strip()}",
         f"News visual anchors: {', '.join(str(item).strip() for item in trace.get('visual_anchors', []) if str(item).strip())}",
+        f"Story anchors (article quote -> what the story drew from it): {str(storyboard.get('inspiration') or '').strip()}",
         "Write publish copy about the rendered video. Do not paste the full production prompt or unrelated news text.",
     ]
     return "\n".join(line for line in lines if line.split(": ", 1)[-1].strip())

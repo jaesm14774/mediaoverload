@@ -16,6 +16,7 @@
 - [minimax_h3_prompting.md](minimax_h3_prompting.md)：H3 提示契約
 - [news-selection.md](news-selection.md)：新聞怎麼抽、熱門事件分群與節慶主題
 - [serial-video.md](serial-video.md)：連載短片的狀態、審核與 MySQL
+- [native-h3-story.md](native-h3-story.md)：原生故事片策略（能力造成轉折、結尾留下改變）與舊版為何沒有記憶點
 - [news-fusion-story.md](news-fusion-story.md)：新聞融合故事策略
 - [real-world-intruder.md](real-world-intruder.md)：誤闖真實世界策略
 - [native-h3-notebook.md](native-h3-notebook.md)：`--notebook` 把原生故事片做成手帳影片與角色破框

@@ -81,8 +81,8 @@ class NativeH3StoryService:
             replayable_loop=replayable_loop,
         )
         storyboard = self.storyboard_merger(resolved_base_storyboard, payload["story"])
-        # The merge keeps only template fields; a loop's news anchors travel on with the story.
-        for key in ("source_anchors", "inspiration", "loop_reason"):
+        # The merge keeps only template fields; the news anchors and the story's locked-camera mark travel on with it.
+        for key in ("source_anchors", "inspiration", "loop_reason", "twist_story"):
             if payload["story"].get(key):
                 storyboard[key] = payload["story"][key]
         return storyboard, payload

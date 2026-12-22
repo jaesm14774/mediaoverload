@@ -57,11 +57,15 @@ GENERATION_STRATEGIES = {
     ),
     # Strategy selection dispatches this route to the serial application flow.
     "serial_video": GenerationStrategy("long_video", ()),
+    # The article is a springboard for one story the character causes with its own ability, so like the loop it
+    # takes a light random pick of everyday news: a story needs a drawable thing to happen to.
     "native_h3_story": GenerationStrategy(
         "native_h3_story",
         ("video_workflow_name", "image_workflow_name"),
         news_grounded=True,
         native_story=True,
+        news_random_inspiration=True,
+        news_categories=LOOP_NEWS_CATEGORIES,
     ),
     "native_h3_t2v_story": GenerationStrategy(
         "native_h3_t2v_story",

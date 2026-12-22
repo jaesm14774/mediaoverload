@@ -46,6 +46,20 @@ LOOP_MOTION_DIRECTION = (
     f"its back. {_NO_WRITING} Ground the action in the character identity."
 )
 
+# A news story is the loop's want -> pushback -> turn gag without the reset: the ability's turn leaves a lasting change, so
+# the props and the thing the story names may change, and the place and the look still never do.
+STORY_MOTION_DIRECTION = (
+    "Make the clip a lively, charming, readable story with one clear turn. The camera stays locked, with no push-in, pan, "
+    "orbit, or cut, and the speed comes from the character's fast, big movement. The place, the background, and the "
+    "illustrated look stay exactly the opening frame's for the whole clip, with the same colors, line quality, and painted "
+    "surfaces; only the character and the props and the lasting change that the story names change. Props stay lifeless "
+    "objects that move only when something pushes them or the character's ability acts on them; no prop comes alive or "
+    "changes its expression. The character is in constant, energetic motion for the whole clip with no still pause, and "
+    f"props and the scene's existing elements respond on every beat. {FEELING_IN_THE_BODY} The character keeps facing the "
+    "camera and moves up, down, and side to side, never toward or away from the camera, so it never shrinks into the "
+    f"distance or turns its back. {_NO_WRITING} Ground the action in the character identity."
+)
+
 VIDEO_MOTION_DIRECTION_MARKER = "Video action and camera direction:"
 VIDEO_OPENING_FRAME_DIRECTION = (
     "When the brief requests a contemplative still composition, preserve it. For a character-led video, depict the split "

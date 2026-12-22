@@ -7,17 +7,15 @@ from types import SimpleNamespace
 
 from agentic.app.character_payload import build_goal_payload_from_character_config
 from agentic.character_anatomy import anatomy_canon
-from agentic.video_directing import LOOP_MOTION_DIRECTION
+from agentic.video_directing import LOOP_MOTION_DIRECTION, STORY_MOTION_DIRECTION
 from character_workflow_helpers import make_character_workflow_request
 from agentic.app.main import build_runtime
 from agentic.runtime.llm_engine import LLMPromptEngine
-from provider_fakes import ScriptedLLMManager
 from agentic.runtime.llm_client import PromptGenerationError
 from agentic.runtime.contracts import RunState
 from agentic.skills.agent_primitives import AgentMediaSkills
 from agentic.skills.longvideo import LongVideoSkills
 from agentic.storyboard import (
-    format_native_h3_keyframe_prompt,
     format_native_h3_prompt,
     load_storyboard,
     merge_native_h3_storyboard,
@@ -215,25 +213,6 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         self.assertEqual(result.outputs["first_frame_path"], str(opening_path))
         self.assertEqual(result.outputs["regenerated_count"], 0)
 
-    def test_native_h3_story_is_generated_from_news_and_replaces_fixed_plot(self) -> None:
-        base_storyboard = load_storyboard(self.repo_root / 'configs/storyboards/native_h3_15s.yaml')
-        generated_story = {'name': 'Kirby and the Lantern Current', 'base_prompt': 'Kirby is the only protagonist in a moonlit canal city where floating lanterns drift against the tide.', 'opening_keyframe_prompt': 'Opening frame: Kirby stands on a canal bridge as one runaway lantern pulls a ribbon of light into a whirlpool below.', 'ending_keyframe_prompt': 'Ending frame: Kirby rests beside the calm canal while the rescued lanterns form a warm constellation above the water.', 'negative_prompt': 'humans, extra characters, duplicate Kirby, text, watermark, hard cut, identity drift', 'news_trace': {'contract_version': 2, 'source_title': 'city lantern outage paraphrased by provider', 'source_concepts': ['lantern'], 'visual_translation': 'The outage becomes a runaway city lantern pulled toward a canal whirlpool.', 'news_mechanism': 'the runaway lantern is pulled toward the canal whirlpool', 'news_consequence': 'the lantern rises above the canals after the current reverses', 'visual_anchors': ['lantern', 'whirlpool', 'canals'], 'anchor_roles': ['context', 'mechanism', 'consequence'], 'integration': 'Kirby protects the lantern while the outage makes the lantern the urgent mission.'}, 'story_spine': {'premise': "A sudden current is dragging the city's guiding lanterns into a dark canal whirlpool.", 'objective': 'Kirby must redirect the runaway lantern before the city loses its safe path home.', 'obstacle': 'The current is accelerating and the lantern cable is about to snap.', 'stakes': 'Without the lantern, the canal city will be swallowed by darkness.', 'emotional_arc': 'curiosity becomes urgency, courage, and relief', 'climax': 'Kirby anchors the lantern against the current and sends its light back across the canals.', 'resolution': 'The lanterns settle into a warm constellation and the canal becomes safe again.'}, 'world': {'setting': 'a moonlit canal city with narrow bridges and reflective water', 'visual_language': 'indigo night, amber lantern light, soft watercolor anime edges', 'continuity_rules': ['The same canal bridge and lantern cable remain visible across the story.', 'The current always pulls from screen left toward the whirlpool on screen right.']}, 'native_audio': 'water rush, cable tension, quick footsteps, one bright lantern chime, then calm night ambience', 'native_shots': [{'time': '0-4s', 'title': 'Hook - the lantern is pulled away', 'action': 'A lantern tears loose and drags light toward the whirlpool while Kirby reaches for its cable.', 'camera': 'Wide bridge reveal pushing into Kirby and the moving lantern.', 'state_change': "Kirby understands the lantern is the city's only safe guide and commits to stopping it."}, {'time': '4-10s', 'title': 'Escalation - anchor the current', 'action': 'Kirby slides along the wet bridge and wraps the cable around a post as the current pulls harder.', 'camera': 'Smooth side track with the cable and whirlpool kept in the same geography.', 'state_change': 'The cable holds for a moment, but the bridge begins to crack under the force.'}, {'time': '10-15s', 'title': 'Payoff - light returns', 'action': 'Kirby releases a burst of warm light through the cable, the current reverses, and the lantern rises above the canals.', 'camera': 'Follow the light upward, then settle into a calm wide ending frame.', 'state_change': 'The lanterns form a safe constellation and the original danger is visibly resolved.'}]}
-        engine = LLMPromptEngine(mode='llm', manager=ScriptedLLMManager([{'story': generated_story, 'creative_seed': 'lantern-current', 'source': 'native_h3_llm'}], repeat_last=True))
-        result = engine.generate_native_h3_storyboard(character='Kirby', style='polished 2D anime', duration_seconds=15, base_storyboard=base_storyboard, news_context={'title': 'city lantern outage', 'keyword': 'canal safety'})
-        merged = merge_native_h3_storyboard(base_storyboard, result['story'])
-        prompt = format_native_h3_prompt(merged, style='polished 2D anime', duration_seconds=15)
-        self.assertIn('lantern', prompt.lower())
-        self.assertNotIn('golden star seed', prompt.lower())
-        self.assertNotIn('dark sky rift', prompt.lower())
-
-    def test_user_given_readable_text_visual_when_native_h3_story_is_generated_then_story_is_not_rejected(self) -> None:
-        """User: Given a story mentions a readable document, When Native H3 prepares its render data, Then that creative detail does not block generation."""
-        storyboard = load_storyboard(self.repo_root / 'configs/storyboards/native_h3_15s.yaml')
-        invalid_story = {'base_prompt': 'Kirby reaches for a glowing document covered in financial symbols.', 'native_shots': [{'time': '0-4s', 'action': 'Kirby runs toward the loose lantern.'}, {'time': '4-10s', 'action': 'Kirby catches the lantern cable.'}, {'time': '10-15s', 'action': 'Kirby anchors the lantern safely.'}]}
-        engine = LLMPromptEngine(mode='llm', manager=ScriptedLLMManager([{'story': invalid_story, 'creative_seed': 'lantern-current', 'source': 'native_h3_llm'}], repeat_last=True))
-        result = engine.generate_native_h3_storyboard(character='Kirby', style='polished 2D anime', duration_seconds=15, base_storyboard=storyboard, news_context={'title': 'city lantern outage', 'keyword': 'canal safety'})
-        self.assertIn('document', result['story']['base_prompt'])
-
     LOOP_ARTICLE = {
         "title": "Harbor lighthouse reopens after a long repair",
         "keyword": "lighthouse",
@@ -264,8 +243,17 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         "inspiration": "The turning lamp became a shutter that swings Kirby back and forth.",
     }
 
-    def _prepare_loop(self, answers: list[dict], *, character: str = "Kirby", role: str = "") -> tuple[object, list[str]]:
-        """Prepare a loop story whose writer answers in turn; returns the result and the prompts it was given."""
+    def _prepare_loop(
+        self,
+        answers: list[dict],
+        *,
+        character: str = "Kirby",
+        role: str = "",
+        ability: str = "",
+        media_type: str = "native_h3_loop_story",
+        duration: int = 10,
+    ) -> tuple[object, list[str]]:
+        """Prepare a native story whose writer answers in turn; returns the result and the prompts it was given."""
         article = self.LOOP_ARTICLE
         prompts: list[str] = []
         queue = list(answers)
@@ -302,17 +290,23 @@ class NativeH3StoryPlanTests(unittest.TestCase):
             story_service=NativeH3StoryService(llm_engine=engine, news_service=OneArticle()),
         )
         constraints: dict = {"character": character, "news_context": {}}
-        if role:
+        if role or ability:
             constraints["subject_context"] = {
                 "mode": "single",
-                "subjects": [{"role": "primary", "name": character, "profile": {"role_description": role}}],
+                "subjects": [
+                    {
+                        "role": "primary",
+                        "name": character,
+                        "profile": {"role_description": role, **({"ability": ability} if ability else {})},
+                    }
+                ],
             }
         context = SimpleNamespace(
             plan=SimpleNamespace(
                 goal=SimpleNamespace(
                     prompt="",
-                    media_type="native_h3_loop_story",
-                    duration_seconds=10,
+                    media_type=media_type,
+                    duration_seconds=duration,
                     style="hand-drawn paper storybook animation",
                     constraints=constraints,
                 )
@@ -320,7 +314,7 @@ class NativeH3StoryPlanTests(unittest.TestCase):
             node=SimpleNamespace(
                 inputs={
                     "storyboard_path": str(self.repo_root / "configs/storyboards/native_h3_15s.yaml"),
-                    "duration_seconds": 10,
+                    "duration_seconds": duration,
                     "style": "hand-drawn paper storybook animation",
                     "render_mode": "image_to_video",
                 }
@@ -453,77 +447,6 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         self.assertEqual(prompts[0].count(self.MOUTHLESS.rstrip(".")), 1)
 
 
-    def test_user_given_news_when_editorial_rewrite_fails_then_renderable_draft_is_preserved(self) -> None:
-        """User Given source planning and a draft missing drawable world details When the optional editorial rewrite fails Then the draft keeps its source, setting, and selected style for the keyframe."""
-        draft_story = {
-            "story": {
-                "title": "Kirby's Reusable Star",
-                "native_shots": [
-                    {"time": "0-4s", "action": "Kirby cups one reusable star."},
-                    {"time": "4-10s", "action": "The star helps Kirby twice and passes its effect to a second star."},
-                    {"time": "10-15s", "action": "Kirby blinks at the two stars and gives a delighted little bounce."},
-                ],
-                "gag_card": {
-                    "expectation": "The stars solve a tiny task.",
-                    "physical_escalation": "The star is used twice.",
-                    "surprising_harmless_reversal": "The stars line up neatly.",
-                    "held_expressive_reaction": "Kirby smiles.",
-                },
-            }
-        }
-
-        class RewriteUnavailableModel:
-            last_success_model = "local-contract-model"
-
-            def __init__(self) -> None:
-                self.responses = [
-                    json.dumps({
-                        "news_trace": {"source_fact": "Existing Gems remain usable until the automatic conversion date; Skills provide similar reusable task instructions."},
-                        "recommended_scene": {
-                            "payoff_kind": "curiosity",
-                            "character_desire": "Kirby wants to keep one tiny task handy.",
-                            "source_prop": "one reusable star",
-                            "prop_rule": "The same star repeats one helpful action.",
-                            "hook": "Kirby finds one star.",
-                            "escalation": "Kirby calls it again.",
-                            "payoff": "The star remains ready for another use.",
-                            "emotional_shift": "curiosity becomes calm delight",
-                            "held_reaction": "Kirby smiles with relief.",
-                            "emotion": "curiosity",
-                            "why_this_fits": "The article describes reusable instructions.",
-                        },
-                    }),
-                    json.dumps(draft_story),
-                ]
-
-            def chat_completion(self, *, messages: list[dict[str, object]], **_options: object) -> str:
-                if self.responses:
-                    return self.responses.pop(0)
-                raise RuntimeError("revision provider unavailable")
-
-        model = RewriteUnavailableModel()
-        engine = LLMPromptEngine(
-            mode="llm",
-            manager=SimpleNamespace(text_model=model, vision_model=model),
-        )
-        result = engine.generate_native_h3_storyboard(
-            character="Kirby",
-            subject_context={"character_profile": {"role_description": "A round pink hero who inhales and copies abilities."}},
-            style="warm storybook",
-            duration_seconds=15,
-            base_storyboard=load_storyboard(self.repo_root / "configs/storyboards/native_h3_15s.yaml"),
-            news_context={"title": "Existing Gems convert into Skills", "keyword": "reusable instructions"},
-        )
-
-        self.assertEqual(result["news_story_revision"], "draft_preserved")
-        self.assertEqual(
-            result["story"]["native_shots"][-1]["action"],
-            draft_story["story"]["native_shots"][-1]["action"],
-        )
-        self.assertTrue(result["story"]["world"]["setting"].strip())
-        self.assertTrue(result["story"]["world"]["visual_language"].strip())
-        format_native_h3_keyframe_prompt(result["story"], style="warm storybook", frame="ending")
-
     def test_user_given_model_visible_action_fields_when_story_is_merged_then_actions_and_effects_reach_render_prompt(self) -> None:
         """User Given the story model returns visible-action field names When its shots are merged Then the same actions and effects remain available to the render prompt."""
         base_storyboard = load_storyboard(self.repo_root / "configs/storyboards/native_h3_15s.yaml")
@@ -563,6 +486,162 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         render_prompt = format_native_h3_prompt(merged, duration_seconds=15)
         self.assertIn(visible_action, render_prompt)
         self.assertIn(visible_effect, render_prompt)
+
+    # A news story is a springboard story: the character wants something from a thing the article names, its own
+    # ability turns the story, and the clip ends differently from how it began (the loop is the one that resets).
+    STORY_ABILITY = "Inhale: pulls objects and light toward it and can spit them back out as a compact shape."
+    GOOD_STORY = {
+        "story": {
+            "title": "The Beam Swallower",
+            "news_material": "the lighthouse lamp",
+            "ability": "Kirby inhales a thing and spits it back out as a compact shape.",
+            "want": "Kirby wants to carry the lighthouse lamp's light home in its own round body.",
+            "expectation": "A small pink hero will hop up to the lamp and stare at it.",
+            "turn": "Kirby inhales the whole turning beam, swells into a glowing ball, and spits it out as a ring that rolls across the dock.",
+            "ending": "The dock is lit by a bright ring of light that keeps rolling while the lamp goes dark.",
+            "world": {
+                "setting": "a harbor dock under the lighthouse lamp at dusk",
+                "visual_language": "hand-drawn paper storybook animation with warm lamp light",
+            },
+            "native_shots": [
+                {
+                    "time": "0-4s",
+                    "title": "The dash",
+                    "action": "Kirby dashes along the dock and leaps at the lighthouse lamp as its beam turns.",
+                    "physical_cause": "The beam sweeps past Kirby.",
+                    "state_change": "Kirby clings to the lamp rail.",
+                },
+                {
+                    "time": "4-9s",
+                    "title": "The pull",
+                    "action": "Kirby inhales and the beam stretches into a long ribbon that streams into Kirby's body while the lamp spins faster.",
+                    "physical_cause": "Inhale pulls the light.",
+                    "state_change": "The beam is a ribbon.",
+                },
+                {
+                    "time": "9-15s",
+                    "title": "The spit",
+                    "action": "Kirby swells into a glowing ball, tumbles off the rail and spits a ring of light that rolls over the dock past the cheering boats.",
+                    "physical_cause": "The spit compacts the light.",
+                    "state_change": "The ring rolls on across the dock.",
+                },
+            ],
+        },
+        "source_anchors": [
+            {"source_excerpt": "The lamp turns again", "visual_mapping": "the lighthouse lamp"}
+        ],
+    }
+
+    def _story_answer(self, **changes: object) -> dict:
+        answer = json.loads(json.dumps(self.GOOD_STORY))
+        story = answer["story"]
+        for key, value in changes.items():
+            if key == "last_action":
+                story["native_shots"][-1]["action"] = value
+            elif key == "actions":
+                for shot, action in zip(story["native_shots"], value):
+                    shot["action"] = action
+            elif key == "anchors":
+                answer["source_anchors"] = value
+            elif value is None:
+                story.pop(key, None)
+            else:
+                story[key] = value
+        return answer
+
+    def _prepare_story(self, answers: list[dict], **options: object) -> tuple[object, list[str]]:
+        return self._prepare_loop(
+            answers, media_type="native_h3_story", duration=15, ability=self.STORY_ABILITY, **options
+        )
+
+    def test_user_given_a_news_article_when_a_story_is_prepared_then_the_writer_is_given_the_characters_database_ability_and_the_clip_ends_changed(self) -> None:
+        """User Given an article and a character whose database lists an ability, When the story is prepared, Then the writer is handed that ability and the story's last shot is the visible consequence, not a return to the opening."""
+        result, prompts = self._prepare_story([self.GOOD_STORY])
+
+        self.assertEqual(result.status, "success")
+        self.assertIn(self.STORY_ABILITY, prompts[0])
+        story = result.outputs["generated_storyboard"]
+        self.assertEqual(len(story["native_shots"]), 3)
+        self.assertIn("rolls", story["native_shots"][-1]["action"])
+        self.assertIn("lamp turns again", story["inspiration"])
+
+    def test_user_given_a_news_story_when_the_clip_prompt_is_built_then_the_camera_is_locked_for_the_whole_clip(self) -> None:
+        """User Given a prepared news story, When the video prompt is built, Then no shot carries its own camera move and the clip is told to keep one fixed picture."""
+        result, _prompts = self._prepare_story([self._story_answer()])
+
+        prompt = result.outputs["prompt"]
+        self.assertIn(STORY_MOTION_DIRECTION, prompt)
+        self.assertNotIn("Camera", prompt.split("Make the clip a lively")[0])
+
+    def test_user_given_a_writer_that_leaves_out_the_turn_when_the_story_is_prepared_then_the_writer_is_asked_again(self) -> None:
+        """User Given a writer whose first answer has no turn, When the story is prepared, Then the answer is refused and the corrected story is the one rendered."""
+        flat = self._story_answer(turn=None, last_action="Kirby sits beside the lamp and shivers.")
+
+        result, _prompts = self._prepare_story([flat, self.GOOD_STORY])
+
+        self.assertEqual(result.status, "success")
+        self.assertIn("spits a ring of light", result.outputs["prompt"])
+        self.assertNotIn("shivers", result.outputs["prompt"])
+
+    def test_user_given_a_story_whose_quote_is_not_in_the_article_when_it_is_prepared_then_the_writer_is_asked_again(self) -> None:
+        """User Given a writer that anchors its story on words the article never said, When the story is prepared, Then that answer is refused so the story stays tied to the article."""
+        invented = self._story_answer(anchors=[{"source_excerpt": "A concert returns to the stage", "visual_mapping": "the lighthouse lamp"}])
+
+        result, _prompts = self._prepare_story([invented, self.GOOD_STORY])
+
+        self.assertEqual(result.status, "success")
+        self.assertIn("lamp turns again", result.outputs["generated_storyboard"]["inspiration"])
+
+    def test_user_given_a_last_shot_that_stands_still_when_the_story_is_prepared_then_the_writer_is_asked_again(self) -> None:
+        """User Given a last shot that ends in a held pose, When the story is prepared, Then it is refused because the clip must keep moving to its last frame."""
+        still = self._story_answer(last_action="Kirby spits a ring of light, then settles and rests beside the dark lamp.")
+
+        result, _prompts = self._prepare_story([still, self.GOOD_STORY])
+
+        self.assertNotIn("rests", result.outputs["prompt"])
+
+    def test_user_given_a_mouthless_character_when_its_story_laughs_then_the_writer_is_asked_again(self) -> None:
+        """User Given a character whose description says it has no mouth, When the writer has it laugh, Then the answer is refused so the video model is never asked to draw a mouth."""
+        spins = "Waddle Dee {} and spins a ring of light across the dock past the lighthouse lamp."
+        opening = [
+            "Waddle Dee dashes along the dock and leaps at the lighthouse lamp as its beam turns.",
+            "Waddle Dee whirls the spear and the beam stretches into a long ribbon above the lamp.",
+        ]
+        laughing = self._story_answer(
+            ability="Waddle Dee whirls its spear to throw things into the air.",
+            turn="Waddle Dee whirls the spear and the lamp's beam flies off in a ring.",
+            ending="A ring of light keeps flying across the dock.",
+            actions=[*opening, spins.format("laughs")],
+        )
+        silent = self._story_answer(
+            ability="Waddle Dee whirls its spear to throw things into the air.",
+            turn="Waddle Dee whirls the spear and the lamp's beam flies off in a ring.",
+            ending="A ring of light keeps flying across the dock.",
+            actions=[*opening, spins.format("bounds")],
+        )
+
+        result, _prompts = self._prepare_story([laughing, silent], character="Waddle Dee", role=self.MOUTHLESS)
+
+        self.assertNotIn("laughs", result.outputs["prompt"])
+
+    def test_user_given_a_writer_that_answers_flat_when_the_story_is_prepared_then_its_title_and_place_still_reach_the_clip(self) -> None:
+        """User Given a writer whose JSON puts the story fields beside the shots instead of under a story key, When the story is prepared, Then its title and place are kept and not only its shots."""
+        flat = {**self.GOOD_STORY["story"], "source_anchors": self.GOOD_STORY["source_anchors"]}
+
+        result, _prompts = self._prepare_story([flat])
+
+        story = result.outputs["generated_storyboard"]
+        self.assertEqual(story["name"], "The Beam Swallower")
+        self.assertIn("harbor dock", result.outputs["prompt"])
+
+    def test_user_given_a_news_story_strategy_when_news_is_picked_then_it_takes_an_everyday_article_at_random(self) -> None:
+        """User Given the news story strategy, When its news is selected, Then it asks for a light everyday article, not the hottest event, because a story needs a drawable thing to happen to."""
+        from agentic.app.generation_routing import news_selection_options
+
+        options = news_selection_options("native_h3_story")
+
+        self.assertTrue(options["random_inspiration"])
+        self.assertTrue(options["include_categories"])
 
     def test_native_h3_story_does_not_fallback_when_llm_is_unavailable(self) -> None:
         """User Given an unavailable LLM provider When generating content Then its declared failure policy and diagnostic are preserved."""

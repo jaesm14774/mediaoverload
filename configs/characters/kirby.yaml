@@ -243,7 +243,7 @@ generation:
     story_card: 0.6
     series_carousel: 1
     masterwork: 1
-    game_sprite: 0.5
+    game_sprite: 1
     news_fusion_story: 1
     real_world_intruder: 1.5
 
