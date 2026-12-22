@@ -62,14 +62,36 @@ SCENES = (
 )
 
 
-def writer_response(scenes=SCENES, concept="One small guardian keeps the last light alive against the storm."):
-    return {"concept": concept, "takes": [{"scene": scene} for scene in scenes]}
+IDEAS = (
+    "The lantern is the only warm thing on the whole mountain.",
+    "The storm takes the shape of a creature that bows to the flame.",
+    "The pool holds a second storm under the first one.",
+    "Every loose thing in the wind points back to the doorway.",
+)
+
+
+def offered(payload):
+    """The art directions this run offers the writer, in the order it sees them."""
+    return [direction["id"] for direction in payload["constraints"]["art_directions"]]
+
+
+def writer_response(directions, scenes=SCENES, ideas=IDEAS, concept="One small guardian keeps the last light alive against the storm."):
+    return {
+        "concept": concept,
+        "takes": [
+            {"direction": direction, "idea": idea, "scene": scene}
+            for direction, idea, scene in zip(directions, ideas, scenes)
+        ],
+    }
 
 
 def with_scene(index, scene):
-    scenes = list(SCENES)
-    scenes[index] = scene
-    return writer_response(scenes=scenes)
+    def build(directions):
+        scenes = list(SCENES)
+        scenes[index] = scene
+        return writer_response(directions, scenes=scenes)
+
+    return build
 
 
 class RecordingImageProvider:
@@ -141,9 +163,8 @@ def planned(planner, payload):
     )
 
 
-def test_user_given_the_kirby_config_when_masterwork_is_requested_then_it_is_a_large_phone_format_still_in_its_own_art_styles():
-    """User Given the Kirby config, When a masterwork is requested on many runs, Then every run is a still with a 4:5, 9:16 or 1:2 canvas composed far larger than the video canvas, drawn by the 2x renderer in a style from the masterwork pool, and every phone format comes up."""
-    pool = set(StyleLibrary("krea2_masterwork").profiles())
+def test_user_given_the_kirby_config_when_masterwork_is_requested_then_it_is_a_large_phone_format_still():
+    """User Given the Kirby config, When a masterwork is requested on many runs, Then every run is a still with a 4:5, 9:16 or 1:2 canvas composed far larger than the video canvas and drawn by the 2x renderer, and every phone format comes up."""
     formats = set()
     for seed in range(40):
         payload = payload_for(draw=seed)
@@ -158,10 +179,25 @@ def test_user_given_the_kirby_config_when_masterwork_is_requested_then_it_is_a_l
         assert width >= 720 and height >= 1120
         assert (constraints["still_canvas_width"], constraints["still_canvas_height"]) == (width, height)
         assert constraints["image_workflow_name"] == "krea2_turbo_hires"
-        assert constraints["visual_style_profile"]["id"] in pool
         assert "youtube" not in constraints["platforms"]
 
     assert formats == {"4:5", "9:16", "1:2"}
+
+
+def test_user_given_many_runs_when_art_directions_are_offered_then_each_run_has_a_real_choice_and_runs_differ():
+    """User Given many runs, When masterwork offers art directions, Then each run offers at least as many different ones as it draws pictures, all from the masterwork pool, and the offer changes from run to run so sets do not all look alike."""
+    pool = set(StyleLibrary("krea2_masterwork").profiles())
+    offers = set()
+    for seed in range(20):
+        payload = payload_for(draw=seed)
+        directions = offered(payload)
+
+        assert len(set(directions)) == len(directions) >= payload["constraints"]["image_count"]
+        assert set(directions) <= pool
+        offers.add(frozenset(directions))
+
+    assert len(offers) > 10
+    assert set().union(*offers) == pool
 
 
 def test_user_given_only_a_news_item_when_a_masterwork_goal_is_built_then_the_news_is_kept_as_inspiration_and_no_scene_is_prewritten():
@@ -173,23 +209,25 @@ def test_user_given_only_a_news_item_when_a_masterwork_goal_is_built_then_the_ne
     assert payload["constraints"]["news_grounding_required"] is False
 
 
-def test_user_given_a_brief_when_masterwork_runs_then_every_take_is_rendered_large_with_the_hero_and_style_and_offered_for_review(
+def test_user_given_a_brief_when_masterwork_runs_then_every_take_is_rendered_large_in_its_own_art_direction(
     tmp_path,
 ):
-    """User Given a brief, When masterwork runs, Then one large still per take is rendered, each carrying its own scene, the hero and the chosen art style, and all of them are offered for review."""
+    """User Given a brief, When masterwork runs, Then one large still per take is rendered, each with its own scene, the hero and the medium of the direction chosen for that take, and all of them are offered for review."""
     payload = payload_for()
-    planner, runner, provider = runtime(tmp_path, writer_response())
+    directions = offered(payload)[:4]
+    planner, runner, provider = runtime(tmp_path, writer_response(directions))
 
     result = runner.run(planned(planner, payload))
 
     assert result.status == "success", result.to_dict()
     constraints = payload["constraints"]
+    media_by_id = {direction["id"]: direction["prompt"] for direction in constraints["art_directions"]}
     assert len(provider.payloads) == len(SCENES) == constraints["image_count"]
-    for request, scene in zip(provider.payloads, SCENES, strict=True):
+    for request, scene, direction in zip(provider.payloads, SCENES, directions, strict=True):
         assert scene in request["prompt"]
         assert re.search(r"\bKirby\b", request["prompt"])
         # The medium leads the render prompt: it decides the picture more than any detail after it.
-        assert request["prompt"].startswith(constraints["visual_style_profile"]["prompt"])
+        assert request["prompt"].startswith(media_by_id[direction].rstrip(". "))
         assert (request["width"], request["height"]) == (constraints["canvas_width"], constraints["canvas_height"])
         assert request["workflow_name"] == "krea2_turbo_hires"
         assert not any(other in request["prompt"] for other in SCENES if other != scene)
@@ -200,13 +238,16 @@ def test_user_given_a_brief_when_masterwork_runs_then_every_take_is_rendered_lar
 @pytest.mark.parametrize(
     "response",
     [
-        writer_response(concept=""),
-        writer_response(scenes=SCENES[:2]),
+        lambda d: writer_response(d, concept=""),
+        lambda d: writer_response(d, scenes=SCENES[:2]),
         with_scene(1, SCENES[0]),
         with_scene(0, "Kirby holds a lantern."),
         with_scene(0, SCENES[0].replace("Kirby", "A hero")),
         with_scene(2, SCENES[2] + " Masterpiece, best quality, 8k."),
         with_scene(2, SCENES[2] + " No text anywhere."),
+        lambda d: writer_response([d[0], d[0], d[1], d[2]]),
+        lambda d: writer_response([d[0], d[1], d[2], "a-style-nobody-offered"]),
+        lambda d: writer_response(d, ideas=("", *IDEAS[1:])),
     ],
     ids=[
         "no-concept",
@@ -216,12 +257,15 @@ def test_user_given_a_brief_when_masterwork_runs_then_every_take_is_rendered_lar
         "hero-missing",
         "quality-slogan",
         "negative-sentence",
+        "same-direction-twice",
+        "direction-not-offered",
+        "no-idea",
     ],
 )
-def test_user_given_a_weak_scene_set_when_masterwork_runs_then_nothing_is_rendered(tmp_path, response):
-    """User Given a writer result that is thin, repeated, missing the hero, padded with quality slogans or negatively worded, When masterwork runs, Then it fails and no image is rendered."""
+def test_user_given_a_weak_or_samey_set_when_masterwork_runs_then_nothing_is_rendered(tmp_path, response):
+    """User Given a writer result that is thin, repeated, missing the hero, padded with quality slogans, negatively worded, without an idea, or staging two takes the same way, When masterwork runs, Then it fails and no image is rendered."""
     payload = payload_for()
-    planner, runner, provider = runtime(tmp_path, response)
+    planner, runner, provider = runtime(tmp_path, response(offered(payload)))
 
     result = runner.run(planned(planner, payload))
 
@@ -232,7 +276,7 @@ def test_user_given_a_weak_scene_set_when_masterwork_runs_then_nothing_is_render
 def test_user_given_a_cute_and_sparse_scene_on_open_paper_when_masterwork_runs_then_it_is_rendered(tmp_path):
     """User Given a charming, sparse scene that is mostly bare paper like the reference collection, When masterwork runs, Then it is accepted and rendered, because craft rather than density or seriousness is the bar."""
     payload = payload_for()
-    planner, runner, provider = runtime(tmp_path, with_scene(0, SPARE_SCENE))
+    planner, runner, provider = runtime(tmp_path, with_scene(0, SPARE_SCENE)(offered(payload)))
 
     result = runner.run(planned(planner, payload))
 
@@ -240,17 +284,18 @@ def test_user_given_a_cute_and_sparse_scene_on_open_paper_when_masterwork_runs_t
     assert SPARE_SCENE in provider.payloads[0]["prompt"]
 
 
-def test_user_given_an_art_direction_when_the_writer_is_briefed_then_it_is_told_how_that_direction_composes(tmp_path):
-    """User Given the run drew an art direction, When the writer is briefed, Then it receives that direction's composition and palette so the scenes are laid out the way the direction works."""
+def test_user_given_offered_art_directions_when_the_writer_is_briefed_then_it_can_choose_by_how_each_composes(tmp_path):
+    """User Given the directions offered to a run, When the writer is briefed, Then it receives how each one composes and colours, so it can match a direction to each idea."""
     payload = payload_for()
-    planner, runner, provider = runtime(tmp_path, writer_response())
+    planner, runner, provider = runtime(tmp_path, writer_response(offered(payload)[:4]))
 
     runner.run(planned(planner, payload))
 
-    briefing = json.dumps(provider.writer.requests[0]["messages"], ensure_ascii=False)
-    direction = payload["constraints"]["visual_style_profile"]
-    assert direction["composition"] in briefing
-    assert direction["palette"] in briefing
+    briefing = provider.writer.requests[0]["messages"][-1]["content"]
+    for direction in payload["constraints"]["art_directions"]:
+        assert direction["id"] in briefing
+        assert direction["composition"] in briefing
+        assert direction["palette"] in briefing
 
 
 def test_user_given_the_masterwork_art_pool_when_any_direction_is_drawn_then_it_says_how_to_compose_and_colour():
@@ -265,7 +310,7 @@ def test_user_given_the_masterwork_art_pool_when_any_direction_is_drawn_then_it_
 def test_user_given_no_llm_when_masterwork_runs_then_it_refuses_instead_of_using_a_canned_scene(tmp_path):
     """User Given template mode, When masterwork runs, Then no canned scene is invented and nothing is rendered."""
     payload = payload_for()
-    planner, runner, provider = runtime(tmp_path, writer_response(), mode="template")
+    planner, runner, provider = runtime(tmp_path, writer_response(offered(payload)[:4]), mode="template")
 
     result = runner.run(planned(planner, payload))
 
@@ -277,12 +322,14 @@ def test_user_given_a_finished_masterwork_when_the_publish_copy_is_requested_the
     tmp_path,
 ):
     """User Given a finished run, When publish copy is requested, Then the copy is briefed with the shared idea and the takes, not with the render instructions."""
-    planner, runner, _ = runtime(tmp_path, writer_response())
-    result = runner.run(planned(planner, payload_for()))
+    payload = payload_for()
+    response = writer_response(offered(payload)[:4])
+    planner, runner, _ = runtime(tmp_path, response)
+    result = runner.run(planned(planner, payload))
 
     prompt, kind = _resolve_publish_prompt(result.to_dict(), fallback_prompt=BRIEF)
 
     assert kind == "masterwork"
-    assert writer_response()["concept"] in prompt
+    assert response["concept"] in prompt
     assert all(scene in prompt for scene in SCENES)
     assert "Rendering style" not in prompt

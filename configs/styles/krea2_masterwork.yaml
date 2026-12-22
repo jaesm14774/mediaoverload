@@ -1,11 +1,25 @@
-# Art directions the masterwork strategy draws from, matched to the creator's
-# reference collection: one committed hand-made medium, a way of composing and a
-# limited palette. Definitions live in catalog.json; this file is a pool like
-# krea2.yaml, named by the strategy instead of the model.
+# Art directions the masterwork writer may stage a picture in. Each says a hand-made medium, how it usually
+# composes and a palette; a run offers a random subset and each take uses a different one. Definitions live
+# in catalog.json; this file is a pool like krea2.yaml, named by the strategy instead of the model.
 enabled:
+- storybook_watercolor
+- soft_pastel_characters
+- bold_cartoon_comic
+- cinematic_painterly
+- cozy_game_diorama
+- photographic_character_fusion
+- ink_wash_frame
+- tarot_gold_frame
 - crayon_storybook
+- marker_pastel
+- cut_paper_collage
+- starry_thick_paint
+- colored_pencil_sketch
 - daylight_sky_anime
+- faceted_low_poly
+- lineless_gouache_sunlight
 - sunlit_water_gouache
+- stippled_pastel_gouache
 - ink_hatch_mineral_wash
 - ink_gesture_blank_paper
 - splash_ink_surge

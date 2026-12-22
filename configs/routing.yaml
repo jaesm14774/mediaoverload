@@ -513,15 +513,15 @@ routing:
           - "Use serial story and episode planning, accepted assets for continuity, per-segment review, and publication approval."
           - "Do not add episode numbers or topic headings to public captions."
       masterwork:
-        summary: "超高品質的手機直式靜態圖（4:5、9:16 或 1:2）：LLM 把一個點子寫成四種不同構圖的場景，用同一個手作媒材方向在大畫布上構圖後放大重繪。一個大形狀、節制的色彩、敢留白；不產生影片。"
+        summary: "超高品質的手機直式靜態圖（4:5、9:16 或 1:2）：LLM 把一個點子寫成四種不同構圖的場景，每張依素材挑一種不同的手作呈現方式，在大畫布上構圖後放大重繪；不產生影片。"
         best_for:
           - "需求是超高品質、高畫質大圖、手機桌布或收藏級插畫。"
           - "重點是畫面本身的完成度，而不是貼圖或劇情文字。"
         avoid_when:
           - "需求是表情貼圖、多角色系列、故事字卡或任何影片。"
         hard_rules:
-          - "畫布固定為角色設定中的大尺寸 4:5、9:16 或 1:2，不使用影片畫布；畫風只從 configs/styles/krea2_masterwork.yaml 抽。"
-          - "四張各用不同的鏡頭構圖；寫手輸出的場景太短、重複、用品質口號或否定句時直接失敗，不使用寫死的場景。"
+          - "畫布固定為角色設定中的大尺寸 4:5、9:16 或 1:2，不使用影片畫布；畫面方向只從 configs/styles/krea2_masterwork.yaml 抽。"
+          - "四張各用不同的畫面方向與點子；寫手輸出的方向重複、場景太短或重複、用品質口號或否定句時直接失敗，不使用寫死的場景。"
       series_carousel:
         summary: "固定模板系列輪播：LLM 只寫一次場景（鏡頭、道具位置、角色位置與大小都寫死，角色處留一個 {character} 空格），同一個種子畫出同一個群組的多位角色，每頁只有角色不同，看起來就是一整套。不產生影片。"
         best_for:
