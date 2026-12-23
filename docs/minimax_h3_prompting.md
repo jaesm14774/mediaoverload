@@ -60,7 +60,7 @@ Reviewer prompts on the local models (2026-12-18, git-ignored `output/their_prom
 
 ### News story
 
-A `native_h3_story` news story is a springboard story, not a fact-faithful illustration: see [native-h3-story.md](native-h3-story.md) for the writer contract (want, expectation, an ability-caused turn, a lasting ending), the checks that refuse a flat answer, and why the earlier planning and revision pass was removed. Its render prompt drops each shot's own camera note and ends with `STORY_MOTION_DIRECTION`, the same locked-camera, constant-motion direction the loop uses minus its reset event.
+A `native_h3_story` news story is a springboard story, not a fact-faithful illustration: see [native-h3-story.md](native-h3-story.md) for the writer contract (want, expectation, an ability-caused turn, a lasting ending), the checks that refuse a flat answer, and why the earlier planning and revision pass was removed. Its render prompt drops each shot's own camera note and ends with `STORY_MOTION_DIRECTION`, a locked camera with fast, big action up to the turn, after which the clip ends as the last shot describes.
 
 ## Review and limits
 

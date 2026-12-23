@@ -91,7 +91,7 @@ H3 使用 24 FPS、有效 CFG 1、8 步；FastH3 模式為 res_multistep、video
 
 模型原生長寬對齊 32、幀數對齊 17k+5；交付沿用請求的長寬與幀數，必要時在完整生成時間線取樣，保留首尾錨點及音訊。既有的 2x 播放、canvas、QA 與包裝節點仍在上層技能圖處理。
 
-原生故事片（`native_h3_story`、`native_h3_fl2va_story`、`native_h3_loop_story`）的審核靜態圖用 `krea2_turbo_hires`：先照影片 canvas 構圖，lanczos 放大 2 倍，再以 denoise 0.25 重繪一次，交出約 1MP 的圖；H3 節點把它縮回 canvas，影片尺寸不變。2026-12-11 在 RTX 4060 8GB 以一次被拒的 512×640 候選組實測：直接畫 1024×1280 會改變畫面內容（6 張裡主要道具幾乎都不見）；先小後大保住原構圖與道具。重繪強度越高雲層的粉彩斑塊越明顯（0.25 仍看得到一些），0.2 偏糊；各強度只比過一兩張。每張約 18 秒變成 40–55 秒；FL2VA 的 FLUX Klein 結尾圖跟著開場圖尺寸。連載、長片、L2VA 與其他策略的開場圖仍是 canvas 尺寸。
+原生故事片（`native_h3_story`、`native_h3_fl2va_story`、`native_h3_l2va_story`、`native_h3_loop_story`）的審核靜態圖用 `krea2_turbo_hires`：先照影片 canvas 構圖，lanczos 放大 2 倍，再以 denoise 0.25 重繪一次，交出約 1MP 的圖；H3 節點把它縮回 canvas，影片尺寸不變。2026-12-11 在 RTX 4060 8GB 以一次被拒的 512×640 候選組實測：直接畫 1024×1280 會改變畫面內容（6 張裡主要道具幾乎都不見）；先小後大保住原構圖與道具。重繪強度越高雲層的粉彩斑塊越明顯（0.25 仍看得到一些），0.2 偏糊；各強度只比過一兩張。每張約 18 秒變成 40–55 秒；FL2VA 的 FLUX Klein 結尾圖跟著開場圖尺寸。連載、長片與其他策略的開場圖、Ref2VA 的參考圖仍是 canvas 尺寸。
 
 圖片與影片參考素材經 ComfyUI `/upload/image` 上傳；參考影片由 `LoadVideo`／`GetVideoComponents` 只取影像，不接入其音軌。非法條件、無效 prompt、缺檔或損壞素材會在提交 GPU 前拒絕。
 

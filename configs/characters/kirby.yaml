@@ -147,14 +147,14 @@ generation:
     analyze_audio: true
   native_h3_fl2va_story:
     storyboard_path: configs/storyboards/native_h3_15s.yaml
-    duration_seconds: 15
+    duration_seconds: 10
     workflow_name: minimax_h3_fl2va
     keyframe_workflow_name: krea2_turbo_hires
     identity_refine_workflow_name: flux3_image_klein_img2img
     keyframe_candidate_count: 6
     require_human_review: true
     use_last_frame: true
-    length: 362
+    length: 243
     frame_rate: 24
     require_audio: true
     require_stereo_audio: true
@@ -176,22 +176,21 @@ generation:
     analyze_audio: true
   native_h3_l2va_story:
     storyboard_path: configs/storyboards/native_h3_15s.yaml
-    duration_seconds: 15
+    duration_seconds: 5
     workflow_name: minimax_h3_l2va
-    keyframe_workflow_name: krea2_turbo
-    identity_refine_workflow_name: flux3_image_klein_img2img
-    keyframe_candidate_count: 1
+    keyframe_workflow_name: krea2_turbo_hires
+    keyframe_candidate_count: 6
     require_human_review: true
-    last_frame_only: true
-    length: 362
+    length: 124
     frame_rate: 24
     require_audio: true
     require_stereo_audio: true
     analyze_audio: true
   native_h3_ref2va:
     storyboard_path: configs/storyboards/native_h3_15s.yaml
-    duration_seconds: 15
+    duration_seconds: 10
     workflow_name: minimax_h3_ref2va
+    keyframe_workflow_name: krea2_turbo
     reference_manifest: []
     reference_image_size: match
     reference_candidate_count: 6
@@ -199,24 +198,8 @@ generation:
     reference_max_images: 9
     reference_max_videos: 3
     model_profile: q4
-    length: 362
-    frame_rate: 24
-    require_audio: true
-    require_stereo_audio: true
-    analyze_audio: true
-  text2image2native_h3_ref2va:
-    storyboard_path: configs/storyboards/native_h3_15s.yaml
-    duration_seconds: 15
-    keyframe_workflow_name: krea2_turbo
-    workflow_name: minimax_h3_ref2va
-    reference_candidate_count: 6
-    reference_selection_limit: 4
-    reference_max_images: 9
-    reference_max_videos: 3
-    reference_image_size: match
-    model_profile: q4
+    length: 243
     require_human_review: true
-    length: 362
     frame_rate: 24
     require_audio: true
     require_stereo_audio: true
@@ -230,19 +213,17 @@ generation:
   # `python scripts/strategy_acceptance.py`.
   generation_type_weights:
     # serial_video: 1
-    text2img: 1
+    text2img: 0.8
     # text2image2video: 0.5
     native_h3_story: 0.7
-    # native_h3_t2v_story: 0.1
-    # native_h3_fl2va_story: 0.1
+    native_h3_fl2va_story: 0.1
     native_h3_loop_story: 2
-    # native_h3_l2va_story: 0.1
+    native_h3_l2va_story: 0.1
     # native_h3_ref2va: 0.1
-    # text2image2native_h3_ref2va: 0.1
     sticker_pack: 1
     story_card: 0.6
     series_carousel: 1
-    masterwork: 1
+    masterwork: 2
     game_sprite: 1
     news_fusion_story: 1
     real_world_intruder: 1.5

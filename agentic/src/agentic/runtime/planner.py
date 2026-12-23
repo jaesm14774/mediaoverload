@@ -51,7 +51,6 @@ PLAN_BUILDERS = {
     "native_h3_loop_story": build_native_h3_story,
     "native_h3_l2va_story": build_native_h3_l2va_story,
     "native_h3_ref2va": build_native_h3_ref2va,
-    "text2image2native_h3_ref2va": build_native_h3_ref2va,
     "news_fusion_story": build_news_fusion_story,
     "real_world_intruder": build_real_world_intruder,
     "video_narrate": build_video_narrate,

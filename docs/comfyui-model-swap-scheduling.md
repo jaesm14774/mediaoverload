@@ -33,9 +33,8 @@ ComfyUI 新版預設啟用 Dynamic VRAM（aimdo）。權重以檔案映射（mma
 | sticker_pack | 單一 image workflow | 0 | 0 | 不動 |
 | native_h3_t2v_story | H3 only | 0 | 0 | 不動 |
 | native_h3_ref2va（有 manifest） | Ref2VA only | 0 | 0 | 不動 |
-| native_h3_story / native_h3_loop_story / text2image2native_h3_ref2va / text2image2video / game_sprite | Krea ×K → H3（→ NVIDIA VFX） | 1 | 1 | 不動：圖必須先審核才能餵影片 |
+| native_h3_story / native_h3_loop_story / native_h3_l2va_story / native_h3_ref2va（無 manifest） / text2image2video / game_sprite | Krea ×K → H3（→ NVIDIA VFX） | 1 | 1 | 不動：圖必須先審核才能餵影片 |
 | native_h3_fl2va_story | Krea ×6 → Klein ×6 → H3 | 2 | 2 | 不動：結尾幀依賴審核後的開場幀 |
-| native_h3_l2va_story | Krea ×1 → Klein ×6 → H3 | 2 | 2 | 不動 |
 | **news_fusion_story** | Krea → Klein → H3 → Klein → H3 → Klein → H3 | **2N**（N 為 beat 數；3 個 beat＝6，5 個＝10） | **4** | **重排節點順序** |
 | **serial_video** | 每集 Ref2VA → FastH3 ×（N-1）；下一集再 Ref2VA | 每集 2 | 每集 2 | 配方 A/B（可選） |
 

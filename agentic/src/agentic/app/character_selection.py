@@ -171,7 +171,15 @@ def _annotate_subject_selection(
 # so a drawn pair reaching one of these keeps only its primary subject (12-17: an intruder clip described
 # Tropius beside Waddle Dee though the story never used it).
 SINGLE_PROTAGONIST_GENERATION_TYPES = frozenset(
-    {"story_card", "series_carousel", "game_sprite", "real_world_intruder", "masterwork"}
+    {
+        "story_card",
+        "series_carousel",
+        "game_sprite",
+        "real_world_intruder",
+        "masterwork",
+        "native_h3_fl2va_story",
+        "native_h3_l2va_story",
+    }
 )
 
 
@@ -333,10 +341,12 @@ def resolve_character_selection(
     ).strip().lower() == "text2image2video" and bool(
         str(request.generation.reference_video_source or "").strip()
     )
-    game_sprite_requested = (
-        str(request.generation.preferred_generation_type or "").strip().lower()
-        in {"game_sprite", "real_world_intruder"}
-    )
+    one_protagonist_requested = str(request.generation.preferred_generation_type or "").strip().lower() in {
+        "game_sprite",
+        "real_world_intruder",
+        "native_h3_fl2va_story",
+        "native_h3_l2va_story",
+    }
     if configured_role_requested:
         # Story cards are writing-first decorative Kirby cards, and a series
         # carousel casts the configured role first. Random or two-character
@@ -376,12 +386,12 @@ def resolve_character_selection(
             effective_subject_mode=SUBJECT_MODE_SINGLE,
             subject_mode_weights=None,
         )
-    if reference_video_requested or game_sprite_requested:
-        # Reference-driven I2V, game sprites and the real-world intruder use one
+    if reference_video_requested or one_protagonist_requested:
+        # Reference-driven I2V and these strategies use one
         # readable protagonist. Do not let the general Kirby config's interaction weighting add an
         # unrelated second subject to these technical routes.
         configured_subject_mode = SUBJECT_MODE_SINGLE
-    if reference_video_requested or game_sprite_requested:
+    if reference_video_requested or one_protagonist_requested:
         subject_mode, subject_mode_weights = SUBJECT_MODE_SINGLE, None
     else:
         selection_config = loaded_config

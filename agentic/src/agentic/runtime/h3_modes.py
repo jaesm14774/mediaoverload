@@ -80,7 +80,6 @@ _ALIASES = {
     "last_frame_to_video": H3Mode.L2VA,
     "ref2va": H3Mode.REF2VA,
     "native_h3_ref2va": H3Mode.REF2VA,
-    "text2image2native_h3_ref2va": H3Mode.REF2VA,
     "reference_to_video": H3Mode.REF2VA,
 }
 

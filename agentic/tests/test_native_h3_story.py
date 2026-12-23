@@ -592,13 +592,23 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         self.assertEqual(result.status, "success")
         self.assertIn("lamp turns again", result.outputs["generated_storyboard"]["inspiration"])
 
-    def test_user_given_a_last_shot_that_stands_still_when_the_story_is_prepared_then_the_writer_is_asked_again(self) -> None:
-        """User Given a last shot that ends in a held pose, When the story is prepared, Then it is refused because the clip must keep moving to its last frame."""
-        still = self._story_answer(last_action="Kirby spits a ring of light, then settles and rests beside the dark lamp.")
+    def test_user_given_a_last_shot_that_comes_to_rest_when_the_story_is_prepared_then_that_ending_is_kept(self) -> None:
+        """User Given a story whose character ends at rest, When the story is prepared, Then the ending is kept as written, so not every story closes on the same lively pose."""
+        rest = self._story_answer(last_action="Kirby spits a ring of light, then settles and rests beside the dark lamp.")
+
+        result, _prompts = self._prepare_story([rest, self.GOOD_STORY])
+
+        self.assertIn("rests beside the dark lamp", result.outputs["prompt"])
+
+    def test_user_given_a_turn_that_stands_still_when_the_story_is_prepared_then_the_writer_is_asked_again(self) -> None:
+        """User Given a turn in which the character only waits, When the story is prepared, Then the answer is refused, because the turn is the clip's big moment."""
+        still = json.loads(json.dumps(self._story_answer()))
+        story = still.get("story", still)
+        story["native_shots"][-2]["action"] = "Kirby waits beside the lamp."
 
         result, _prompts = self._prepare_story([still, self.GOOD_STORY])
 
-        self.assertNotIn("rests", result.outputs["prompt"])
+        self.assertNotIn("waits beside the lamp", result.outputs["prompt"])
 
     def test_user_given_a_mouthless_character_when_its_story_laughs_then_the_writer_is_asked_again(self) -> None:
         """User Given a character whose description says it has no mouth, When the writer has it laugh, Then the answer is refused so the video model is never asked to draw a mouth."""

@@ -29,7 +29,7 @@ def test_user_given_a_long_news_trace_when_the_opening_keyframe_is_formatted_the
         "native_shots": [{"action": action, "state_change": action, "camera": "a wide locked view"}],
     }
 
-    prompt = format_native_h3_keyframe_prompt(story, style="hand-painted illustration", frame="opening")
+    prompt = format_native_h3_keyframe_prompt(story, style="hand-painted illustration")
 
     for text in (thesis, integration, boundary):
         assert text in prompt

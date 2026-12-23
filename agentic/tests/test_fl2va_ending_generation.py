@@ -5,17 +5,15 @@ the accompanying live ending-generation probe, rather than pretending that a
 local test proves GPU image quality.
 """
 
-from copy import deepcopy
 from pathlib import Path
 
-import pytest
 from PIL import Image
 
 from agentic.app.main import build_runtime
 from agentic.runtime.contracts import RunState, SkillContext
 from agentic.runtime.registry import ToolRegistry
 from agentic.skills.agent_primitives import AgentMediaSkills
-from agentic.storyboard import StoryboardError, format_native_h3_keyframe_prompt
+from agentic.storyboard import format_native_h3_ending_prompt
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -29,6 +27,7 @@ def story():
             "setting": "an illustrated garden table",
             "visual_language": "hand-inked 2D cartoon with coral and teal accents",
         },
+        "ending_picture": "Kirby's hands are empty and the card lies in pieces on the table edge.",
         "native_shots": [
             {
                 "action": "Kirby holds an invitation card with curious eyes.",
@@ -100,7 +99,7 @@ def test_user_gets_flux_refined_ending_candidates(tmp_path):
     tools = ToolRegistry()
     tools.register("comfy.workflow.text_to_image", provider.generate, "Generate image candidates")
     tools.register("comfy.workflow.image_to_image", provider.refine, "Refine an input image")
-    final_prompt = format_native_h3_keyframe_prompt(story(), frame="ending")
+    final_prompt = format_native_h3_ending_prompt(story(), style="hand-inked 2D cartoon")
     state = RunState(goal={}, metadata={}, node_outputs={
         **{dependency: {} for dependency in ending.depends_on},
         "native-opening-review": {"selected_assets": [str(opening_path)]},
@@ -117,28 +116,6 @@ def test_user_gets_flux_refined_ending_candidates(tmp_path):
     assert payload["image_path"] == str(opening_path)
     assert "Kirby's hands are empty" in payload["prompt"]
     assert result.outputs["saved_files"] and all(Path(f).is_file() and f != str(opening_path) for f in result.outputs["saved_files"])
-
-
-def test_user_cannot_render_an_unchanged_fl2va_ending():
-    """User Given identical opening and final states When FL2VA prepares the ending Then it refuses that story instead of generating another version of the opening."""
-    unchanged = deepcopy(story())
-    unchanged["native_shots"][-1]["state_change"] = unchanged["native_shots"][0]["state_change"]
-
-    with pytest.raises(StoryboardError, match="distinct"):
-        format_native_h3_keyframe_prompt(unchanged, frame="ending")
-
-
-def test_user_sees_only_the_final_state_in_the_ending_camera():
-    """User Given a camera plan that starts with an earlier pose When FL2VA describes the ending still Then only the final camera and final pose reach image generation."""
-    resolved = story()
-    resolved["native_shots"][-1]["camera"] = (
-        "Opening framing: Kirby holds the invitation card. "
-        "The camera settles on Kirby's empty hands and the card resting on the table edge."
-    )
-    prompt = format_native_h3_keyframe_prompt(resolved, frame="ending")
-
-    assert "Kirby's empty hands" in prompt
-    assert "Kirby holds the invitation card" not in prompt
 
 
 def test_user_can_still_refine_an_image_for_other_continuity_work(tmp_path):

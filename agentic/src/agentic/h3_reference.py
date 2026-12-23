@@ -188,6 +188,7 @@ def format_ref2va_prompt(
     *,
     overall_soundscape: str,
     non_diegetic_music: str = "N/A",
+    camera_moves: bool = True,
 ) -> str:
     """Wrap a scene prompt with the reference labels used by the H3 workflow.
 
@@ -251,7 +252,7 @@ def format_ref2va_prompt(
     if summary_labels and not has_frame_anchor:
         detailed = (
             "Start with a crisp, sharply focused opening frame. Keep the primary subject large enough to read clearly "
-            "from 0.00 seconds and maintain focus as the camera moves; do not begin out of focus, rack focus from "
+            "from 0.00 seconds and maintain focus" + (" as the camera moves" if camera_moves else "") + "; do not begin out of focus, rack focus from "
             "blur to clarity, or add unintended motion blur. Preserve the visual features assigned in "
             "subject_definitions while carrying out this scene. "
             + detailed

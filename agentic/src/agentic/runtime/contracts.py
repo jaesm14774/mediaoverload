@@ -10,8 +10,8 @@ class ContractError(RuntimeError):
 
 
 MIN_VIDEO_DURATION_SECONDS = 10
-# H3 renders 17k+5 frames at 24 fps; this is the shortest such length that lasts the minimum duration.
-MIN_H3_VIDEO_LENGTH = math.ceil((MIN_VIDEO_DURATION_SECONDS * 24 - 5) / 17) * 17 + 5
+# A reveal is one surprise: stretched to 10 s, its build-up lasted 7 s and viewers left before the subject showed.
+REVEAL_VIDEO_DURATION_SECONDS = 5
 # Frame rate of the code-drawn notebook film that can wrap a native story clip.
 NOTEBOOK_FPS = 24
 DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS = 1800
@@ -26,7 +26,6 @@ VIDEO_OUTPUT_MEDIA_TYPES = frozenset(
         "native_h3_loop_story",
         "native_h3_l2va_story",
         "native_h3_ref2va",
-        "text2image2native_h3_ref2va",
         "news_fusion_story",
         "real_world_intruder",
         "game_sprite",
@@ -38,10 +37,21 @@ VIDEO_OUTPUT_MEDIA_TYPES = frozenset(
 )
 
 
+def minimum_video_duration(media_type: str) -> int:
+    if str(media_type or "").strip().lower() == "native_h3_l2va_story":
+        return REVEAL_VIDEO_DURATION_SECONDS
+    return MIN_VIDEO_DURATION_SECONDS
+
+
+def minimum_h3_video_length(media_type: str) -> int:
+    """The shortest frame count H3 renders (17k+5 at 24 fps) that lasts this media type's minimum duration."""
+    return math.ceil((minimum_video_duration(media_type) * 24 - 5) / 17) * 17 + 5
+
+
 def normalize_video_duration(media_type: str, duration_seconds: int) -> int:
     duration = int(duration_seconds)
     if str(media_type or "").strip().lower() in VIDEO_OUTPUT_MEDIA_TYPES:
-        return max(MIN_VIDEO_DURATION_SECONDS, duration)
+        return max(minimum_video_duration(media_type), duration)
     return duration
 
 
