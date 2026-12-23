@@ -73,8 +73,15 @@ GENERATION_STRATEGIES = {
         news_grounded=True,
         native_story=True,
     ),
+    # The next three are held to other pictures than an opening frame, and each is its own play (native_h3_plays).
+    # Before and after: one place, a long process pressed into seconds between the first and the last frame.
     "native_h3_fl2va_story": GenerationStrategy(
-        "native_h3_fl2va_story", _NATIVE, news_grounded=True, native_story=True
+        "native_h3_fl2va_story",
+        _NATIVE,
+        news_grounded=True,
+        native_story=True,
+        news_random_inspiration=True,
+        news_categories=LOOP_NEWS_CATEGORIES,
     ),
     # One approved keyframe is both the first and last frame, so the clip
     # replays seamlessly. News is only a springboard for the gag, not a fact
@@ -89,23 +96,23 @@ GENERATION_STRATEGIES = {
         news_categories=LOOP_NEWS_CATEGORIES,
         writes_own_scene=True,
     ),
+    # A reveal: only the last picture is fixed, and until it opens up the viewer believes something else.
     "native_h3_l2va_story": GenerationStrategy(
         "native_h3_l2va_story",
-        ("video_workflow_name", "image_workflow_name", "refine_workflow_name"),
-        news_grounded=True,
-        native_story=True,
-    ),
-    "native_h3_ref2va": GenerationStrategy(
-        "native_h3_ref2va",
-        ("video_workflow_name",),
-        news_grounded=True,
-        native_story=True,
-    ),
-    "text2image2native_h3_ref2va": GenerationStrategy(
-        "text2image2native_h3_ref2va",
         ("video_workflow_name", "image_workflow_name"),
         news_grounded=True,
         native_story=True,
+        news_random_inspiration=True,
+        news_categories=LOOP_NEWS_CATEGORIES,
+    ),
+    # A short edited film of one event: reference pictures hold every cast character and the news thing across cuts.
+    "native_h3_ref2va": GenerationStrategy(
+        "native_h3_ref2va",
+        ("video_workflow_name", "image_workflow_name"),
+        news_grounded=True,
+        native_story=True,
+        news_random_inspiration=True,
+        news_categories=LOOP_NEWS_CATEGORIES,
     ),
     # One news item and one character become a fused story: N keyframe beats
     # joined by bridge clips so every seam lands on an exact picture.

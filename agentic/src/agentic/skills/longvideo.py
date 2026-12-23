@@ -32,8 +32,10 @@ from agentic.skills.game_sprite import register_game_sprite_skills
 from agentic.skills.real_world_intruder import register_real_world_intruder_skills
 from agentic.skills.shared import build_run_dir, slug_path_component
 from agentic.storyboard import (
+    format_native_h3_ending_prompt,
     format_native_h3_keyframe_prompt,
     format_native_h3_prompt,
+    format_native_h3_reference_cards,
     load_storyboard,
 )
 
@@ -78,6 +80,7 @@ def _format_native_h3_video_prompt(
         return format_ref2va_prompt(
             scene,
             references or [],
+            camera_moves=False,
             overall_soundscape=overall_soundscape,
             non_diegetic_music=non_diegetic_music,
         )
@@ -272,10 +275,17 @@ class LongVideoSkills:
             duration_seconds=duration_seconds,
             replayable_loop=replayable_loop,
         )
-        opening_prompt = format_native_h3_keyframe_prompt(
-            storyboard, style=style, frame="opening", replayable_loop=replayable_loop
-        )
-        ending_prompt = format_native_h3_keyframe_prompt(storyboard, style=style, frame="ending")
+        # Each strategy draws only the pictures its clip is held to.
+        pictures: dict[str, Any] = {}
+        if render_mode == "reference_to_video":
+            pictures["prompt_sets"] = format_native_h3_reference_cards(storyboard, style=style)
+        elif render_mode != "last_frame_to_video":
+            pictures["opening_keyframe_prompt"] = format_native_h3_keyframe_prompt(
+                storyboard, style=style, replayable_loop=replayable_loop
+            )
+        ending_prompt = format_native_h3_ending_prompt(storyboard, style=style)
+        if ending_prompt:
+            pictures["ending_keyframe_prompt"] = ending_prompt
         negative_prompt = str(storyboard.get("negative_prompt") or "").strip()
         return SkillResult(
             status="success",
@@ -283,8 +293,7 @@ class LongVideoSkills:
                 "storyboard_path": str(storyboard.get("_path") or storyboard_path),
                 "prompt": prompt,
                 "negative_prompt": negative_prompt,
-                "opening_keyframe_prompt": opening_prompt,
-                "ending_keyframe_prompt": ending_prompt,
+                **pictures,
                 "story_spine": dict(storyboard.get("story_spine") or {}),
                 "gag_card": dict(storyboard.get("gag_card") or {}),
                 "native_audio": dict(storyboard.get("native_audio") or {})
@@ -603,10 +612,10 @@ class LongVideoSkills:
                 raw_path = item if isinstance(item, str) else None
             if raw_path:
                 existing_paths.add(str(Path(str(raw_path)).expanduser().resolve()))
-        for path in selected_assets:
-            canonical = str(Path(path).expanduser().resolve())
+        for entry in self._accepted_reference_entries(context, selected_assets):
+            canonical = str(Path(entry["path"]).expanduser().resolve())
             if canonical not in existing_paths:
-                manifest_entries.append({"path": path})
+                manifest_entries.append(entry)
                 existing_paths.add(canonical)
         references = normalize_reference_manifest(
             manifest_entries or None,
@@ -656,6 +665,29 @@ class LongVideoSkills:
 
 
     @staticmethod
+    def _accepted_reference_entries(context: SkillContext, selected_assets: list[str]) -> list[dict[str, str]]:
+        """Say what each accepted picture shows, when the run drew it as a labelled card.
+
+        Two accepted pictures of one card are one subject; sent as two, the clip was told there are two of the character.
+        """
+        card_node = str(context.node.inputs.get("reference_card_node") or "")
+        if not card_node:
+            return [{"path": path} for path in selected_assets]
+        label_by_path = {
+            str(Path(path).expanduser().resolve()): item["label"]
+            for item in context.state[card_node]["items"]
+            for path in item["saved_files"]
+        }
+        accepted: dict[str, str] = {}
+        for path in selected_assets:
+            accepted.setdefault(label_by_path[str(Path(path).expanduser().resolve())], path)
+        return [
+            {"path": accepted[card["label"]], "role": card["role"], "retention": "fully_preserved", "notes": card["notes"]}
+            for card in context.state["native-story-prompt"]["prompt_sets"]
+            if card["label"] in accepted
+        ]
+
+    @staticmethod
     def _collect_accepted_reference_assets(context: SkillContext) -> list[str]:
         """Collect only assets selected by the preceding review node.
 
@@ -676,13 +708,7 @@ class LongVideoSkills:
                     selected.extend(str(path) for path in value if path)
                 elif isinstance(value, str) and value:
                     selected.append(value)
-        deduplicated = list(dict.fromkeys(selected))
-        node_inputs = getattr(context.node, "inputs", {}) or {}
-        if bool(node_inputs.get("auto_reference_generation", False)):
-            limit = int(node_inputs.get("selection_limit") or 0)
-            if limit > 0:
-                return deduplicated[:limit]
-        return deduplicated
+        return list(dict.fromkeys(selected))
 
     def render_native_h3_l2va(self, context: SkillContext) -> SkillResult:
         story = context.state["native-story-prompt"]

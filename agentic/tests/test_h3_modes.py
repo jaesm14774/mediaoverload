@@ -49,7 +49,7 @@ class H3ModePlanTests(unittest.TestCase):
             self.repo_root,
             self.config_path,
             prompt="Kirby protects a glowing seed",
-            preferred_generation_type="text2image2native_h3_ref2va",
+            preferred_generation_type="native_h3_ref2va",
             publish_after_generate=False,
         ))
         payload["constraints"]["image_count"] = 6
@@ -74,12 +74,15 @@ class H3ModePlanTests(unittest.TestCase):
         self.assertGreater(candidates.inputs["image_count"], 1)
         self.assertLessEqual(review.inputs["limit"], candidates.inputs["image_count"])
 
-    def test_auto_ref2va_no_review_uses_one_deterministic_reference(self) -> None:
-        plan = self._plan("text2image2native_h3_ref2va", no_review=True)
-        node_ids = [node.node_id for node in plan.nodes]
-        self.assertNotIn("native-ref2va-reference-review", node_ids)
-        reference_check = next(node for node in plan.nodes if node.node_id == "native-ref2va-reference-check")
-        self.assertEqual(reference_check.inputs["selection_limit"], 1)
+    def test_auto_ref2va_no_review_binds_one_picture_of_each_drawn_thing(self) -> None:
+        """User Given no review When a generated-reference clip is planned Then it draws exactly as many pictures as it binds, so nothing is picked or dropped unseen."""
+        plan = self._plan("native_h3_ref2va", no_review=True)
+        nodes = {node.node_id: node for node in plan.nodes}
+        self.assertNotIn("native-ref2va-reference-review", nodes)
+        self.assertEqual(
+            nodes["native-ref2va-reference-check"].inputs["selection_limit"],
+            nodes["native-ref2va-reference-candidates"].inputs["image_count"],
+        )
 
     def test_non_kirby_keyframe_payload_carries_role_description_identity_lock(self) -> None:
         calls: list[tuple[str, dict[str, object]]] = []

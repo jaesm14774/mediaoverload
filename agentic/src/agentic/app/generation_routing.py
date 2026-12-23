@@ -412,7 +412,7 @@ def _build_h3_reference_runtime_context(
         "reference_image_count": 0,
         "reference_video_count": 0,
         # An empty manifest is not a dead end: the automatic Ref2VA route can
-        # create six T2I candidates and ask Discord to select references.
+        # draw reference cards and ask Discord to select among them.
         "automatic_ref2va_eligible": not has_configured_values,
         "reference_manifest_error_code": "auto_generation_available"
         if not has_configured_values
@@ -670,33 +670,17 @@ def _collect_workflow_stage_candidates(
                     generation_workflows.get("native_h3_l2va_story"),
                     generation_workflows.get("text2image2video"),
                 ],
-                "refine_workflow_name": [
-                    native_recipe.get("identity_refine_workflow_name"),
-                    generation.get("identity_refine_workflow_name"),
-                ],
             }
         elif generation_type == "native_h3_ref2va":
             native_recipe = dict(generation.get("native_h3_ref2va", {}) or {})
             inferred = {
-                "video_workflow_name": [
-                    native_recipe.get("workflow_name"),
-                    generation_workflows.get("native_h3_ref2va"),
-                ],
-            }
-        elif generation_type == "text2image2native_h3_ref2va":
-            native_recipe = dict(
-                generation.get("text2image2native_h3_ref2va", {}) or {}
-            )
-            inferred = {
                 "image_workflow_name": [
                     native_recipe.get("keyframe_workflow_name"),
-                    native_recipe.get("image_workflow_name"),
                     generation.get("keyframe_workflow_name"),
                     generation_workflows.get("text2img"),
                 ],
                 "video_workflow_name": [
                     native_recipe.get("workflow_name"),
-                    generation_workflows.get("text2image2native_h3_ref2va"),
                     generation_workflows.get("native_h3_ref2va"),
                 ],
             }
@@ -871,8 +855,8 @@ def _resolve_duration_seconds(
         native_recipe = _native_recipe_for_generation(
             dict(generation or {}), config_generation_type
         )
-        native_duration = max(
-            MIN_VIDEO_DURATION_SECONDS,
+        native_duration = normalize_video_duration(
+            media_type_for_generation(config_generation_type),
             int(native_recipe.get("duration_seconds", 15)),
         )
         if requested is not None and requested != native_duration:

@@ -46,18 +46,42 @@ LOOP_MOTION_DIRECTION = (
     f"its back. {_NO_WRITING} Ground the action in the character identity."
 )
 
-# A news story is the loop's want -> pushback -> turn gag without the reset: the ability's turn leaves a lasting change, so
-# the props and the thing the story names may change, and the place and the look still never do.
+# The four story plays (native_h3_plays). Each ends on the state its last shot describes. "Constant, energetic motion" with
+# moves only "up, down, and side to side" left hopping in place as the one thing a character could do after the turn, and
+# every 2026-12-22 clip ended that way. Naming hopping here to forbid it would draw it.
+_ENDS_AS_WRITTEN = "The clip ends exactly as the last shot describes and adds nothing after it."
+
+# An ability-caused turn that leaves a lasting change, so the props and the thing the story names may change, and the place
+# and the look never do.
 STORY_MOTION_DIRECTION = (
-    "Make the clip a lively, charming, readable story with one clear turn. The camera stays locked, with no push-in, pan, "
-    "orbit, or cut, and the speed comes from the character's fast, big movement. The place, the background, and the "
-    "illustrated look stay exactly the opening frame's for the whole clip, with the same colors, line quality, and painted "
-    "surfaces; only the character and the props and the lasting change that the story names change. Props stay lifeless "
-    "objects that move only when something pushes them or the character's ability acts on them; no prop comes alive or "
-    "changes its expression. The character is in constant, energetic motion for the whole clip with no still pause, and "
-    f"props and the scene's existing elements respond on every beat. {FEELING_IN_THE_BODY} The character keeps facing the "
-    "camera and moves up, down, and side to side, never toward or away from the camera, so it never shrinks into the "
-    f"distance or turns its back. {_NO_WRITING} Ground the action in the character identity."
+    "Make the clip a readable story with one clear turn. The camera stays locked, with no push-in, pan, "
+    "orbit, or cut, and the speed comes from the character's fast, big, whole-body action up to the turn. The place, the "
+    "background, and the illustrated look stay exactly the opening frame's for the whole clip, with the same colors, line "
+    "quality, and painted surfaces; only the character and the props and the lasting change that the story names change. "
+    "Props stay lifeless objects that move only when something acts on them; no prop comes alive or changes its expression. "
+    f"{FEELING_IN_THE_BODY} The character keeps about the same size in the frame and its face stays toward us. "
+    f"{_ENDS_AS_WRITTEN} {_NO_WRITING} Ground the action in the character identity."
+)
+
+# Between an approved first and last picture of one place.
+TIME_PASSING_MOTION_DIRECTION = (
+    "One unbroken view from one fixed camera, with time running fast the way a time-lapse does. The change moves steadily from the "
+    "first picture to the last, and each stage grows out of the one before it. The place, its landmarks, and the illustrated look stay "
+    f"the same; only what the story names changes. {FEELING_IN_THE_BODY} {_ENDS_AS_WRITTEN} {_NO_WRITING}"
+)
+
+# Toward an approved last picture that explains everything before it.
+REVEAL_MOTION_DIRECTION = (
+    "One unbroken shot. Each part shows only what its own description names, and the last part uncovers the whole final picture, "
+    "which then holds long enough to be read. The final picture's illustrated look is there from the first second. "
+    f"{FEELING_IN_THE_BODY} {_NO_WRITING}"
+)
+
+# Reference pictures hold the character and the thing, not a frame, so this is the one story that may cut.
+FILM_MOTION_DIRECTION = (
+    "A short edited film of one event, told in separate shots joined by hard cuts, and the action carries across every cut. Each "
+    "character and the thing the story is about look exactly like their reference pictures in every shot, and the place and the "
+    f"illustrated look are the same in every shot. {FEELING_IN_THE_BODY} {_ENDS_AS_WRITTEN} {_NO_WRITING}"
 )
 
 VIDEO_MOTION_DIRECTION_MARKER = "Video action and camera direction:"

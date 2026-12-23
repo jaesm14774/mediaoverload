@@ -8,7 +8,8 @@ from typing import Any
 
 from agentic.character_anatomy import anatomy_canon
 from agentic.minimax_prompting import as_sentence, clean_prompt_text, compose_minimax_h3_prompt
-from agentic.video_directing import LOOP_MOTION_DIRECTION, STORY_MOTION_DIRECTION
+from agentic.native_h3_plays import story_play
+from agentic.video_directing import LOOP_MOTION_DIRECTION
 
 try:
     import yaml
@@ -272,14 +273,6 @@ def merge_native_h3_storyboard(
     )
     if not opening_prompt:
         opening_prompt = base_prompt
-    ending_prompt = first_text(
-        generated_story,
-        "ending_keyframe_prompt",
-        "ending_prompt",
-        "last_frame_prompt",
-    )
-    if not ending_prompt:
-        ending_prompt = base_prompt
     negative_prompt = str(base_storyboard.get("negative_prompt") or "").strip()
     native_audio = generated_story.get("native_audio")
     if isinstance(native_audio, dict):
@@ -320,16 +313,19 @@ def merge_native_h3_storyboard(
                 "consequence",
                 "impact",
             )
-    # A loop's first and last frame, written as a still at rest before the gag.
-    opening_frame = first_text(generated_story, "opening_frame")
+    # Stills the writer described: a loop's one frame, or the pictures that hold a story's clip.
+    pictures = {
+        key: text
+        for key in ("opening_frame", "opening_picture", "ending_picture", "material_look")
+        if (text := first_text(generated_story, key))
+    }
     merged = deepcopy(base_storyboard)
     merged.update(
         {
             "name": first_text(generated_story, "name", "title", "story_name") or f"{character} native H3 story",
             "base_prompt": base_prompt,
             "opening_keyframe_prompt": opening_prompt,
-            "ending_keyframe_prompt": ending_prompt,
-            **({"opening_frame": opening_frame} if opening_frame else {}),
+            **pictures,
             "negative_prompt": negative_prompt,
             **({"news_trace": deepcopy(news_trace)} if isinstance(news_trace, dict) else {}),
             **({"gag_card": deepcopy(gag_card)} if isinstance(gag_card, dict) else {}),
@@ -366,9 +362,11 @@ def format_native_h3_prompt(
     duration = int(duration_seconds or storyboard.get("native_duration_seconds") or 15)
     render_mode = str(render_mode or storyboard.get("render_mode") or "").strip()
     shot_payloads: list[dict[str, Any]] = []
-    # A news story, like the loop, has a camera that never moves; a writer's per-shot camera note
+    # Only a play that asks its writer for a camera moves it; elsewhere a per-shot camera note
     # ("a move that reveals ...") only invites the push-in a 12-18 lab loop made.
-    locked_camera = replayable_loop or bool(storyboard.get("twist_story"))
+    played = bool(storyboard.get("twist_story"))
+    play = story_play(render_mode)
+    locked_camera = replayable_loop or (played and not play.camera_moves)
     for index, shot in enumerate(shots, start=1):
         payload = dict(shot) if isinstance(shot, dict) else {"action": str(shot or "")}
         if locked_camera:
@@ -395,8 +393,10 @@ def format_native_h3_prompt(
         render_mode=render_mode,
         subject_context=dict(storyboard.get("subject_context") or {}),
         media_type=render_mode or "native_h3_story",
-        # The loop's lock and unchanged place reach the video model itself, not only the story writer.
-        closing=LOOP_MOTION_DIRECTION if replayable_loop else STORY_MOTION_DIRECTION if locked_camera else "",
+        # How the clip moves and ends reaches the video model itself, not only the story writer.
+        closing=LOOP_MOTION_DIRECTION if replayable_loop else play.motion_direction if played else "",
+        cuts=played and play.cuts,
+        reveals_in_last_shot=played and play.reveals_in_last_shot,
     )
     return f"Duration: {duration} seconds\n\n{prompt.strip()}"
 
@@ -440,13 +440,6 @@ def _format_loop_opening_still(storyboard: dict[str, Any], *, style: str) -> str
     The loop starts and ends on this one picture, so it must show the arrangement the reset returns to. The
     story keyframe drew shot one's action and its later reaction, which put a 12-18 loop's start mid-gust.
     """
-    context = dict(storyboard.get("subject_context") or {})
-    subjects = [
-        str(subject.get("name") or "").strip()
-        for subject in context.get("subjects", [])
-        if isinstance(subject, dict) and str(subject.get("name") or "").strip()
-    ]
-    character = ", ".join(subjects) or str(storyboard.get("character") or "").strip()
     shots = storyboard.get("native_shots") or []
     first_shot = shots[0] if isinstance(shots[0], dict) else {"action": str(shots[0] or "")}
     opening_frame = " ".join(str(storyboard.get("opening_frame") or "").split()).strip()
@@ -456,63 +449,173 @@ def _format_loop_opening_still(storyboard: dict[str, Any], *, style: str) -> str
         if first_action
         else "the split second before the gag begins, with nothing yet moving"
     )
+    return _format_still(
+        storyboard,
+        style=style,
+        lead="Draw one still of the split second before the gag begins: one scene, everything at rest.",
+        label="Opening still",
+        still=still,
+        camera="a straight-on view; the character faces the camera, and its whole body, the prop it is about to "
+        "use, and the place are inside the frame, with open space around the character so nothing crops when it moves.",
+    )
+
+
+def _still_cast(storyboard: dict[str, Any]) -> str:
+    context = dict(storyboard.get("subject_context") or {})
+    subjects = [
+        str(subject.get("name") or "").strip()
+        for subject in context.get("subjects", [])
+        if isinstance(subject, dict) and str(subject.get("name") or "").strip()
+    ]
+    return ", ".join(subjects) or str(storyboard.get("character") or "").strip()
+
+
+def _still_style(storyboard: dict[str, Any], style: str) -> str:
     world = dict(storyboard.get("world") or {})
-    parts = ["Draw one still of the split second before the gag begins: one scene, everything at rest."]
-    for label, value in (
+    return clean_prompt_text(" ".join((style or str(world.get("visual_language") or "")).split()).strip())
+
+
+def _format_still(
+    storyboard: dict[str, Any], *, style: str, lead: str, label: str, still: str, camera: str
+) -> str:
+    """One picture the clip is held to, drawn from the sentence the writer wrote for it."""
+    context = dict(storyboard.get("subject_context") or {})
+    character = _still_cast(storyboard)
+    world = dict(storyboard.get("world") or {})
+    parts = [lead]
+    for name, value in (
         ("Selected characters", character),
         ("Visual identity", "; ".join(_visual_identities(context, character))),
     ):
         if value:
-            parts.append(f"{label}: {as_sentence(clean_prompt_text(value))}")
+            parts.append(f"{name}: {as_sentence(clean_prompt_text(value))}")
     canons = _anatomy_canons(context, character)
     if canons:
         parts.append(canons)
-    parts.append(f"Opening still: {as_sentence(clean_prompt_text(still))}")
+    parts.append(f"{label}: {as_sentence(clean_prompt_text(still))}")
     setting = " ".join(str(world.get("setting") or "").split()).strip()
     if setting:
         parts.append(f"Setting: {as_sentence(clean_prompt_text(setting))}")
-    parts.append(
-        "Camera: a straight-on view; the character faces the camera, and its whole body, the prop it is about to "
-        "use, and the place are inside the frame, with open space around the character so nothing crops when it moves."
-    )
+    parts.append(f"Camera: {camera}")
     parts.append(
         "Only the selected cast are characters; props are lifeless objects. Preserve each character's supplied "
-        "appearance and face design; no hats or accessories that the opening still does not name."
+        f"appearance and face design; no hats or accessories that the {label.lower()} does not name."
     )
-    visual_style = " ".join((style or str(world.get("visual_language") or "")).split()).strip()
+    visual_style = _still_style(storyboard, style)
     if visual_style:
-        parts.append(f"Visual style: {as_sentence(clean_prompt_text(visual_style))}")
+        parts.append(f"Visual style: {as_sentence(visual_style)}")
     parts.append("No readable text, letters, pseudo-writing, or logo.")
     return " ".join(parts)
+
+
+def format_native_h3_ending_prompt(storyboard: dict[str, Any], *, style: str) -> str:
+    """The picture the clip is held to at its last frame, or nothing for a clip that has none.
+
+    With a first frame too, this edits the approved opening, so it says only what is different and what must stay:
+    describing the scene again makes the edit model draw a new one (H3 then dissolves between two places).
+    """
+    ending = clean_prompt_text(storyboard.get("ending_picture"))
+    render_mode = str(storyboard.get("render_mode") or "")
+    if render_mode == "last_frame_to_video":
+        return _format_still(
+            storyboard,
+            style=style,
+            lead="Draw the one picture that explains everything: one scene, one glance to understand it.",
+            label="Final still",
+            still=ending,
+            camera="the whole subject inside the frame, and the character recognisable at a glance.",
+        )
+    if render_mode != "first_last_frame_to_video":
+        return ""
+    character = _still_cast(storyboard)
+    canons = _anatomy_canons(dict(storyboard.get("subject_context") or {}), character)
+    return " ".join(
+        [
+            f"Change this picture to the same place after a long time has passed: {as_sentence(ending)}",
+            f"{character} appears once, only where and how this describes it, with the same face design and colors.",
+            *([canons] if canons else []),
+            "Keep the same viewpoint and framing, the same background landmarks, and the same drawing style, "
+            "line quality, and colors as the picture. No readable text or logo.",
+        ]
+    )
+
+
+def format_native_h3_reference_cards(storyboard: dict[str, Any], *, style: str) -> list[dict[str, Any]]:
+    """One plain picture per character and one of the news thing, each naming the reference role it plays in the clip.
+
+    The scene is left out on purpose: six pictures of the opening scene, the earlier route, gave the video model six
+    copies of the character standing in one place (2026-12-22).
+    """
+    context = dict(storyboard.get("subject_context") or {})
+    visual_style = _still_style(storyboard, style)
+    look = f" Visual style: {as_sentence(visual_style)}" if visual_style else ""
+    plain = "on an empty light background, evenly lit, with nothing else in the picture. No readable text, letters, or logo."
+    cards = []
+    subjects = [
+        subject for subject in context.get("subjects", []) if isinstance(subject, dict) and str(subject.get("name") or "").strip()
+    ] or [{"name": _still_cast(storyboard), "profile": context.get("character_profile")}]
+    for index, subject in enumerate(subjects, start=1):
+        name = str(subject["name"]).strip()
+        alone = {"subjects": [subject]}
+        description = "; ".join(_visual_identities(alone, name)) or clean_prompt_text(
+            dict(subject.get("profile") or {}).get("role_description")
+        )
+        canon = _anatomy_canons(alone, name)
+        cards.append(
+            {
+                "label": f"cast-{index}",
+                "presentation": f"{name} on its own",
+                "prompt": (
+                    f"One character, {name}, full body, standing in a lively three-quarter front pose with its face clearly "
+                    f"visible, large in the frame {plain}{f' Visual identity: {as_sentence(clean_prompt_text(description))}' if description else ''}"
+                    f"{f' {canon}' if canon else ''}{look}"
+                ),
+                "role": "identity",
+                "notes": f"This is {name}, the only {name} in the clip.",
+                "self_contained": True,
+            }
+        )
+    material = clean_prompt_text(storyboard.get("material_look"))
+    cards.append(
+        {
+            "label": "news-material",
+            "presentation": "the news thing on its own",
+            "prompt": (
+                f"One thing on its own, whole and large in the frame {plain} "
+                f"The thing: {as_sentence(material)}{look}"
+            ),
+            "role": "subject",
+            "notes": f"The thing the story is about: {as_sentence(material)}",
+            "self_contained": True,
+        }
+    )
+    return cards
 
 
 def format_native_h3_keyframe_prompt(
     storyboard: dict[str, Any],
     *,
     style: str = "",
-    frame: str = "opening",
     replayable_loop: bool = False,
 ) -> str:
-    """Describe one selected story beat as one source-grounded still image."""
-    normalized_frame = str(frame or "opening").strip().casefold()
-    if normalized_frame not in {"opening", "ending"}:
-        raise ValueError("Native H3 keyframe frame must be 'opening' or 'ending'.")
+    """Describe the clip's first frame as one source-grounded still image."""
     shots = storyboard.get("native_shots")
     if not isinstance(shots, list) or not shots:
         raise StoryboardError("Native H3 keyframe prompts require at least one story shot.")
-    if replayable_loop and normalized_frame == "opening":
+    if replayable_loop:
         return _format_loop_opening_still(storyboard, style=style)
-    shot = shots[0] if normalized_frame == "opening" else shots[-1]
+    if storyboard.get("opening_picture"):
+        return _format_still(
+            storyboard,
+            style=style,
+            lead="Draw one still: one scene, one glance to understand it.",
+            label="Opening still",
+            still=str(storyboard["opening_picture"]),
+            camera="the character faces the camera with its whole body inside the frame, and the place around it is plain to see.",
+        )
+    shot = shots[0]
     if not isinstance(shot, dict):
         shot = {"action": str(shot or "")}
-
-    paired_frames = storyboard.get("render_mode") == "first_last_frame_to_video"
-    if normalized_frame == "ending" and paired_frames:
-        opening_shot = shots[0] if isinstance(shots[0], dict) else {"action": str(shots[0])}
-        opening_state = " ".join(str(opening_shot.get("state_change") or opening_shot.get("action") or "").split())
-        ending_state = " ".join(str(shot.get("state_change") or shot.get("action") or "").split())
-        if not ending_state or opening_state.casefold() == ending_state.casefold():
-            raise StoryboardError("FL2VA requires distinct opening and ending visual states.")
 
     world = dict(storyboard.get("world") or {})
     context = dict(storyboard.get("subject_context") or {})
@@ -540,12 +643,7 @@ def format_native_h3_keyframe_prompt(
     kirby_name = next((name for name in mood_subjects if "kirby" in name.casefold()), "")
     waddle_name = next((name for name in mood_subjects if "waddle dee" in name.casefold()), "")
 
-    parts = [f"Draw one still at the exact {normalized_frame} instant: one scene, one readable moment."]
-    ending_pose = ""
-    if normalized_frame == "ending":
-        ending_pose = _format_held_keyframe_reaction(str(shot.get("state_change") or ""))
-        if not ending_pose:
-            ending_pose = _format_held_keyframe_reaction(str(shot.get("action") or ""))
+    parts = ["Draw one still at the exact opening instant: one scene, one readable moment."]
     source_context_values = [
         news_trace.get(key)
         for key in (
@@ -571,21 +669,16 @@ def format_native_h3_keyframe_prompt(
         "repeat", "return", "again", "revisit", "ongoing", "over time", "long-term", "trust",
         "多次", "反覆", "持續", "長期", "逐漸", "信任", "回訪", "一次又一次",
     )
-    frame_text = (
-        " ".join(str(shot.get(key) or "") for key in ("action", "physical_cause", "state_change")).casefold()
-        if normalized_frame == "opening"
-        else ending_pose.casefold()
-    )
+    frame_text = " ".join(
+        str(shot.get(key) or "") for key in ("action", "physical_cause", "state_change")
+    ).casefold()
     visual_translation = " ".join(str(news_trace.get("visual_translation") or "").split()).strip()
     raw_anchors = news_trace.get("visual_anchors")
     anchors = raw_anchors if isinstance(raw_anchors, list) else [raw_anchors] if isinstance(raw_anchors, str) else []
     has_repeated_presence = any(term in repeated_presence_context for term in repeated_presence_terms)
     if character:
         parts.append(f"Selected characters: {character}.")
-    if normalized_frame == "ending" and paired_frames and mood_subjects:
-        parts.append(
-            f"Named cast: {len(mood_subjects)} character(s), each appearing once: {', '.join(mood_subjects)}."
-        )
+
     def append_labeled_detail(label: str, value: Any) -> None:
         text = str(value or "").strip()
         if not text:
@@ -599,75 +692,19 @@ def format_native_h3_keyframe_prompt(
     visual_identities = _visual_identities(context, character)
     canons = _anatomy_canons(context, character)
 
-    if normalized_frame == "ending" and paired_frames:
-        # A terminal still needs the result, not the full news/story narration.
-        # Repeating earlier actions and cast descriptions competes with that pose.
-        append_labeled_detail("Held final pose", ending_pose)
+    if visual_identities:
         append_labeled_detail("Visual identity", "; ".join(visual_identities))
-        if canons:
-            parts.append(canons)
-        append_labeled_detail("Setting", world.get("setting"))
-        append_labeled_detail("Visual style", style.strip() or world.get("visual_language"))
-        planned_camera = " ".join(str(shot.get("camera") or "").split()).strip()
-        if planned_camera.casefold().startswith("opening framing:"):
-            planned_camera = planned_camera.partition(".")[2].strip()
-        append_labeled_detail(
-            "Camera",
-            planned_camera or "medium-wide view with the selected cast, final pose, and completed result readable",
-        )
-        parts.append(
-            "Show this completed story state as one new illustration. Each named character appears once. "
-            "Keep the established character design and illustration style; pose, expression, gaze, and prop "
-            "placement follow the final state. Keep faces and the result visible. No readable text, logo, or watermark."
-        )
-        return " ".join(parts)
-
-    if visual_identities and normalized_frame == "opening":
-        append_labeled_detail("Visual identity", "; ".join(visual_identities))
-    if canons and normalized_frame == "opening":
+    if canons:
         parts.append(canons)
 
-    if normalized_frame == "opening":
-        append_labeled_detail("Main action", shot.get("action"))
-        append_labeled_detail("Opening reaction", shot.get("state_change"))
-    else:
-        append_labeled_detail("Held final pose", ending_pose)
-        is_chain_news = any(term in source_context_text for term in ("chain", "combine", "串聯", "組合", "結合"))
-        has_linked_visual = any(
-            term in frame_text for term in ("ring", "loop", "link", "chain", "connect", "joined", "環", "圈")
-        )
-        if is_chain_news and has_linked_visual:
-            parts.append(
-                "Main visual focus: keep the complete source-defined task result readable in the foreground. "
-                "Preserve its planned objects, distinct components, and exact connection state; do not substitute a "
-                "different object or merge separate components into a new shape. Keep any named character contact "
-                "visible without covering the result."
-            )
-        if visual_identities:
-            append_labeled_detail("Visual identity", "; ".join(visual_identities))
-        if canons:
-            parts.append(canons)
-    if normalized_frame == "ending":
-        planned_camera = " ".join(str(shot.get("camera") or "").split()).strip()
-        if planned_camera:
-            camera_detail = f"Camera: {planned_camera}; keep the final pose and completed story result readable."
-        elif len(mood_subjects) < 2:
-            camera_detail = (
-                "Camera: medium-wide view of the selected character; keep its full pose, face, hands, "
-                "and the completed story result readable with space around them; no close crop."
-            )
-        else:
-            camera_detail = (
-                "Camera: three-quarter front two-shot; medium-wide; both full figures with space around them and readable faces; "
-                "complete task result large and clear in the lower-center foreground; no close crop."
-            )
-    else:
-        planned_camera = " ".join(str(shot.get("camera") or "").split()).strip()
-        camera_detail = (
-            f"Camera: {planned_camera}; keep the selected characters' faces and the source-linked action readable in this composition."
-            if planned_camera
-            else "Camera: medium-wide view; keep the selected cast and named action inside frame."
-        )
+    append_labeled_detail("Main action", shot.get("action"))
+    append_labeled_detail("Opening reaction", shot.get("state_change"))
+    planned_camera = " ".join(str(shot.get("camera") or "").split()).strip()
+    camera_detail = (
+        f"Camera: {planned_camera}; keep the selected characters' faces and the source-linked action readable in this composition."
+        if planned_camera
+        else "Camera: medium-wide view; keep the selected cast and named action inside frame."
+    )
     mood_detail = ""
     if emotion == "comedy":
         if kirby_name and waddle_name:
@@ -768,13 +805,6 @@ def format_native_h3_keyframe_prompt(
     elif "kirby" in character.casefold() or "bandana waddle dee" in character.casefold():
         mood_detail = "Use readable faces and active posture; keep the story's emotion honest and never force a smile."
     append_labeled_detail("Mood", mood_detail)
-    if normalized_frame == "ending":
-        mood_part = parts.pop()
-        selected_characters_index = next(
-            (index for index, part in enumerate(parts) if part.startswith("Selected characters:")),
-            0,
-        )
-        parts.insert(selected_characters_index + 1, mood_part)
     parts.append(camera_detail)
     parts.append(
         "Only the selected cast are characters; keep props inanimate. Preserve each character's supplied appearance "
@@ -861,12 +891,6 @@ def format_native_h3_keyframe_prompt(
         anchor = " ".join(str(raw_anchor or "").split()).strip()
         if not anchor or len(anchor) > 140:
             continue
-        if normalized_frame == "ending":
-            for marker in ("transforming into", "transforms into", "transformed into", "morphing into", "morphs into", "morphed into", "morph into", "reshaping into", "reshapes into", "reshaped into", "changing into", "changes into", "changed into", "converting into", "converts into", "converted into", "becomes", "become"):
-                marker_index = anchor.casefold().rfind(marker)
-                if marker_index >= 0:
-                    anchor = anchor[marker_index + len(marker):].strip(" \t,;:.-")
-                    break
         if any(name in anchor.casefold() for name in normalized_character_names):
             continue
         terms = canonical_terms(anchor)
@@ -888,7 +912,7 @@ def format_native_h3_keyframe_prompt(
         cue_already_present = bool(cue_terms.intersection(frame_terms))
         if cue_already_present:
             cue_detail = (
-                f"News visual cue: {anchor} is part of the {'held pose' if normalized_frame == 'ending' else 'main action'}; "
+                f"News visual cue: {anchor} is part of the main action; "
                 "render it distinctly from ordinary set dressing with a recognizable silhouette, pattern, or color contrast. "
                 "Preserve its described relationship to the character; do not omit it or replace it with a generic lookalike."
             )
@@ -956,52 +980,13 @@ def format_native_h3_keyframe_prompt(
     )
     if any(term in frame_text for term in appliance_terms):
         parts.append("For an appliance/container action, only the named hand and tool enter; keep the character outside.")
-    temporal_rule = (
+    parts.append(
         "Opening cold open: show the selected lead character clearly performing the reported role or responding to the "
         "article-specific mechanism in the same thumbnail-readable composition. Do not let the environment-only cue carry "
         "the frame or delay the character until a later shot. Freeze the clearest source-specific tension before the later payoff."
-        if normalized_frame == "opening"
-        else "Final beat only; do not replay earlier actions or transformations."
     )
-    parts.append(temporal_rule)
     parts.append(
         "Keep characters recognizable. No promotional packaging, extra characters, readable text, pseudo-writing, interface, or logo; "
         "keep the story's single news analogy visible and unbranded."
     )
     return " ".join(parts)
-
-
-def _format_held_keyframe_reaction(value: str) -> str:
-    """Keep an ending frame's outcome while removing narration of earlier states."""
-    text = " ".join(str(value or "").split()).strip()
-    if not text:
-        return ""
-    lower_text = text.casefold()
-    for marker in ("transitioning from", "transitions from", "changing from", "changes from", "turning from", "turns from"):
-        marker_index = lower_text.find(marker)
-        if marker_index < 0:
-            continue
-        lead = text[:marker_index].rstrip(" ,;:-")
-        ending = text[marker_index + len(marker):].strip(" ,;:-.")
-        to_index = ending.casefold().rfind(" to ")
-        if to_index >= 0:
-            ending = ending[to_index + len(" to "):].strip(" ,;:-.")
-        for temporal_marker in (" after ", " then ", " before "):
-            temporal_index = ending.casefold().find(temporal_marker)
-            if temporal_index >= 0:
-                ending = ending[:temporal_index].strip(" ,;:-.")
-        if lead and ending:
-            return f"{lead}; final posture: {ending}"
-        if ending:
-            return f"Final reaction: {ending}"
-        return lead
-    for marker in (" turns into ", " changes into ", " becomes "):
-        marker_index = lower_text.find(marker)
-        if marker_index >= 0:
-            ending = text[marker_index + len(marker):].strip(" ,;:-.")
-            temporal_index = ending.casefold().find(" after ")
-            if temporal_index >= 0:
-                ending = ending[:temporal_index].strip(" ,;:-.")
-            if ending:
-                return f"Final reaction: {ending}"
-    return text

@@ -12,7 +12,6 @@ from agentic.assets.registry import resolve_models_root
 from agentic.app.creative_profiles import resolve_art_recipe, resolve_creative_profile
 from agentic.runtime.contracts import (
     DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS,
-    MIN_VIDEO_DURATION_SECONDS,
     normalize_video_duration,
 )
 from agentic.runtime.observability import RunRecorder
@@ -269,16 +268,10 @@ def build_goal_payload_from_character_config(
             "reference_video_paths",
         )
     )
-    auto_reference_generation = (
-        config_generation_type == "text2image2native_h3_ref2va"
-        or (
-            config_generation_type == "native_h3_ref2va"
-            and not configured_reference_values
-        )
-    )
+    auto_reference_generation = config_generation_type == "native_h3_ref2va" and not configured_reference_values
     pre_video_review_config = dict(routing.get("pre_video_review", {}) or {})
     # Ref2VA uses configured references when present. With an empty manifest,
-    # it expands into the six-candidate T2I plus Discord reference gate.
+    # it draws cards of the cast and the news thing behind the Discord reference gate.
     pre_video_review_enabled = bool(
         pre_video_review_config.get("enabled", False)
         and config_generation_type != "game_sprite"
@@ -294,11 +287,10 @@ def build_goal_payload_from_character_config(
         int(
             pre_video_review_config.get(
                 "ref2va_selection_limit"
-                if config_generation_type
-                in {"native_h3_ref2va", "text2image2native_h3_ref2va"}
+                if config_generation_type == "native_h3_ref2va"
                 else "default_selection_limit",
             )
-            or (4 if config_generation_type == "text2image2native_h3_ref2va" else 1)
+            or 1
         ),
     )
     if no_review and config_generation_type == "text2image2video":
@@ -444,8 +436,6 @@ def build_goal_payload_from_character_config(
         native_recipe["keyframe_candidate_count"] = 1
         native_keyframe_candidate_count = 1
         native_recipe["require_human_review"] = False
-        if auto_reference_generation:
-            native_recipe["reference_selection_limit"] = 1
     if config_generation_type != "native_h3_fl2va_story":
         native_recipe["use_last_frame"] = False
     native_h3_creative_brief = _replace_character_identity(
@@ -584,7 +574,6 @@ def build_goal_payload_from_character_config(
             or 4
         ),
         "native_h3_reference_candidate_count": int(native_reference_candidate_count),
-        "auto_reference_generation": auto_reference_generation,
         "native_h3_model_profile": str(
             native_recipe.get("model_profile")
             or generation.get("model_profile")
@@ -638,7 +627,6 @@ def build_goal_payload_from_character_config(
                     "native_h3_loop_story",
                     "native_h3_l2va_story",
                     "native_h3_ref2va",
-                    "text2image2native_h3_ref2va",
                 }
                 else False
             )
@@ -727,7 +715,6 @@ def build_goal_payload_from_character_config(
                 "native_h3_loop_story",
                 "native_h3_l2va_story",
                 "native_h3_ref2va",
-                "text2image2native_h3_ref2va",
             }
         ),
     }
@@ -755,11 +742,9 @@ def build_goal_payload_from_character_config(
                 or generation.get("identity_refine_workflow_name")
                 or ""
             ),
-            "native_h3_duration_seconds": int(
-                max(
-                    MIN_VIDEO_DURATION_SECONDS,
-                    int(native_recipe.get("duration_seconds") or duration_seconds),
-                )
+            "native_h3_duration_seconds": normalize_video_duration(
+                agentic_media_type,
+                int(native_recipe.get("duration_seconds") or duration_seconds),
             ),
             "native_h3_length": int(
                 native_recipe.get("length")
@@ -781,8 +766,7 @@ def build_goal_payload_from_character_config(
                     else "last_frame_to_video"
                     if config_generation_type == "native_h3_l2va_story"
                     else "reference_to_video"
-                    if config_generation_type
-                    in {"native_h3_ref2va", "text2image2native_h3_ref2va"}
+                    if config_generation_type == "native_h3_ref2va"
                     else "image_to_video"
                 )
             ),

@@ -89,11 +89,12 @@ class AgentPlanningSkills:
             if isinstance(motion_source, dict)
             else ""
         )
+        prompt_role = str(context.node.inputs.get("prompt_role") or "opening frame")
         outputs = self.prompt_engine.expand_image_prompt_variants(
             context.plan.goal,
             base_prompt,
             int(context.node.inputs.get("variant_count", 6)),
-            prompt_role=str(context.node.inputs.get("prompt_role") or "opening frame"),
+            prompt_role=prompt_role,
             related_motion_prompt=related_motion_prompt,
             review_guidance=str(context.node.inputs.get("review_guidance") or ""),
         )
@@ -102,7 +103,7 @@ class AgentPlanningSkills:
             status="success",
             outputs=outputs,
             metrics={"prompt_count": len(outputs.get("prompt_sets", []))},
-            logs=["Prepared distinct still compositions for the video opening frame."],
+            logs=[f"Prepared distinct still compositions for the {prompt_role}."],
         )
 
     def compose_prompt(self, context: SkillContext) -> SkillResult:
@@ -503,6 +504,9 @@ class AgentMediaSkills:
         media_type = str(context.plan.goal.media_type or "").strip().lower()
 
         def apply_art_direction(prompt: str) -> str:
+            # An edit instruction says only what changes; a role and a style description in front of it ask for a new picture.
+            if context.node.inputs.get("self_contained_prompt"):
+                return prompt
             prompt = include_role_description(prompt, context.plan.goal)
             if media_type in {"sticker_pack", "animated_sticker"}:
                 prompt = apply_isolated_subject_art_direction(prompt)
@@ -548,10 +552,8 @@ class AgentMediaSkills:
             result = self.tools.call("comfy.workflow.image_to_image", payload)
             log = "Generated a continuity keyframe from a prior frame."
         else:
-            workflow_name = str(
-                context.plan.goal.constraints.get("keyframe_workflow_name")
-                or context.node.inputs["workflow_name"]
-            )
+            # The plan already chose the strategy's workflow; the character's general keyframe default must not replace it.
+            workflow_name = str(context.node.inputs["workflow_name"])
             prompt = apply_art_direction(self._resolve_prompt(context))
             negative_prompt = self._resolve_negative_prompt(context)
             payload = {
@@ -760,6 +762,7 @@ class AgentMediaSkills:
         native_h3_keyframe = media_type in {
             "native_h3_story",
             "native_h3_fl2va_story",
+            "native_h3_l2va_story",
             "native_h3_loop_story",
         }
         run_dir = self._build_run_dir(context.plan.goal.prompt, str(context.node.inputs.get("suffix", "batch_images")))
@@ -852,6 +855,7 @@ class AgentMediaSkills:
                     "expression": str(prompt_set.get("expression", "")),
                     "run_dir": str(item_dir),
                     "saved_file": generated[0] if generated else "",
+                    "saved_files": generated,
                 }
             )
         return SkillResult(

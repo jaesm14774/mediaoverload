@@ -21,13 +21,15 @@ python run_media_interface.py --character kirby --generation-type native_h3_stor
 寫手拿到的新聞只是跳板（和 loop 同一段提示詞），一次呼叫寫完，沒有規劃步驟與修訂步驟，提示詞裡的事實守則整批刪除；嚴重新聞由新聞挑選擋掉，不由提示詞補救。
 
 - **新聞挑選**：`news_random_inspiration` 加 `LOOP_NEWS_CATEGORIES`，只抽生活、地方、體育、旅遊、文教、藝文、時尚、科技等日常類別，一則則隨機挑，不再取最熱事件。
-- **欄位**（`runtime/prompt_tasks/native_h3.py` 的 `native_h3_story_contract`）：`news_material`（新聞裡最有特色的實物、生物、地點或動作，整支故事發生在它身上，光、氣氛或天氣不能代替它）、`ability`（資料表列的能力裡挑一項，寫成一句它對東西做了什麼，不是任何角色都能做的跳、推、搬、發抖）、`want`（角色想從 `news_material` 得到什麼，從第一秒就用全身去追，不當旁觀者）、`expectation`（觀眾看了開場一秒以為接下來會發生什麼）、`turn`（約三分之二處，能力作用在 `news_material` 上造成的另一回事，這一刻的畫面與開場明顯不同，關掉聲音也看得懂；不是更大的同一個動作，也不是角色對自己沒造成的事反應）、`ending`（結尾場景多了什麼，是轉折留下的看得見的後果，不是回到開場，也不是鬆一口氣的姿勢）。接著 3 到 4 個 `native_shots`：第一個角色已在追 `want`，下一個是東西反擊或回應，其中一個是轉折，最後一個呈現結尾且仍在動；任何兩個鏡頭不得用同一個身體動作。標題不得是新聞標題。
-- **拒絕**（`validate_native_h3_news_story`，壞答案請寫手重寫，三次都不合就停止，沒有模板備援）：欄位缺漏；鏡頭數不在 3 到 4；任何鏡頭提到鏡頭用語（camera、tracking、pan、zoom 等）；最後兩個鏡頭出現靜止用語（holds still、settles、rests 等）或 tiny、gentle、nudge 等小動作用語；`source_anchors` 的引文不是新聞原文，或對應片語沒出現在 `news_material` 與鏡頭動作裡；角色缺少的部位（沒嘴的角色寫了笑、吸入、吃等）。這些檢查與 intruder 共用同一組用語常數。
+- **欄位**（`native_h3_plays.py` 的 `ABILITY_TURN`，由 `native_h3_story_contract` 組成寫手的契約）：`news_material`（新聞裡最有特色的實物、生物、地點或動作，整支故事發生在它身上，光、氣氛或天氣不能代替它）、`ability`（資料表列的能力裡挑一項，寫成一句它對東西做了什麼，不是任何角色都能做的跳、推、搬、發抖）、`want`（角色想從 `news_material` 得到什麼，從第一秒就用全身去追，不當旁觀者）、`expectation`（觀眾看了開場一秒以為接下來會發生什麼）、`turn`（約三分之二處，能力作用在 `news_material` 上造成的另一回事，這一刻的畫面與開場明顯不同，關掉聲音也看得懂；不是更大的同一個動作，也不是角色對自己沒造成的事反應）、`ending`（結尾場景多了什麼，是轉折留下的看得見的後果，以及這個後果讓角色變成什麼狀態；放到別的故事也成立的收尾姿勢不算）。接著 3 到 4 個 `native_shots`：第一個角色已在追 `want`，下一個是東西反擊或回應，其中一個是轉折，最後一個呈現結尾，可以靜下來；任何兩個鏡頭不得用同一個身體動作。標題不得是新聞標題。
+- **拒絕**（`validate_native_h3_story`，壞答案請寫手重寫，三次都不合就停止，沒有模板備援）：欄位缺漏；鏡頭數不在 3 到 4；任何鏡頭提到鏡頭用語（camera、tracking、pan、zoom 等）；轉折那一個鏡頭（倒數第二個）出現靜止用語（holds still、settles、rests 等）或 tiny、gentle、nudge 等小動作用語；`source_anchors` 的引文不是新聞原文，或對應片語沒出現在 `news_material` 與鏡頭動作裡；角色缺少的部位（沒嘴的角色寫了笑、吸入、吃等；雙角色時，另一位有的部位只檢查單獨寫到缺少者的句子）。這些檢查與 intruder 共用同一組用語常數。
 - **能力來源**：主要角色的資料表 `ability` 逐字交給寫手；資料表沒列時改用角色描述，不中止。
-- **渲染提示詞**：寫手不寫鏡頭欄位，每個鏡頭自己的鏡頭註記一律丟掉，結尾接 `STORY_MOTION_DIRECTION`（鏡頭固定、場景與畫風全程不變、角色持續大動作、道具只在被推或被能力作用時動、面向鏡頭不縮小）。雙角色仍用雙人互動寫法，但取 standout 版本。
+- **渲染提示詞**：寫手不寫鏡頭欄位，每個鏡頭自己的鏡頭註記一律丟掉，結尾接 `STORY_MOTION_DIRECTION`（鏡頭固定、場景與畫風全程不變、轉折之前用全身大動作、之後照最後一個鏡頭收尾而不加戲、道具只在被作用時動、角色大小不變）。雙角色仍用雙人互動寫法，但取 standout 版本。
 - **不經過規劃卡**：故事物件只有 `story`、`creative_seed`、`source`、`news_context`；`news_trace`、`news_editorial_card`、`news_story_revision` 與 `gag_card` 不再產生。標題、世界與鏡頭由合併步驟照舊處理。
 
-`native_h3_t2v_story`、`native_h3_fl2va_story`、`native_h3_l2va_story` 與兩種 Ref2VA 策略共用同一個寫手，所以也走這份契約；它們目前都沒在 Kirby 的權重表裡。
+**結尾為什麼不再要求動到最後一格（2026-12-22）**：舊規則禁止結尾靜下來，又限定角色只能上下左右移動、不能靠近或遠離鏡頭，轉折之後剩下的幾秒唯一合法的動作就是原地跳，所以每支片都停在同一個雀躍的 Kirby。寫手的總指示也換成 `STORY_VIDEO_SYSTEM_PROMPT`，因為原本那份同樣要求「不要定住、同一動作連做兩三次」。循環片（loop）需要頭尾相接，維持舊規則。
+
+`native_h3_t2v_story` 原樣走這份契約。`native_h3_fl2va_story`、`native_h3_l2va_story` 與 `native_h3_ref2va` 各有自己的玩法與欄位，不走這份，見 [native-h3-mode-stories.md](native-h3-mode-stories.md)。其中 `native_h3_fl2va_story` 與 `native_h3_l2va_story` 在 Kirby 的權重表裡（各 0.1），`native_h3_ref2va` 不在。
 
 ## 和其他策略的分別
 
@@ -42,7 +44,6 @@ python run_media_interface.py --character kirby --generation-type native_h3_stor
 
 - `source_anchors` 的 `visual_mapping` 只要求出現在文字裡，單一單字（上例的「inhales」「slide」）就能通過，所以新聞與畫面的連結比文件想的弱；intruder 與 game_sprite 共用同一個檢查。
 - 雙角色（Kirby 的設定會抽雙角色）：契約是為單一主角寫的，能力只取主要角色那一個；雙角色版沒有驗證。
-- `native_h3_fl2va_story`、`native_h3_l2va_story`、兩種 Ref2VA 共用這個寫手，沒有各自驗證。
 - 六張開場候選圖（人工審核路徑）沒跑，實跑用的是 `--no-review`；候選圖寫手不讀被刪掉的新聞卡，但這條路徑沒有走過。
 
 ## 還沒驗證的事

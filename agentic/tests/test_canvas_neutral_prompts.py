@@ -217,6 +217,6 @@ def test_user_given_the_prompt_writer_contracts_when_they_are_read_then_they_do_
         prompting.IMAGE_PROMPT_CONTRACT,
         prompting.IMAGE_PROMPT_QUALITY_CLAUSE,
         scenes.IMAGE_VARIANT_RESPONSE_CONTRACT,
-        scenes.LOOP_IMAGE_VARIANT_RESPONSE_CONTRACT,
+        scenes.STEADY_IMAGE_VARIANT_RESPONSE_CONTRACT,
     ):
         assert CANVAS_SHAPE.findall(contract) == []

@@ -388,8 +388,8 @@ explicitly required.
   - LLM 產生的 image prompt 與 `expand_goal()` 的 template fallback 都會附上精簡品質要求。
 - 一般 text2img 會先展開 4–6 份完整 prompt，每份保留相同題材、角色和動作，改變構圖、視角、景深或焦點路徑，再由 `media.image.render_batch` 每份渲染一張。每個變體會檢查必須出現的主體名稱；LLM 不可用時使用六種明確構圖方向的模板。
 - 新聞驅動、沒有使用者自訂場景的 text2img 改走「六個不同的點子」（`IMAGE_MOMENT_SET_CONTRACT`）：第一個 LLM 呼叫只寫出文章的關鍵事實（關鍵字、數字或物件）和它變成的一個可觸摸的東西（`NEWS_IMAGE_THING_CONTRACT`，不寫構圖與尺度）；第二個呼叫為同一個關鍵事實寫六張圖，每張把它變成不同的東西（被它抱著、裝在裡面、穿戴、騎乘、疊成一排、或在它畫成的世界裡縮成一點），不得重複東西或關係，至少兩張角色大於畫面高度一半（臉與腮紅負責可愛）、至少兩張是細節豐富的廣角，每張依實際畫布形狀（呼叫端把 `Canvas: WxH (aspect)` 傳給寫手）填滿整個畫面；抽象事實（價格、指數、規則）改用人們最常聯想到的日常物件。每張 prompt 依序寫：媒材與三個色名、東西與關係與尺寸、姿勢與表情、前中後景各自屬於那個東西的細節、單一光源。這條路線沒有模板 fallback，LLM 不可用時直接報錯。
-- Text2Image2Video、啟用首幀審核的 Text2Video，以及 Native H3 Story／FL2VA 在產生多張首幀候選時，會用同一個 `agent.image.prompt_variants` 為候選各寫一份構圖 prompt，再交給 `media.image.render_batch`。變體維持相同角色、場景與凍結起始狀態；既有影片 prompt 繼續單獨描述後續動作。審核重試會沿用這個首幀流程並套用審核意見。
-- Native H3 L2VA 的文字生圖圖像是末幀生成的身份來源，Ref2VA 的自動生圖圖像是參考素材；兩者不當成影片首幀候選處理。
+- Text2Image2Video、啟用首幀審核的 Text2Video，以及 Native H3 Story／FL2VA（首幀）與 L2VA（末幀）在產生多張候選時，會用同一個 `agent.image.prompt_variants` 為候選各寫一份構圖 prompt，再交給 `media.image.render_batch`。變體維持相同角色、場景與凍結起始狀態；既有影片 prompt 繼續單獨描述後續動作。審核重試會沿用這個首幀流程並套用審核意見。
+- FL2VA 首幀與 L2VA 末幀的變體用 `HELD_PICTURE_VARIANT_GUIDANCE`：物件大小、狀態與角色位置照寫手的描述，只換視角與遠近景，不套「角色很小、世界很大」的構圖。Ref2VA 的角色圖與物件圖是參考素材，提示固定、不經過變體寫手。
 - 貼圖寫手（`sticker_expressions`，`sticker_pack` 與 `animated_sticker` 共用）在新聞驅動時讀的是報導的事件（第一階段 `source_anchors` 的 visual_mapping 加標題），不讀第一階段那段為單張插畫寫、夾帶畫風與留白規則的場景 prompt；沒有新聞時才用 prompt 本身。寫手先選出一個「主題物件」（新聞的核心東西，1–6 個英文字）：縮成拇指大小時光看輪廓就認得的單一物件；場所、場景，或要靠文字標示才看得懂的東西都不算，新聞講的是場所時，改取場所裡最會被拿起或指著的那樣東西（2026-12 以「narrow training lane」與化石標本為主題的兩包被要求重做，通過的是「Santa suit」「rain puddle」）。每張貼圖都是角色和這個物件之間不同的一個有趣或可愛的片刻，情緒從那個片刻來；物件與身體的位置、大小、互動方式每張都要不同，物件可以畫得比角色大。每張的 `body` 必須用同樣的字點名主題物件，沒點名就退回重寫。整表 prompt 開頭點名這個物件，各格描述排在角色身份描述之前（避免身份裡的眼睛描述把每格拉回同一張臉），白色描邊包住角色和它玩的物件，只清掉背景場景。
 - `sticker_pack` 的張數是 4、6、8、9、12 時只生成一張整表圖，讓同一包貼圖維持同一個角色與畫風；畫布依格數調整（例如 8 張是 2×4 的橫圖），每格是正方形，總像素約維持原本的預算；目前沒有切格，成品就是整張表。其他張數逐張生成。`animated_sticker` 要拿單張圖做動畫，一律逐張生成。
 - `agentic/src/agentic/skills/comfy_image.py`、與 `agentic/src/agentic/skills/agent_primitives.py`

@@ -8,13 +8,14 @@ from typing import Any
 from agentic.runtime.pair_interaction import pair_interaction_craft
 from agentic.runtime.news_themes import season_theme_clause
 from agentic.runtime.model_backends import scoped_model_sequence
+from agentic.native_h3_plays import ABILITY_RULE, ABILITY_TURN, StoryPlay, names_character, story_play, validate_story_play
 from agentic.runtime.reference_video import (
     format_reference_video_directive,
     reference_keyframe_paths,
 )
 from agentic.character_anatomy import banned_words, missing_features
-from agentic.video_directing import LOOP_MOTION_DIRECTION, STORY_MOTION_DIRECTION, VIDEO_MOTION_DIRECTION
-from agentic.runtime.prompting import LONG_VIDEO_SYSTEM_PROMPT
+from agentic.video_directing import LOOP_MOTION_DIRECTION, VIDEO_MOTION_DIRECTION
+from agentic.runtime.prompting import LONG_VIDEO_SYSTEM_PROMPT, STORY_VIDEO_SYSTEM_PROMPT
 from agentic.storyboard import merge_native_h3_storyboard
 from agentic.runtime.llm_client import PromptClient, PromptGenerationError
 from agentic.runtime.prompt_tasks.news_fusion import clean_text, reject_missing_features
@@ -31,15 +32,9 @@ from agentic.runtime.prompt_tasks.scenes import validate_news_grounded_scene_res
 # The four 12-19/12-20 news stories (a cold front, a band's ticket date, a hotel gift drive) were all the same clip:
 # the character hops on the spot, pushes or shivers, and the article is a backdrop it watches. The writer was asked to
 # keep every article fact and to cast the character as a witness, so nothing in the clip was the character's own doing.
-# A news story is now a springboard like the loop's, with a turn the character's own ability causes on a thing the
-# article names, and an ending that differs from the opening.
-STORY_FIELDS = ("news_material", "ability", "want", "expectation", "turn", "ending")
-STORY_MIN_SHOTS = 3
-STORY_MAX_SHOTS = 4
-
-
-def native_h3_story_contract(*, ability: str) -> str:
-    """The writer's contract for a news story: want, expectation, an ability-caused turn, and a lasting ending."""
+# A news story is now a springboard like the loop's; which story it becomes depends on the strategy's play.
+def native_h3_story_contract(play: StoryPlay, *, ability: str) -> str:
+    """The writer's contract for one play: its fields, its shots, and the JSON object that carries them."""
     ability_line = (
         f"ability: ONE ability from this list of {clean_text(ability)!r}, written as one plain sentence about what it does to a "
         "thing. Leave out fighting, hurting and damaging. It is never a generic hop, push, carry or shiver that any character could do."
@@ -47,86 +42,74 @@ def native_h3_story_contract(*, ability: str) -> str:
         else "ability: one thing this character is known for doing to objects, taken from its own description, written as one plain "
         "sentence. It is never a generic hop, push, carry or shiver that any character could do."
     )
+    shot_fields = ", ".join(play.shot_fields)
+    no_camera = "" if play.camera_moves or play.cuts else ", and write no camera field, because the camera never moves"
     return " ".join(
         [
-            f"Write these plain English fields first, in this order, one sentence each ({', '.join(STORY_FIELDS)}), and then the shots that carry them out.",
-            "news_material: the article's most distinctive physical thing, an object, creature, place or action a viewer would recognise "
-            "from the article; when the article names nothing physical, the most concrete object its situation implies. The whole story "
-            "happens to this thing in the place where it is; light, aura, symbol or weather does not stand for it.",
-            ability_line,
-            "want: what the character wants from news_material in this place, because of this article. The character goes after it with "
-            "its whole body from the first second; it is never a bystander watching the news happen, it makes the story happen.",
-            "expectation: what a viewer assumes will happen next after seeing the opening second.",
-            "turn: what happens instead at about two thirds of the clip, produced by the ability acting on news_material. At that instant the "
-            "picture is clearly different from the opening picture (what is in the frame, how big things are, what has changed) and a viewer "
-            "reads it with the sound off. It is never an earlier movement repeated bigger, and never the character reacting to something "
-            "it did not cause.",
-            "ending: what is different in the scene when the clip ends, a visible consequence of the turn that stays. It is not a return to "
-            "the opening and not a relieved or tired pose.",
-            f"Then write {STORY_MIN_SHOTS} to {STORY_MAX_SHOTS} native_shots in time order: the first has the character already going after the want, "
-            "the next is news_material pushing back or answering, one shot is the turn, and the last shows the ending while everything is still "
-            "moving. No two shots may use the same body movement, and the same movement in other words counts as the same. "
-            "The article's own mood decides how the turn feels; a quiet feeling is still played through motion, never through staying still.",
-            "Give a title that names this story in plain English, never the article's headline. Give each shot a time, title, action, "
-            "physical_cause and state_change, and write no camera field, because the camera never moves.",
-            "Give one or two source_anchors: source_excerpt is an exact quote from the article's title, keyword or content, and visual_mapping is a "
-            "phrase that appears word for word in news_material or one of the shot actions.",
+            f"Write these plain English fields first, in this order ({', '.join(play.fields)}), and then the shots that carry them out.",
+            *(ability_line if rule == ABILITY_RULE else rule for rule in play.rules),
+            f"Give a title that names this story in plain English, never the article's headline. Give each shot a {shot_fields}{no_camera}.",
+            "Give one or two source_anchors: source_excerpt is an exact quote from the article's title, keyword or content, and "
+            "visual_mapping is a phrase that appears word for word in news_material or one of the shot actions.",
             "Return one JSON object with exactly these keys, and every one of them is required, none may be left out: title, "
-            f"{', '.join(STORY_FIELDS)}, world (setting: the one place the story happens in, where news_material is; visual_language: the "
-            "medium, palette and light), native_shots (a list of objects with time, title, action, physical_cause, state_change), "
+            f"{', '.join(play.fields)}, world (setting: the one place the story really happens in, where news_material is; "
+            f"visual_language: the medium, palette and light), native_shots (a list of objects with {shot_fields}), "
             "native_audio (overall_soundscape, non_diegetic_music) and source_anchors (a list of objects with source_excerpt, visual_mapping).",
         ]
     )
 
 
-def validate_native_h3_news_story(
-    payload: Any, *, news_context: dict[str, Any], lacks: tuple[str, ...]
+def validate_native_h3_story(
+    payload: Any, *, news_context: dict[str, Any], lacks: dict[str, tuple[str, ...]], play: StoryPlay, cast: list[str]
 ) -> Any:
-    """Reject a news story that is not a story: every field is present, grounded, moving and free of what the character lacks."""
+    """Reject a story that does not carry its play: every field is present, grounded, and free of what the character lacks."""
     envelope = normalize_native_h3_story_payload(payload)
     story = extract_native_h3_story(envelope)
+    fields, actions = validate_story_play(play, story, cast=cast)
+    if play is ABILITY_TURN:
+        camera = re.compile(r"\b(?:" + "|".join(CAMERA_WORDS) + r")\b", re.IGNORECASE)
+        for index, action in enumerate(actions, start=1):
+            found = camera.search(action)
+            if found:
+                raise ValueError(
+                    f"Shot {index} says '{found.group(0)}', but an action never mentions the camera (rejected: {CAMERA_SHOWN})."
+                )
+        # The shot before the last has to be large and moving; the last ends in whatever state the turn leaves.
+        index = len(actions) - 1
+        for words, shown in ((STILLNESS_WORDS, STILLNESS_SHOWN), (SMALL_MOTION_WORDS, SMALL_MOTION_SHOWN)):
+            found = re.search(r"\b(?:" + "|".join(words) + r")\b", actions[index - 1], re.IGNORECASE)
+            if found:
+                raise ValueError(
+                    f"Shot {index} says '{found.group(0)}', but the turn must be large, fast whole-body motion (rejected: {shown})."
+                )
     # The writer may put the anchors beside the story or inside it.
     anchors = story.get("source_anchors") or (envelope.get("source_anchors") if isinstance(envelope, dict) else None)
-    fields: dict[str, str] = {}
-    for key in STORY_FIELDS:
-        value = story.get(key)
-        if not isinstance(value, str) or not clean_text(value):
-            raise ValueError(f"The story needs a {key} written as plain text.")
-        fields[key] = clean_text(value)
-    shots = story.get("native_shots")
-    if not isinstance(shots, list) or not STORY_MIN_SHOTS <= len(shots) <= STORY_MAX_SHOTS:
-        raise ValueError(f"The story needs {STORY_MIN_SHOTS} to {STORY_MAX_SHOTS} native_shots.")
-    actions = [clean_text(shot.get("action")) if isinstance(shot, dict) else "" for shot in shots]
-    if not all(actions):
-        raise ValueError("Every native shot needs an action.")
-    camera = re.compile(r"\b(?:" + "|".join(CAMERA_WORDS) + r")\b", re.IGNORECASE)
-    stillness = re.compile(r"\b(?:" + "|".join(STILLNESS_WORDS) + r")\b", re.IGNORECASE)
-    small = re.compile(r"\b(?:" + "|".join(SMALL_MOTION_WORDS) + r")\b", re.IGNORECASE)
-    for index, action in enumerate(actions, start=1):
-        found = camera.search(action)
-        if found:
-            raise ValueError(
-                f"Shot {index} says '{found.group(0)}', but the camera is fixed by the clip and a shot must not mention it "
-                f"(rejected: {CAMERA_SHOWN})."
-            )
-    for index, action in enumerate(actions, start=1):
-        if index < len(actions) - 1:
-            continue
-        for pattern, shown, reason in (
-            (stillness, STILLNESS_SHOWN, "every shot must keep moving to the clip's last frame"),
-            (small, SMALL_MOTION_SHOWN, "the last two shots must be large, fast whole-body motion"),
-        ):
-            found = pattern.search(action)
-            if found:
-                raise ValueError(f"Shot {index} says '{found.group(0)}', but {reason} (rejected: {shown}).")
     validate_news_grounded_scene_response(
         {"prompt": " ".join([fields["news_material"], *actions]), "source_anchors": anchors},
         news_context,
     )
-    reject_missing_features(
-        {**fields, **{f"shot {index} action": action for index, action in enumerate(actions, start=1)}}, lacks
-    )
+    written = {**fields, **{f"shot {index} action": action for index, action in enumerate(actions, start=1)}}
+    for name, features in lacks.items():
+        for feature in features:
+            able = [other for other in cast if feature not in lacks.get(other, ())]
+            reject_missing_features(
+                {where: _sentences_only_about(name, able, text) for where, text in written.items()} if able else written,
+                (feature,),
+            )
     return payload
+
+
+def _sentences_only_about(name: str, others: list[str], text: str) -> str:
+    """The sentences that name this character and none of the others.
+
+    Kirby beside a mouthless Waddle Dee may still inhale; before 2026-12-22 the partner's missing mouth took
+    Kirby's own ability out of every pair story.
+    """
+    return " ".join(
+        sentence
+        for sentence in re.split(r"(?<=[.!?;])\s+", text)
+        if names_character(name, sentence) and not any(names_character(other, sentence) for other in others)
+    )
 
 
 @scoped_model_sequence
@@ -255,9 +238,9 @@ def generate_native_h3_storyboard(
     subject_reference = "; ".join(
         part for part in (", ".join(character_names), canonical_identity) if part
     )
-    if int(duration_seconds) not in {10, 15, 20}:
+    if int(duration_seconds) not in {5, 10, 15, 20}:
         raise PromptGenerationError(
-            "Native H3 storyboard generation currently supports duration_seconds=10, 15 or 20."
+            "Native H3 storyboard generation currently supports duration_seconds=5, 10, 15 or 20."
         )
     # Database articles are source material, not bounded creative briefs.
     # Keep an explicit excerpt for H3 without modifying the shared selection.
@@ -275,6 +258,8 @@ def generate_native_h3_storyboard(
     # A news story and a replayable loop both borrow from the article instead of reporting it; only the loop must
     # end where it began. A brief with no article keeps the plain hook, complication, reversal shape.
     news_story = has_news_source and not replayable_loop
+    render_mode = str(base_storyboard.get("render_mode") or "").strip()
+    play = story_play(render_mode)
     pair_craft = pair_interaction_craft(resolved_subject_context, standout_peak=not replayable_loop)
     if pair_craft:
         cast_directive = f"{cast_directive} {pair_craft}"
@@ -300,7 +285,6 @@ def generate_native_h3_storyboard(
         f"Duration seconds: {int(duration_seconds)}",
         f"Creative brief: {safe_creative_brief}",
     ]
-    render_mode = str(base_storyboard.get("render_mode") or "").strip()
     if render_mode:
         prompt_sections.append(f"Render mode: {render_mode}")
     if formatted_arc_guidance:
@@ -340,7 +324,7 @@ def generate_native_h3_storyboard(
         )
         prompt_sections.append(season_theme_clause(news_context))
     if news_story:
-        prompt_sections.append(native_h3_story_contract(ability=primary_ability))
+        prompt_sections.append(native_h3_story_contract(play, ability=primary_ability))
     else:
         prompt_sections.extend(
             [
@@ -368,25 +352,23 @@ def generate_native_h3_storyboard(
     motion_direction = (
         LOOP_MOTION_DIRECTION
         if replayable_loop
-        else STORY_MOTION_DIRECTION
+        else play.motion_direction
         if news_story
         else VIDEO_MOTION_DIRECTION
     )
     prompt_sections.extend(
         [
             f"Video action and camera direction: {motion_direction}",
-            (
+            *([] if news_story else [
                 "In every native_shots entry, action describes visible movement through a changed result; write no camera field, "
                 "because the camera never moves. The final shot ends with the reset event returning the character and props to the "
                 "opening arrangement, still in motion in the last frame; the character and props at the peak may look completely "
                 "different from the opening."
                 if replayable_loop
-                else "The final shot is still moving in the last frame, and the ending's new state shows in the picture."
-                if news_story
                 else "In every native_shots entry, action describes visible movement through a changed result and camera describes the "
                 "opening framing, one decisive motivated move or intentional lock, its relation to the action, what it reveals, and the "
                 "ending composition. The final shot reaches its result before a brief resolved pose in the final tenth."
-            ),
+            ]),
             "Use character details as references while following the requested scene and action.",
             "Return one JSON object, either a story object or an object with a story key. Do not return markdown or explanations.",
         ]
@@ -395,7 +377,7 @@ def generate_native_h3_storyboard(
     payload = normalize_native_h3_story_payload(
         client.generate_json(
             manager,
-            LONG_VIDEO_SYSTEM_PROMPT,
+            STORY_VIDEO_SYSTEM_PROMPT if news_story else LONG_VIDEO_SYSTEM_PROMPT,
             user_prompt,
             schema_name="native_h3_storyboard",
             schema=schema,
@@ -406,12 +388,12 @@ def generate_native_h3_storyboard(
             images=reference_images or None,
             **(
                 {
-                    "validate_response": lambda value: validate_native_h3_news_story(
+                    "validate_response": lambda value: validate_native_h3_story(
                         value,
                         news_context=news_context,
-                        lacks=tuple(
-                            dict.fromkeys(item for lacks in lacking_by_name.values() for item in lacks)
-                        ),
+                        lacks=lacking_by_name,
+                        play=play,
+                        cast=character_names,
                     )
                 }
                 if news_story
@@ -446,7 +428,7 @@ def generate_native_h3_storyboard(
     if inspiration:
         story["inspiration"] = inspiration
     if news_story:
-        # The render prompt locks the camera for the whole clip and drops each shot's own camera note.
+        # The render prompt takes its camera, pacing and ending from the strategy's play.
         story["twist_story"] = True
     validate_native_h3_story_payload(
         {"story": story},

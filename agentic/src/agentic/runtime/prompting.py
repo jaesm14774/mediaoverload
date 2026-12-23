@@ -168,6 +168,18 @@ For image-only requests, follow the requested composition, action, pacing, text,
 visual treatment. Keep time-based progression in video-specific prompts.
 """.strip()
 
+# The locked camera and never-ending motion these lines ask for suit a loop. Tasks that plan their own camera, pacing and
+# ending replace them, and describe their stills in fields of their own instead of freezing the first shot.
+SHARED_VIDEO_MOTION = LONG_VIDEO_SYSTEM_PROMPT[
+    LONG_VIDEO_SYSTEM_PROMPT.index("For video, default to lively, continuous character action") :
+    LONG_VIDEO_SYSTEM_PROMPT.index("Describe the selected style through")
+]
+STORY_VIDEO_SYSTEM_PROMPT = LONG_VIDEO_SYSTEM_PROMPT.replace(
+    SHARED_VIDEO_MOTION,
+    "For video, follow the camera, pacing, and ending the request asks for; they are part of the story. "
+    "Keep the illustrated look of the supplied pictures unchanged. ",
+).replace("Describe the opening keyframe as one frozen instant. ", "")
+
 
 ENGLISH_GENERATION_RESPONSE_CONTRACT = """
 Language contract:

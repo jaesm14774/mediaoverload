@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from agentic.runtime.contracts import (
-    MIN_H3_VIDEO_LENGTH,
     ExecutionNode,
     ExecutionPlan,
     GoalRequest,
+    minimum_h3_video_length,
 )
 from agentic.runtime.planning.common import PlanningContext
 
@@ -51,7 +51,7 @@ def build_native_h3_story(context: PlanningContext, goal: GoalRequest) -> Execut
     width = render_config["width"]
     height = render_config["height"]
     length = max(
-        MIN_H3_VIDEO_LENGTH,
+        minimum_h3_video_length(goal.media_type),
         int(goal.constraints.get("native_h3_fl2va_length") or render_config["length"]),
     )
     video_count = render_config["video_count"]
@@ -237,6 +237,7 @@ def build_native_h3_story(context: PlanningContext, goal: GoalRequest) -> Execut
         ending_inputs = {
             "workflow_name": image_manifest.name,
             "prompt_key": "ending_keyframe_prompt",
+            "self_contained_prompt": True,
             "identity_refine_workflow_name": refine_manifest.name,
             "use_prior_frame": True,
             "width": width,
@@ -283,7 +284,6 @@ def build_native_h3_story(context: PlanningContext, goal: GoalRequest) -> Execut
         "opening_node": opening_source_node,
         "ending_node": ending_source_node,
         "opening_prompt_key": "opening_keyframe_prompt",
-        "ending_prompt_key": "ending_keyframe_prompt",
         "preserve_opening_frame": require_human_review,
         "preserve_ending_frame": bool(use_last_frame and require_human_review),
         "use_last_frame": use_last_frame,
@@ -414,7 +414,7 @@ def build_native_h3_t2v_story(
     width = render_config["width"]
     height = render_config["height"]
     length = max(
-        MIN_H3_VIDEO_LENGTH,
+        minimum_h3_video_length(goal.media_type),
         int(
             goal.constraints.get("native_h3_t2v_length")
             or goal.constraints.get("native_h3_length")
@@ -514,12 +514,10 @@ def build_native_h3_t2v_story(
 def build_native_h3_l2va_story(
     context: PlanningContext, goal: GoalRequest
 ) -> ExecutionPlan:
-    """Build a last-frame-only H3 causal clip.
+    """Build a clip held to its last frame only: that picture is drawn directly, and the story leads up to it.
 
-    L2VA is deliberately a separate route so an approved ending frame can
-    be treated as the immutable conditioning source rather than being
-    accidentally paired with the opening-frame connection in the FL2VA
-    template.
+    L2VA is a separate route so the approved ending is the only conditioning picture, never paired with the
+    opening-frame connection of the FL2VA template.
     """
     image_manifest = context.manifest_from_goal_constraints(
         goal,
@@ -530,12 +528,6 @@ def build_native_h3_l2va_story(
             "image_workflow_name",
         ),
         allowed_media_types={"image"},
-    )
-    refine_manifest = context.manifest_from_goal_constraints(
-        goal,
-        *context.DEFAULT_REFINE_WORKFLOWS,
-        constraint_keys=("refine_workflow_name", "identity_refine_workflow_name"),
-        allowed_media_types={"image_refine"},
     )
     video_manifest = context.manifest_from_goal_constraints(
         goal,
@@ -548,13 +540,10 @@ def build_native_h3_l2va_story(
         allowed_media_types={"image_to_video", "image_to_video_audio", "long_video"},
     )
     render_config = context.native_h3_render_config(goal, video_manifest)
-    # L2VA uses the configured 15-second H3 workflow in production. Do
-    # not silently downgrade it to the 124-frame low-VRAM preview; keeping
-    # the full source clip preserves the intended render and story continuity.
     width = render_config["width"]
     height = render_config["height"]
     length = max(
-        MIN_H3_VIDEO_LENGTH,
+        minimum_h3_video_length(goal.media_type),
         int(goal.constraints.get("native_h3_l2va_length") or render_config["length"]),
     )
     video_count = render_config["video_count"]
@@ -574,8 +563,12 @@ def build_native_h3_l2va_story(
     candidate_count = (
         context.pre_video_candidate_count(goal)
         if pre_video_review and (pre_video_requires_human or stage_probe_auto_select)
-        else 1
+        else context.constraint_int(goal, "native_h3_keyframe_candidate_count", 1)
     )
+    if candidate_count > 1 and not (require_human_review or stage_probe_auto_select):
+        raise ValueError(
+            "Native H3 multiple ending candidates require require_human_review=true; refusing to select one automatically."
+        )
     ending_source_node = "native-l2va-ending-keyframe"
     nodes = [
         *([reference_node] if reference_node else []),
@@ -604,15 +597,6 @@ def build_native_h3_l2va_story(
             stage="assets",
         ),
         ExecutionNode(
-            node_id="native-refine-asset-check",
-            skill_name="media.ensure_workflow",
-            inputs={"workflow_name": refine_manifest.name},
-            depends_on=["native-story-prompt"],
-            tags=["assets", "refine", "native-h3", "l2va"],
-            tool_name="asset.ensure_workflow_ready",
-            stage="assets",
-        ),
-        ExecutionNode(
             node_id="native-video-asset-check",
             skill_name="media.ensure_workflow",
             inputs={
@@ -623,46 +607,44 @@ def build_native_h3_l2va_story(
             tool_name="asset.ensure_workflow_ready",
             stage="assets",
         ),
-        ExecutionNode(
-            node_id="native-l2va-identity-keyframe",
-            skill_name="media.image.generate_keyframe",
-            inputs={
-                "workflow_name": image_manifest.name,
-                "prompt_key": "opening_keyframe_prompt",
-                "use_prior_frame": False,
-                "width": width,
-                "height": height,
-                "image_count": 1,
-                "suffix": "native_h3_l2va_identity_source",
-            },
-            depends_on=["native-story-prompt", "native-image-asset-check"],
-            tags=["render", "image", "identity-source", "native-h3", "l2va"],
-            tool_name="comfy.workflow.text_to_image",
-            stage="render",
-        ),
+    ]
+    ending_inputs = {
+        "workflow_name": image_manifest.name,
+        "prompt_key": "ending_keyframe_prompt",
+        "width": width,
+        "height": height,
+        "image_count": candidate_count,
+        "suffix": "native_h3_l2va_last",
+    }
+    if candidate_count > 1:
+        nodes.append(
+            ExecutionNode(
+                node_id="native-l2va-ending-prompt-variants",
+                skill_name="agent.image.prompt_variants",
+                inputs={
+                    "prompt_key": "ending_keyframe_prompt",
+                    "prompt_role": "Native H3 final frame",
+                    "variant_count": min(candidate_count, 6),
+                },
+                depends_on=["native-story-prompt"],
+                tags=["creative", "image", "last-frame", "native-h3", "l2va"],
+                stage="prompting",
+            )
+        )
+    nodes.append(
         ExecutionNode(
             node_id=ending_source_node,
-            skill_name="media.image.generate_keyframe",
-            inputs={
-                "workflow_name": image_manifest.name,
-                "identity_refine_workflow_name": refine_manifest.name,
-                "prompt_key": "ending_keyframe_prompt",
-                "use_prior_frame": True,
-                "width": width,
-                "height": height,
-                "image_count": candidate_count,
-                "suffix": "native_h3_l2va_last",
-            },
+            skill_name="media.image.render_batch" if candidate_count > 1 else "media.image.generate_keyframe",
+            inputs=ending_inputs if candidate_count > 1 else {**ending_inputs, "use_prior_frame": False},
             depends_on=[
-                "native-l2va-identity-keyframe",
-                "native-story-prompt",
-                "native-refine-asset-check",
+                "native-l2va-ending-prompt-variants" if candidate_count > 1 else "native-story-prompt",
+                "native-image-asset-check",
             ],
             tags=["render", "image", "last-frame", "native-h3", "l2va"],
-            tool_name="comfy.workflow.image_to_image",
+            tool_name="comfy.workflow.text_to_image",
             stage="render",
-        ),
-    ]
+        )
+    )
     frame_node = ending_source_node
     if require_human_review or stage_probe_auto_select:
         nodes.append(
@@ -745,7 +727,6 @@ def build_native_h3_l2va_story(
             asset.to_dict()
             for asset in (
                 *image_manifest.required_assets,
-                *refine_manifest.required_assets,
                 *video_manifest.required_assets,
             )
         ],
@@ -756,8 +737,8 @@ def build_native_h3_l2va_story(
             "target_duration": int(goal.duration_seconds),
             "require_human_review": require_human_review,
             "stage_probe_auto_select": stage_probe_auto_select,
-            "identity_source_workflow": image_manifest.name,
-            "landing_frame_workflow": refine_manifest.name,
+            "keyframe_candidate_count": candidate_count,
+            "landing_frame_workflow": image_manifest.name,
             "backend": "comfyui",
         },
         "render_mode": "last_frame_to_video",
@@ -780,22 +761,24 @@ def build_native_h3_l2va_story(
 def build_native_h3_ref2va(
     context: PlanningContext,
     goal: GoalRequest,
-    *,
-    auto_reference_generation: bool | None = None,
 ) -> ExecutionPlan:
     """Build the multi-reference H3 route without audio refs.
 
-    ``native_h3_ref2va`` uses a validated manifest directly when one is
-    configured.  With an empty manifest it uses the same six-candidate
-    T2I plus Discord selection gate as the composed
-    ``text2image2native_h3_ref2va`` route.  The composed route keeps the
-    candidate stage explicit in its strategy name.
+    Configured references are used directly. Without any, a card of every cast
+    character and one of the news thing are drawn, and the clip is held to one
+    accepted picture of each.
     """
-    if auto_reference_generation is None:
-        auto_reference_generation = (
-            goal.media_type == "text2image2native_h3_ref2va"
-            or bool(goal.constraints.get("auto_reference_generation", False))
+    auto_reference_generation = not any(
+        goal.constraints.get(key)
+        for key in (
+            "native_h3_reference_manifest",
+            "reference_manifest",
+            "native_h3_reference_image_paths",
+            "native_h3_reference_video_paths",
+            "native_h3_reference_candidates",
+            "media_paths",
         )
+    )
     image_manifest = None
     if auto_reference_generation:
         image_manifest = context.manifest_from_goal_constraints(
@@ -838,25 +821,8 @@ def build_native_h3_ref2va(
         or goal.constraints.get("media_paths")
         or []
     )
-    raw_selection_limit = int(
-        goal.constraints.get("native_h3_reference_selection_limit") or 4
-    )
     reference_selection_limit = max(
-        1,
-        min(4 if auto_reference_generation else 12, raw_selection_limit),
-    )
-    raw_candidate_count = int(
-        (
-            goal.constraints.get("image_count")
-            if auto_reference_generation
-            else goal.constraints.get("native_h3_reference_candidate_count")
-        )
-        or goal.constraints.get("native_h3_reference_candidate_count")
-        or 4
-    )
-    reference_candidate_count = max(
-        4 if auto_reference_generation else 1,
-        min(6 if auto_reference_generation else 6, raw_candidate_count),
+        1, min(12, int(goal.constraints.get("native_h3_reference_selection_limit") or 4))
     )
     stage_probe_auto_select = bool(
         goal.constraints.get("stage_probe_auto_select", False)
@@ -869,6 +835,13 @@ def build_native_h3_ref2va(
         require_human_review = auto_reference_generation or bool(reference_candidates)
     if stage_probe_auto_select:
         require_human_review = False
+    reference_candidate_count = 0
+    if auto_reference_generation:
+        # One card per cast character plus the news thing; a reviewer gets several drawings of each to choose from.
+        subjects = dict(goal.constraints.get("subject_context") or {}).get("subjects") or []
+        reference_selection_limit = max(1, len(subjects)) + 1
+        drawn = context.constraint_int(goal, "native_h3_reference_candidate_count", 6) if require_human_review else 1
+        reference_candidate_count = reference_selection_limit * max(1, drawn // reference_selection_limit)
     nodes = [
         ExecutionNode(
             node_id="native-story-prompt",
@@ -910,15 +883,13 @@ def build_native_h3_ref2va(
                 ),
                 ExecutionNode(
                     node_id="native-ref2va-reference-candidates",
-                    skill_name="media.image.generate_keyframe",
+                    skill_name="media.image.render_batch",
                     inputs={
                         "workflow_name": image_manifest.name,
-                        "prompt_key": "opening_keyframe_prompt",
                         "width": width,
                         "height": height,
                         "image_count": reference_candidate_count,
                         "suffix": "native_h3_ref2va_reference",
-                        "max_regenerations": 0,
                     },
                     depends_on=["native-story-prompt", "native-image-asset-check"],
                     tags=["render", "image", "references", "native-h3", "ref2va"],
@@ -956,7 +927,8 @@ def build_native_h3_ref2va(
                         "review_phase": "reference_selection",
                         "require_human_review": require_human_review,
                         "auto_select_for_probe": stage_probe_auto_select,
-                        "review_notes": str(goal.constraints.get("review_notes") or ""),
+                        "review_notes": str(goal.constraints.get("review_notes") or "")
+                        or "每位角色選一張、新聞物件選一張；沒選到的那一樣，影片會自己想像它的樣子。",
                     },
                     depends_on=[candidate_node_id],
                     tags=["review", "references", "native-h3", "ref2va"],
@@ -1016,7 +988,9 @@ def build_native_h3_ref2va(
                         goal.constraints.get("native_h3_reference_max_videos") or 3
                     ),
                     "selection_limit": reference_selection_limit,
-                    "auto_reference_generation": auto_reference_generation,
+                    "reference_card_node": "native-ref2va-reference-candidates"
+                    if auto_reference_generation
+                    else "",
                 },
                 depends_on=reference_check_dependencies,
                 tags=["quality", "references", "native-h3", "ref2va"],
@@ -1069,9 +1043,7 @@ def build_native_h3_ref2va(
             asset.to_dict() for asset in image_manifest.required_assets
         ] + required_assets
     metadata = {
-        "recipe": "text2image2native_h3_ref2va"
-        if auto_reference_generation
-        else "native_h3_ref2va",
+        "recipe": "native_h3_ref2va",
         "storyboard_path": storyboard_path,
         "selected_workflow": video_manifest.name,
         "selected_workflows": {
@@ -1089,9 +1061,7 @@ def build_native_h3_ref2va(
         ],
         "reference_manifest": reference_manifest,
         "reference_candidates": reference_candidates,
-        "reference_candidate_count": reference_candidate_count
-        if auto_reference_generation
-        else 0,
+        "reference_candidate_count": reference_candidate_count,
         "reference_selection_limit": reference_selection_limit,
         "reference_audio_enabled": False,
         "native_h3": {
@@ -1114,7 +1084,7 @@ def build_native_h3_ref2va(
         nodes=nodes,
         metadata=metadata,
         description=(
-            f"Native H3 T2I-to-Ref2VA story from storyboard '{storyboard_path}' with reviewed generated references"
+            f"Native H3 Ref2VA story from storyboard '{storyboard_path}' with reviewed generated references"
             if auto_reference_generation
             else f"Native H3 Ref2VA story from storyboard '{storyboard_path}' with image/video references only"
         ),

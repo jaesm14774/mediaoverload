@@ -23,6 +23,7 @@ from agentic.video_directing import (
 from agentic.runtime.prompting import (
     IMAGE_PROMPT_CONTRACT,
     LONG_VIDEO_SYSTEM_PROMPT,
+    SHARED_VIDEO_MOTION,
     SINGLE_SUBJECT_MEDIA_TYPES,
     build_autonomous_scene_prompt,
     build_goal_brief,
@@ -248,12 +249,8 @@ SERIAL_VIDEO_DIRECTION = (
 
 # The shared video prompts ask for a locked camera and motion that never stops; a serial plan paces its
 # own movement and stillness and chooses its own camera, so its writers get copies with those spans replaced.
-_SHARED_VIDEO_MOTION = LONG_VIDEO_SYSTEM_PROMPT[
-    LONG_VIDEO_SYSTEM_PROMPT.index("For video, default to lively, continuous character action") :
-    LONG_VIDEO_SYSTEM_PROMPT.index("Describe the selected style through")
-]
 SERIAL_LONG_VIDEO_SYSTEM_PROMPT = LONG_VIDEO_SYSTEM_PROMPT.replace(
-    _SHARED_VIDEO_MOTION,
+    SHARED_VIDEO_MOTION,
     "For video, default to lively character action paced as the segment plans it: most of each clip is the protagonist "
     "moving with the whole body, and a held moment is brief and follows the move that causes it, "
     "with the camera exactly as the segment's camera plan says (never a push-in, zoom, orbit or crane). Keep the illustrated "
@@ -403,7 +400,17 @@ LOOP_OPENING_FRAME_VARIANT_GUIDANCE = (
     "position, and the background colour. Every item a character carries in its description stays in its hands, "
     "fully visible, in every variant."
 )
-LOOP_IMAGE_VARIANT_RESPONSE_CONTRACT = (
+# These two are held to the picture the story writer described, an opening or an ending that must show the news thing's size
+# and state at a glance. The general layouts shrink the character into a vast world, which hides exactly that.
+HELD_PICTURE_GENERATION_TYPES = frozenset({"native_h3_fl2va_story", "native_h3_l2va_story"})
+HELD_PICTURE_VARIANT_GUIDANCE = (
+    "These are still-image prompts for alternate drawings of one described picture that a video starts or ends on. The related "
+    "motion prompt tells the whole clip; use it only to understand the picture, and draw no other moment of it. Every variant "
+    "keeps the character's place and pose, the main object, its size, number and state, and the place exactly as the base still "
+    "prompt says them, in a full-bleed frame. The main object stays as large as described and the character's face stays "
+    "readable. Vary only the viewing angle onto the scene, which side the character is on, and what stands in the near and far distance."
+)
+STEADY_IMAGE_VARIANT_RESPONSE_CONTRACT = (
     "Return exactly the requested number of image prompt variants. Each prompt must be a complete, standalone scene "
     "description. All variants must preserve the exact same requested and selected subject identities, their defining "
     "physical traits, action, prop, visual medium, and style. Name every required subject in every prompt; never "
@@ -1432,8 +1439,11 @@ def expand_image_prompt_variants(
         }
         required_subject_names = _required_image_subject_names(goal)
         replayable_loop = str(goal.media_type or "").strip() == "native_h3_loop_story"
+        held_picture = str(goal.media_type or "").strip() in HELD_PICTURE_GENERATION_TYPES
         variant_contract = (
-            LOOP_IMAGE_VARIANT_RESPONSE_CONTRACT if replayable_loop else IMAGE_VARIANT_RESPONSE_CONTRACT
+            STEADY_IMAGE_VARIANT_RESPONSE_CONTRACT
+            if replayable_loop or held_picture
+            else IMAGE_VARIANT_RESPONSE_CONTRACT
         )
 
         def validate_response(payload: Any) -> dict[str, Any]:
@@ -1459,6 +1469,8 @@ def expand_image_prompt_variants(
                 (
                     LOOP_OPENING_FRAME_VARIANT_GUIDANCE
                     if replayable_loop
+                    else HELD_PICTURE_VARIANT_GUIDANCE
+                    if held_picture
                     else OPENING_FRAME_VARIANT_GUIDANCE.replace(
                         "keeping the character small in a larger world",
                         "keeping the protagonist prominent (roughly 35-45% of frame height) with vivid readable eyes and repeating EVERY core story prop from Base still prompt clearly exposed in ALL variants (never omit the main object in any variant), in a full-bleed frame with zero blank margins or bystanders",

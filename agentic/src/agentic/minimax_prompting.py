@@ -154,16 +154,21 @@ def compose_minimax_h3_prompt(
     subject_context: Mapping[str, Any] | None = None,
     media_type: str | None = None,
     closing: str = "",
+    cuts: bool = False,
+    reveals_in_last_shot: bool = False,
 ) -> str:
     """Compose a compact H3 scene, then apply the official audiovisual fields.
 
-    closing is direction for the whole clip, placed after the last shot.
+    closing is direction for the whole clip, placed after the last shot. With cuts every shot opens on its own framing
+    instead of continuing one unbroken shot. With reveals_in_last_shot the character and the true place are described in
+    the last shot, because the video model draws whatever the first shot names from the first second.
     """
     spine = dict(story_spine or {})
     context = dict(subject_context or {})
     identity = subject_reference(character, context)
-    opening = [as_sentence(clean_prompt_text(style)) if clean_prompt_text(style) else "", identity]
-    opening.extend(
+    look = as_sentence(clean_prompt_text(style)) if clean_prompt_text(style) else ""
+    subject = [identity]
+    subject.extend(
         as_sentence(clean_prompt_text(value))
         for value in (setting, visual_language, base_prompt, spine.get("premise"))
         if clean_prompt_text(value)
@@ -174,7 +179,8 @@ def compose_minimax_h3_prompt(
     for label, key in (("Goal", "objective"), ("Obstacle", "obstacle"), ("Stakes", "stakes")):
         value = clean_prompt_text(spine.get(key))
         if value:
-            opening.append(f"{label}: {as_sentence(value)}")
+            subject.append(f"{label}: {as_sentence(value)}")
+    subject_shot = len(shots) if reveals_in_last_shot else 1
 
     prompt_parts: list[str] = []
     previous_camera = ""
@@ -186,10 +192,15 @@ def compose_minimax_h3_prompt(
         cause = clean_prompt_text(shot.get("cause") or shot.get("physical_cause"))
         effect = clean_prompt_text(shot.get("effect"))
         shot_parts = [f"[Shot {index}]"]
-        if index == 1:
-            shot_parts.extend(part for part in opening if part)
-        elif time:
+        if index == 1 and look:
+            shot_parts.append(look)
+        elif index > 1 and time and not cuts:
             shot_parts.append(h3_continuation(time))
+        if index == subject_shot:
+            shot_parts.extend(part for part in subject if part)
+        if cuts:
+            framing = as_sentence(clean_prompt_text(shot.get("framing")))
+            shot_parts.append(framing if index == 1 else f"At {format_h3_cut_time(time)}, a hard cut. {framing}")
         for sentence in (action, cause):
             if sentence:
                 shot_parts.append(as_sentence(sentence))
@@ -205,7 +216,7 @@ def compose_minimax_h3_prompt(
             shot_parts.append(f"Next: {as_sentence(effect)}")
         prompt_parts.append(" ".join(shot_parts))
     if not prompt_parts:
-        prompt_parts.append("[Shot 1] " + " ".join(part for part in opening if part))
+        prompt_parts.append("[Shot 1] " + " ".join(part for part in (look, *subject) if part))
     if clean_prompt_text(closing):
         prompt_parts.append(as_sentence(clean_prompt_text(closing)))
     mode = render_mode or ("i2va" if prior_frame else "t2va")

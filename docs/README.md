@@ -17,6 +17,7 @@
 - [news-selection.md](news-selection.md)：新聞怎麼抽、熱門事件分群與節慶主題
 - [serial-video.md](serial-video.md)：連載短片的狀態、審核與 MySQL
 - [native-h3-story.md](native-h3-story.md)：原生故事片策略（能力造成轉折、結尾留下改變）與舊版為何沒有記憶點
+- [native-h3-mode-stories.md](native-h3-mode-stories.md)：首尾幀（前後對照）、尾幀（最後才揭曉）、參考圖（新聞小電影）三個原生故事策略
 - [news-fusion-story.md](news-fusion-story.md)：新聞融合故事策略
 - [real-world-intruder.md](real-world-intruder.md)：誤闖真實世界策略
 - [native-h3-notebook.md](native-h3-notebook.md)：`--notebook` 把原生故事片做成手帳影片與角色破框
@@ -53,5 +54,6 @@
 - [pixelle-video-study.md](pixelle-video-study.md)：Pixelle-Video 研究，素材導向流程與非 H3 輸出的音訊後製
 - [cinecode-study.md](cinecode-study.md)：cinecode 研究，Code as Frame 的整合方案與本機 spike 實測
 - [manju-laoli-study.md](manju-laoli-study.md)：漫剧老李研究，serial_video 的劇情缺口與非二次元角色的寫死點
+- [h3-ref2va-speed.md](h3-ref2va-speed.md)：Ref2VA 加速方案，尚未下載與測試
 
 `oauth/` 是 OAuth 申請用的靜態頁面（隱私權與條款），不屬於上述文件。
