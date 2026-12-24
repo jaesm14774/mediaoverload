@@ -271,13 +271,13 @@ _SERIAL_TRAVEL_VERB = re.compile(
     r"lunge|lunging|pounce|pouncing|tackle|tackling|yank|shove|shoving|heave|heaving|crash|wrestle|wrestling|"
     r"ran|threw|thrown|flew|flown|flying|leapt|dove|stumble|stumbling|bump|march|dart|crawl|zoom|swim|swam|"
     r"carry|carries|carried|inhale|inhaling|inflate|inflating|puff|stretch|splash|squish|bonk|smack|"
-    r"whirl|swirl|spit|spat|sneeze|sneezing|zip|rebound|swerve|blast|ascend|descend|lift|drop|land|"
-    r"swell|shrink|transform|morph|split|swallow|shatter|topple|toppling|multiply|multiplies)"
+    r"whirl|swirl|spit|spat|sneeze|sneezing|zip|rebound|swerve|blast|ascend|descend|rise|rising|lift|drop|land|"
+    r"swell|shrink|transform|morph|split|swallow|shatter|multiply|multiplies)"
     + _SERIAL_INFLECTION,
     re.IGNORECASE,
 )
 _SERIAL_IN_PLACE_VERB = re.compile(
-    r"\b(hop|jump|bound|bounce|bouncing|spring|sprang|spin|twirl|swing|swung|dance|dancing|fall|fell)" + _SERIAL_INFLECTION,
+    r"\b(hop|jump|bound|bounce|bouncing|spring|sprang|spin|twirl|swing|swung|dance|dancing|fall|fell|topple|toppling|tip)" + _SERIAL_INFLECTION,
     re.IGNORECASE,
 )
 _SERIAL_DESTINATION = re.compile(

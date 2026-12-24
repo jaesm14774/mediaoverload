@@ -225,3 +225,22 @@ def test_user_given_a_planned_first_clip_when_its_opening_picture_is_prepared_th
 
     assert "thick bell rope in a stone tower" in picture and "leaps at the bell rope" in picture
     assert "sunny hill" not in picture and "off its hook" not in picture
+
+
+ABILITY_LIFTS_THE_WASHER = (
+    "0.00-3.50 s: Nubb swells into a huge round balloon, still hugging the blanket. "
+    "3.50-7.50 s: The blanket goes taut and the whole washer rocks, tips and rises into the air underneath Nubb. "
+    "7.50-11.50 s: Nubb gasps, all its air bursts out, and they crash to the floor together. "
+    "11.50-15.00 s: Nubb, small again, lies on top of the washer and stares at the door facing the ceiling."
+)
+
+
+def test_user_given_a_clip_whose_turn_lifts_something_off_the_ground_and_ends_on_a_reaction_when_clips_are_written_then_it_is_kept():
+    """User Given a clip where the character's ability carries a heavy thing into the air and the last beat is the reaction When clips are written Then the plan is kept, because the turn itself is the big movement of its beat."""
+    manager = ScriptedLLMManager(
+        [{"segments": [_segment(ABILITY_LIFTS_THE_WASHER)]}, {"segments": [_segment(DIFFERENT_MOVES)]}]
+    )
+
+    segments = LLMPromptEngine(mode="llm", manager=manager).segment_story(_nubb_goal(), "brief", 1, "playful")
+
+    assert segments[0]["action"] == ABILITY_LIFTS_THE_WASHER
