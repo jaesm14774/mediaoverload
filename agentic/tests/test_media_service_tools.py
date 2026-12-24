@@ -157,6 +157,60 @@ class PublishingDeliveryVariantTests(unittest.TestCase):
             self.assertGreater(bottom[1], 150)
             self.assertLess(bottom[0], 90)
 
+    def test_user_given_landscape_and_tall_stills_together_when_preparing_delivery_then_instagram_shows_every_picture_whole(self) -> None:
+        """User Given a landscape and a tall picture published as one set, in either order When delivery is prepared Then Instagram, which crops a carousel to its first picture, gets every picture whole in one shared shape, and other platforms get the original shapes."""
+        with tempfile.TemporaryDirectory(prefix="mediaoverload-mixed-stills-") as temp_dir:
+            root = Path(temp_dir)
+            landscape = Image.new("RGB", (1280, 720), (40, 60, 90))
+            landscape.paste((230, 30, 30), (0, 0, 80, 720))
+            landscape.paste((30, 200, 60), (1200, 0, 1280, 720))
+            landscape.save(root / "landscape.png")
+            Image.new("RGB", (1440, 2560), (90, 60, 40)).save(root / "tall.png")
+
+            for order in (["landscape", "tall"], ["tall", "landscape"]):
+                with self.subTest(order=order):
+                    variants = SocialServiceTools(root / "runtime").process_media(
+                        {
+                            "media_paths": [str(root / f"{name}.png") for name in order],
+                            "output_dir": str(root / "_".join(order)),
+                            "platforms": ["instagram_graph", "threads"],
+                        }
+                    )["delivery_variants"]
+
+                    instagram = variants["instagram_graph"]["delivery"]
+                    self.assertEqual({item["aspect_ratio"] for item in instagram}, {"4:5"})
+                    self.assertEqual(
+                        {item["aspect_ratio"] for item in variants["threads"]["delivery"]}, {"16:9", "9:16"}
+                    )
+                    with Image.open(instagram[order.index("landscape")]["media_path"]) as delivered:
+                        self.assertGreaterEqual(delivered.width, 1280)
+                        middle = delivered.height // 2
+                        left = delivered.convert("RGB").getpixel((20, middle))
+                        right = delivered.convert("RGB").getpixel((delivered.width - 20, middle))
+                    self.assertGreater(left[0], 180)
+                    self.assertLess(left[1], 90)
+                    self.assertGreater(right[1], 150)
+                    self.assertLess(right[0], 90)
+
+    def test_user_given_landscape_stills_of_one_shape_when_preparing_delivery_then_instagram_keeps_that_shape(self) -> None:
+        """User Given several pictures that all share one landscape shape When delivery is prepared Then Instagram gets them unframed."""
+        with tempfile.TemporaryDirectory(prefix="mediaoverload-same-stills-") as temp_dir:
+            root = Path(temp_dir)
+            sources = [(1280, 720), (1024, 576)]
+            for width, height in sources:
+                Image.new("RGB", (width, height), "#203050").save(root / f"{width}.png")
+
+            delivery = SocialServiceTools(root / "runtime").process_media(
+                {
+                    "media_paths": [str(root / f"{width}.png") for width, _ in sources],
+                    "output_dir": str(root / "publish_ready"),
+                    "platforms": ["instagram_graph"],
+                }
+            )["delivery_variants"]["instagram_graph"]["delivery"]
+
+            self.assertEqual([item["aspect_ratio"] for item in delivery], ["16:9", "16:9"])
+
+
 _PREVIEW = {"filename": "ComfyUI_temp_preview_00001_.png", "subfolder": "", "type": "temp"}
 _PREVIEW_BYTES = b"preview-bytes"
 _COMFY_HISTORY = {

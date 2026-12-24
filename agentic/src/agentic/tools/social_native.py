@@ -36,9 +36,11 @@ REEL_DELIVERY_PLATFORMS = {"instagram", "instagram_graph", "facebook"}
 DELIVERY_VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".webm", ".mkv", ".m4v", ".gif"}
 REEL_DELIVERY_WIDTH = 720
 REEL_DELIVERY_HEIGHT = 1280
-# Instagram rejects a feed image taller than 4:5, so a taller still is framed for it.
+# Instagram rejects a feed image taller than 4:5 and crops a carousel to the shape of its first
+# picture, so taller stills and sets of mixed shapes are framed to 4:5 for it.
 FEED_STILL_PLATFORMS = {"instagram", "instagram_graph"}
 FEED_STILL_MAX_WIDTH = 1440
+FEED_STILL_RATIO = 4 / 5
 
 
 class SocialPlatform(Protocol):
@@ -157,20 +159,30 @@ def _delivery_filename(path: Path, suffix: str) -> str:
     return f"{stem}{suffix}"
 
 
-def _is_taller_than_feed(path: Path) -> bool:
+def _stills_to_frame_for_feed(paths: list[Path]) -> set[Path]:
+    """Pick the stills to put on a 4:5 frame: the taller ones, or all when the set mixes shapes."""
     from PIL import Image
 
-    with Image.open(path) as image:
-        return image.width * 5 < image.height * 4
+    ratios: dict[Path, float] = {}
+    for path in paths:
+        if path.suffix.lower() not in DELIVERY_VIDEO_EXTENSIONS:
+            with Image.open(path) as image:
+                ratios[path] = image.width / image.height
+    if not ratios:
+        return set()
+    # Whole-pixel sizes of one shape differ by a fraction of a percent.
+    if max(ratios.values()) > min(ratios.values()) * 1.01:
+        return {path for path, ratio in ratios.items() if ratio != FEED_STILL_RATIO}
+    return {path for path, ratio in ratios.items() if ratio < FEED_STILL_RATIO}
 
 
 def _frame_for_feed(source: Path, destination: Path) -> None:
-    """Put the whole picture on a 4:5 frame, filling the sides with a blurred copy of itself."""
+    """Put the whole picture on a 4:5 frame, filling the rest with a blurred copy of itself."""
     from PIL import Image, ImageFilter, ImageOps
 
     with Image.open(source) as image:
         art = image.convert("RGB")
-        width = min(FEED_STILL_MAX_WIDTH, art.height * 4 // 5)
+        width = min(FEED_STILL_MAX_WIDTH, max(art.width, art.height * 4 // 5))
         width -= width % 4
         size = (width, width * 5 // 4)
         frame = ImageOps.fit(art, size, Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(width // 30))
@@ -1875,6 +1887,11 @@ class PublishingService:
         variant_root = Path(output_dir) / "platform_variants" / "reels_9x16"
         reel_cache: dict[str, tuple[str, dict[str, Any]]] = {}
         variants: dict[str, dict[str, object]] = {}
+        feed_stills = (
+            _stills_to_frame_for_feed([Path(path) for path in existing_paths])
+            if any(platform.casefold() in FEED_STILL_PLATFORMS for platform in requested_platforms)
+            else set()
+        )
         for platform in requested_platforms:
             normalized_platform = platform.casefold()
             delivery_paths: list[str] = []
@@ -1927,11 +1944,7 @@ class PublishingService:
                     delivery_evidence.append(dict(evidence))
                     continue
 
-                if (
-                    normalized_platform in FEED_STILL_PLATFORMS
-                    and source.suffix.lower() not in DELIVERY_VIDEO_EXTENSIONS
-                    and _is_taller_than_feed(source)
-                ):
+                if normalized_platform in FEED_STILL_PLATFORMS and source in feed_stills:
                     framed_root = Path(output_dir) / "platform_variants" / "feed_4x5"
                     framed_root.mkdir(parents=True, exist_ok=True)
                     delivery_path = str(framed_root / f"{source_index:02d}_{_delivery_filename(source, '.4x5.jpg')}")

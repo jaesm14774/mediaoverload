@@ -811,11 +811,12 @@ class DiscordHumanReviewService:
         return bool(token and channel_id)
 
     def _filter_media_paths(self, media_paths: list[str]) -> list[str]:
+        """Keep the files that may be sent, named exactly as the caller named them so it can match its own list."""
         allowed_roots = [self.output_root.resolve()]
         for raw_root in str(os.getenv("discord_review_allowed_roots") or "").split(","):
             if raw_root.strip():
                 allowed_roots.append(Path(raw_root.strip()).expanduser().resolve())
-        filtered: list[str] = []
+        filtered: dict[Path, str] = {}
         for raw_path in media_paths:
             try:
                 resolved = Path(raw_path).resolve(strict=True)
@@ -831,8 +832,8 @@ class DiscordHumanReviewService:
             except (OSError, RuntimeError, ValueError) as exc:
                 _logger().warning("discord.review.file_rejected | path=%s | reason=%s", raw_path, exc)
                 continue
-            filtered.append(str(resolved))
-        return list(dict.fromkeys(filtered))
+            filtered.setdefault(resolved, str(raw_path))
+        return list(filtered.values())
 
     def _filter_document_paths(self, document_paths: list[str]) -> list[str]:
         allowed_roots = [self.output_root.resolve()]
