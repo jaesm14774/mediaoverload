@@ -772,6 +772,11 @@ class HumanReviewDecision:
     # The X version as the reviewer left it; empty when X is not being posted.
     x_post: str = ""
 
+    @property
+    def review_notes(self) -> str:
+        """Why the reviewer turned it down, in their own words; empty when they gave no reason."""
+        return str((self.delivery or {}).get("review_notes") or "").strip()
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "status": self.status,
@@ -872,6 +877,7 @@ class DiscordHumanReviewService:
         allow_series_completion: bool = False,
         allow_series_discard: bool = False,
         x_post: str = "",
+        ask_reason: bool = False,
     ) -> HumanReviewDecision:
         filtered_media_paths = self._filter_media_paths(media_paths)
         filtered_document_paths = self._filter_document_paths(document_paths or [])
@@ -930,6 +936,8 @@ class DiscordHumanReviewService:
                 review_request["document_paths"] = filtered_document_paths
             if x_post:
                 review_request["x_post"] = x_post
+            if ask_reason:
+                review_request["ask_reason"] = True
             decision = asyncio.run(self.feedback_process(**review_request))
         except Exception as exc:
             _logger().exception("discord.review.error | error=%s", exc)
@@ -1213,6 +1221,7 @@ async def _run_discord_file_feedback_process(
     allow_series_completion: bool = False,
     allow_series_discard: bool = False,
     x_post: str = "",
+    ask_reason: bool = False,
 ) -> tuple[str | None, str | None, str | None, list[int] | None, dict[str, Any]]:
     import discord
     from discord.ext import commands
@@ -1277,6 +1286,7 @@ async def _run_discord_file_feedback_process(
                 allow_series_completion=allow_series_completion,
                 allow_series_discard=allow_series_discard,
                 x_post=x_post,
+                ask_reason=ask_reason,
             )
             if context_text.strip() or documents:
                 await channel.send(
@@ -1327,6 +1337,7 @@ async def _run_discord_file_feedback_process(
                 delivery["edit_requested"] = bool(view.edit_requested)
                 delivery["series_disposition"] = str(view.series_disposition or "")
                 delivery["x_post"] = view.x_post
+                delivery["review_notes"] = view.review_notes
                 result = (view.result, view.user_name, view.content, view.selected_files, delivery)
         except Exception as exc:
             _logger().exception("discord.review.on_ready.error")

@@ -840,6 +840,38 @@ class SerialVideoStore:
             ).fetchone()
         return self._story_plan_payload(row)
 
+    def list_recent_refusal_notes(self, *, limit: int = 6) -> list[str]:
+        """What the creator wrote when turning down recent serial work, newest first."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT review_notes AS notes, '' AS details, reviewed_at AS decided_at
+                     FROM series_story_plans WHERE review_decision = 'rejected' AND review_notes <> ''
+                   UNION ALL
+                   SELECT review_notes, '', reviewed_at
+                     FROM series_episode_outlines WHERE review_decision = 'rejected' AND review_notes <> ''
+                   UNION ALL
+                   SELECT '', human_json, updated_at
+                     FROM reviews WHERE human_decision IN ('rejected', 'regeneration_requested')
+                   UNION ALL
+                   SELECT '', receipt_json, started_at
+                     FROM episode_publications WHERE review_decision = 'rejected'
+                   ORDER BY decided_at DESC"""
+            ).fetchall()
+        notes = (str(row["notes"] or "").strip() or _review_notes(row["details"]) for row in rows)
+        return list(dict.fromkeys(note for note in notes if note))[: int(limit)]
+
+    def get_refused_episode_outline(self, series_id: str, episode_number: int) -> dict[str, str]:
+        """The latest outline of this episode when the creator turned it down, with the reason."""
+        with self._connection() as connection:
+            row = connection.execute(
+                """SELECT review_decision, outline_text, review_notes FROM series_episode_outlines
+                   WHERE series_id = ? AND episode_number = ? ORDER BY version DESC LIMIT 1""",
+                (str(series_id), int(episode_number)),
+            ).fetchone()
+        if row is None or row["review_decision"] != "rejected":
+            return {"outline": "", "notes": ""}
+        return {"outline": str(row["outline_text"]), "notes": str(row["review_notes"] or "")}
+
     def list_recent_series_themes(
         self,
         *,
@@ -3267,10 +3299,14 @@ class SerialVideoStore:
             story_is_complete = isinstance(story, list) and len(story) == len(segments)
             tails_by_segment = self._active_resume_tails(connection, episode_id, segments)
 
+            revision = self._refused_story(connection, episode, segments, story) if story_is_complete else None
+            # A refused film is rewritten from its first clip, so none of its accepted clips are reused.
+            film_refused = revision is not None and revision["film"]
+
             accepted_prefix = 0
             gap_found = False
             for segment in segments:
-                accepted = self._has_current_accepted_render(segment)
+                accepted = not film_refused and self._has_current_accepted_render(segment)
                 if accepted and gap_found:
                     raise ValueError("Accepted segments cannot appear after an unapproved segment gap.")
                 if not accepted:
@@ -3285,7 +3321,7 @@ class SerialVideoStore:
 
             if accepted_prefix and not story_is_complete:
                 raise ValueError("Accepted segments require their complete persisted story plan.")
-            if story_is_complete:
+            if story_is_complete and revision is None:
                 initial_node_outputs["script-plan"] = {
                     "segments": story,
                     "segment_count": len(story),
@@ -3299,6 +3335,42 @@ class SerialVideoStore:
             "completed_segment_count": accepted_prefix,
             "next_segment_number": accepted_prefix + 1,
             "initial_node_outputs": initial_node_outputs,
+            "revision": revision,
+        }
+
+    @staticmethod
+    def _refused_story(
+        connection: _MySQLSession,
+        episode: dict[str, Any],
+        segments: Sequence[dict[str, Any]],
+        story: list[dict[str, Any]],
+    ) -> dict[str, Any] | None:
+        """The story the creator turned down, from which clip on, and why; None when nobody refused it.
+
+        A timeout or a delivery failure is not a verdict, so it never costs the story.
+        """
+        for segment in segments:
+            if segment["human_decision"] in {"rejected", "regeneration_requested"} and not segment["review_stale"]:
+                return {
+                    "segment_number": int(segment["ordinal"]),
+                    "notes": _review_notes(segment["human_json"]),
+                    "story": story,
+                    "film": False,
+                }
+        if not episode["final_video_sha256"]:
+            return None
+        verdict = connection.execute(
+            """SELECT review_decision, receipt_json FROM episode_publications
+               WHERE episode_id = ? AND media_sha256 = ? ORDER BY attempt_number DESC LIMIT 1""",
+            (episode["episode_id"], episode["final_video_sha256"]),
+        ).fetchone()
+        if verdict is None or verdict["review_decision"] != "rejected":
+            return None
+        return {
+            "segment_number": 1,
+            "notes": _review_notes(verdict["receipt_json"]),
+            "story": story,
+            "film": True,
         }
 
     def record_story(self, episode_id: str, segments: Sequence[dict[str, Any]]) -> None:
@@ -3306,11 +3378,25 @@ class SerialVideoStore:
         story = [dict(item) for item in segments]
         with self._connection(write=True) as connection:
             rows = connection.execute(
-                "SELECT segment_id, ordinal FROM segments WHERE episode_id = ? ORDER BY ordinal",
+                "SELECT * FROM segments WHERE episode_id = ? ORDER BY ordinal",
                 (episode_id,),
             ).fetchall()
             if len(rows) != len(story):
                 raise ValueError("Story plan segment count differs from the persisted episode plan.")
+            # A clip filmed from a beat that has since been rewritten no longer belongs to the episode.
+            rewritten = next(
+                (
+                    row
+                    for row, item in zip(rows, story, strict=True)
+                    if row["current_render_id"] and json.loads(row["story_json"] or "{}") != item
+                ),
+                None,
+            )
+            if rewritten is not None:
+                episode = connection.execute(
+                    "SELECT * FROM episodes WHERE episode_id = ?", (episode_id,)
+                ).fetchone()
+                self._invalidate_after_segment(connection, episode, rewritten)
             if story:
                 story_cases = " ".join("WHEN ? THEN ?" for _ in story)
                 story_parameters: list[Any] = []
@@ -3954,6 +4040,11 @@ class SerialVideoStore:
             if row is None:
                 raise ValueError("Serial episode does not exist.")
             return dict(row)
+
+
+def _review_notes(details_json: Any) -> str:
+    details = json.loads(details_json or "{}")
+    return str(details.get("review_notes") or "").strip() if isinstance(details, dict) else ""
 
 
 def store_from_constraints(constraints: dict[str, Any]) -> SerialVideoStore | None:

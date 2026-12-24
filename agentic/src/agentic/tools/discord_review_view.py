@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Awaitable, Callable
 
 import discord
 from discord.ui import Button, Modal, TextInput, View
@@ -25,6 +26,7 @@ def create_discord_review_view(
     allow_series_completion: bool = False,
     allow_series_discard: bool = False,
     x_post: str = "",
+    ask_reason: bool = False,
 ) -> View:
     def split_caption_hashtags(value: str) -> tuple[str, str]:
         content: list[str] = []
@@ -102,6 +104,23 @@ def create_discord_review_view(
                     return
             await interaction.response.defer()
 
+    class ReasonModal(Modal):
+        """Asks why the work is turned down; closing it decides nothing, sending it empty is allowed."""
+
+        def __init__(self, submit: Callable[[discord.Interaction, str], Awaitable[None]]) -> None:
+            super().__init__(title="哪裡不行？（選填）")
+            self.submit = submit
+            self.reason = TextInput(
+                label="理由會交給下一版的編劇",
+                style=discord.TextStyle.paragraph,
+                max_length=500,
+                required=False,
+            )
+            self.add_item(self.reason)
+
+        async def on_submit(self, interaction: discord.Interaction) -> None:
+            await self.submit(interaction, str(self.reason.value or "").strip())
+
     class ResponseView(View):
         def __init__(
             self,
@@ -125,6 +144,7 @@ def create_discord_review_view(
             self.message: discord.Message | None = None
             self.edit_requested = False
             self.series_disposition = ""
+            self.review_notes = ""
             self.decision_finalized = False
             self.reviewer_id: str | None = None
             self.state_lock = asyncio.Lock()
@@ -238,6 +258,39 @@ def create_discord_review_view(
             finally:
                 self.stop()
 
+        async def turn_down(
+            self,
+            interaction: discord.Interaction,
+            result: str,
+            *,
+            series_disposition: str = "",
+            closing_content: str | None = None,
+        ) -> None:
+            """Close the review as refused, after offering to say why when the caller asked for a reason."""
+            if not await self.authorize(interaction):
+                return
+
+            async def finalize(answer: discord.Interaction, reason: str) -> None:
+                async with self.state_lock:
+                    if self.decision_finalized or self.is_finished():
+                        await answer.response.send_message("This review is already complete.", ephemeral=True)
+                        return
+                    await answer.response.defer()
+                    self.decision_finalized = True
+                    self.result = result
+                    self.series_disposition = series_disposition
+                    self.review_notes = reason
+                    self.user_name = str(answer.user)
+                    self.selected_files = []
+                    if result == "reject":
+                        self.content = ""
+                await self.close_controls(content=closing_content)
+
+            if ask_reason and not self.decision_finalized:
+                await interaction.response.send_modal(ReasonModal(finalize))
+            else:
+                await finalize(interaction, "")
+
         @discord.ui.button(label="Accept", style=discord.ButtonStyle.green)
         async def accept(self, interaction: discord.Interaction, button: Button) -> None:
             del button
@@ -276,19 +329,7 @@ def create_discord_review_view(
         @discord.ui.button(label="Reject", style=discord.ButtonStyle.red)
         async def reject(self, interaction: discord.Interaction, button: Button) -> None:
             del button
-            if not await self.authorize(interaction):
-                return
-            async with self.state_lock:
-                if self.decision_finalized:
-                    await interaction.response.send_message("This review is already complete.", ephemeral=True)
-                    return
-                await interaction.response.defer()
-                self.decision_finalized = True
-                self.result = "reject"
-                self.user_name = str(interaction.user)
-                self.content = ""
-                self.selected_files = []
-            await self.close_controls()
+            await self.turn_down(interaction, "reject")
 
         @discord.ui.button(label="Edit", style=discord.ButtonStyle.blurple)
         async def edit(self, interaction: discord.Interaction, button: Button) -> None:
@@ -336,23 +377,14 @@ def create_discord_review_view(
         @discord.ui.button(label="重新生成", style=discord.ButtonStyle.blurple)
         async def regenerate_run(self, interaction: discord.Interaction, button: Button) -> None:
             del button
-            if not await self.authorize(interaction):
-                return
-            async with self.state_lock:
-                if self.decision_finalized:
-                    await interaction.response.send_message("This review is already complete.", ephemeral=True)
-                    return
-                self.decision_finalized = True
-                self.result = "regenerate"
-                self.user_name = str(interaction.user)
-                self.selected_files = []
-                await interaction.response.defer()
-            await self.close_controls(
-                content=(
-                    f"{self.content[:1700]}\n\n已選擇重新生成本段；前面已接受的分段會保留，生成後會重新審核本段。"
+            await self.turn_down(
+                interaction,
+                "regenerate",
+                closing_content=(
+                    f"{self.content[:1700]}\n\n已選擇重新生成本段；前面已接受的分段會保留，本段的動作會重寫，生成後會重新審核。"
                     if regenerate_current_segment
                     else f"{self.content[:1750]}\n\n已選擇重新生成，將從頭重新跑完整流程。"
-                )
+                ),
             )
 
         @discord.ui.button(label="完成系列並發布本集", style=discord.ButtonStyle.blurple)
@@ -375,20 +407,7 @@ def create_discord_review_view(
         @discord.ui.button(label="廢棄系列", style=discord.ButtonStyle.red)
         async def discard_series(self, interaction: discord.Interaction, button: Button) -> None:
             del button
-            if not await self.authorize(interaction):
-                return
-            async with self.state_lock:
-                if self.decision_finalized:
-                    await interaction.response.send_message("This review is already complete.", ephemeral=True)
-                    return
-                await interaction.response.defer()
-                self.decision_finalized = True
-                self.result = "reject"
-                self.series_disposition = "discarded"
-                self.user_name = str(interaction.user)
-                self.content = ""
-                self.selected_files = []
-            await self.close_controls()
+            await self.turn_down(interaction, "reject", series_disposition="discarded")
 
     return ResponseView(
         files=files,

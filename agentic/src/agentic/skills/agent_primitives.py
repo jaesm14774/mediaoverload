@@ -20,6 +20,7 @@ from agentic.runtime.story_cards import (
     story_card_vignette_size,
     validate_story_card_payload,
 )
+from agentic.runtime.prompt_tasks.scenes import serial_opening_instant
 from agentic.runtime.prompting import (
     include_image_prompt_quality_clause,
     include_visual_style_profile,
@@ -172,13 +173,14 @@ class AgentPlanningSkills:
             previous_segment=previous_segment,
         )
         if segment_index == 0:
-            opening_frame_prompt = str(
-                context.state["idea-brief"].get("opening_keyframe_prompt") or ""
-            ).strip()
+            # A serial episode's first picture must hold what its first planned clip starts from.
+            opening_frame_prompt = (
+                serial_opening_instant(segment)
+                if context.plan.goal.constraints.get("serial_mode")
+                else str(context.state["idea-brief"].get("opening_keyframe_prompt") or "").strip()
+            )
             if opening_frame_prompt:
                 if context.plan.goal.constraints.get("serial_mode"):
-                    # Keep the still opening frame clean and poised on the first instant only;
-                    # appending the full multi-beat 15 s motion timeline causes image models to draw later events or back-facing poses.
                     visual_continuity = str(
                         context.plan.goal.constraints.get("serial_visual_continuity") or ""
                     ).strip()
