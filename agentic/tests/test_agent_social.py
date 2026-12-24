@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -406,6 +407,32 @@ class AgentSocialSkillTests(unittest.TestCase):
             "Edited caption body",
         )
         self.assertEqual(result.outputs["platform_bundle"]["facebook"]["hashtags"], "#edited #tags")
+
+    def test_user_given_paths_typed_in_another_form_when_the_reviewer_picks_pictures_then_exactly_those_are_published(self) -> None:
+        """User Given finished pictures named by a path the system would spell differently When the reviewer picks some of them in Discord Then exactly the picked pictures go on to publishing, in the order they were picked."""
+        set_env(self, {"discord_review_bot_token": "test-token", "discord_review_channel_id": "123"})
+
+        async def pick_third_then_first(**_request):
+            return ("accept", "creator", "Final caption", [2, 0], {"status": "decision_received"})
+
+        with tempfile.TemporaryDirectory(prefix="mediaoverload-review-paths-") as temp_dir:
+            root = Path(temp_dir)
+            (root / "drafts").mkdir()
+            typed = [f"{root.as_posix()}/drafts/../{name}.png" for name in ("a", "b", "c")]
+            for path in typed:
+                Image.new("RGB", (8, 8), "blue").save(path)
+            skills = AgentSocialSkills(
+                ToolRegistry(),
+                root,
+                prompt_engine=HardContractPromptEngine(),
+                discord_review=DiscordHumanReviewService(root, feedback_process=pick_third_then_first),
+            )
+            goal = GoalRequest(prompt="Publish these pictures", media_type="publish_review")
+
+            result = skills.select_best_assets(review_context(goal, {"review_scope": "final_media", "limit": 4}, typed))
+
+            self.assertEqual(result.status, "success")
+            self.assertEqual([Path(path).name for path in result.outputs["selected_assets"]], ["c.png", "a.png"])
 
 
 class DiscordHumanReviewServiceTests(unittest.TestCase):

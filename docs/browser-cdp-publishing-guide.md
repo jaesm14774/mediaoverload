@@ -84,13 +84,14 @@ Set-Location $RepoRoot
   --goal 'Publish this finished video' `
   --media-type publish_review `
   --media-path 'output\kirby\ready\post.mp4' `
+  --output-dir 'output\kirby\ready' `
   --character kirby `
   --platform twitter `
   --platform facebook_profile `
   --execute
 ```
 
-將檔案路徑、角色和目標文字換成實際資料。此流程會先送 Discord 審核，核准後才發布；同一份角色設定仍須啟用所指定的平台。圖片可將 `.mp4` 路徑換成圖片路徑。
+將檔案路徑、角色和目標文字換成實際資料。此流程會先送 Discord 審核，核准後才發布；同一份角色設定仍須啟用所指定的平台。`--output-dir` 要設成素材所在的資料夾（或它的上層），審核只接受輸出目錄內的檔案。圖片可將 `.mp4` 路徑換成圖片路徑；多張時重複 `--media-path`，並在 Discord 選單勾選要發布的圖。
 
 ## 5. 發布後確認
 
