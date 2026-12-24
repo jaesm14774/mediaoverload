@@ -914,6 +914,7 @@ class AgentSocialSkills:
                 ),
                 allow_series_discard=policy.review_phase
                 in {"segment_acceptance", "serial_final_publish"},
+                ask_reason=bool(goal.constraints.get("serial_mode")),
             )
         return caption_bundle, decision
 
@@ -985,6 +986,7 @@ class AgentSocialSkills:
                     ),
                     "review_decision": "regenerate",
                     "regeneration_requested": True,
+                    "review_notes": decision.review_notes,
                     "review_mode": decision.review_mode,
                     "review_scope": policy.review_scope,
                     "reviewer": decision.reviewer,
@@ -1008,6 +1010,7 @@ class AgentSocialSkills:
                     "rejected_assets": candidates.ranked,
                     "selection_rationale": "Human reviewer rejected all candidates in Discord.",
                     "review_decision": "rejected",
+                    "review_notes": decision.review_notes,
                     "regeneration_notes": decision.edited_text
                     or str(context.node.inputs.get("review_notes") or ""),
                     "review_mode": decision.review_mode,
@@ -1702,6 +1705,7 @@ def _record_serial_final_publication_review(
             "reviewer": outputs.get("reviewer", ""),
             "review_session_path": outputs.get("review_session_path", ""),
             "review_decision": outputs.get("review_decision", ""),
+            "review_notes": outputs.get("review_notes", ""),
             "selected_paths": selected_paths,
             "x_post": outputs.get("approved_x_post", ""),
             "result_status": result.status,
@@ -1768,6 +1772,7 @@ def _record_serial_segment_review(
             "review_session_id": outputs.get("review_session_id", ""),
             "review_session_path": outputs.get("review_session_path", ""),
             "fallback_reason": outputs.get("fallback_reason", ""),
+            "review_notes": outputs.get("review_notes", ""),
             "selected_paths": selected_paths,
             "result_status": result.status,
         },

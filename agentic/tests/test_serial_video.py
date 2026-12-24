@@ -23,6 +23,7 @@ from agentic.app.main import (
     _record_serial_character_review,
     _record_serial_episode_outline_review,
     _record_serial_story_review,
+    _record_serial_workflow_completion,
     _resolve_serial_character_reference_paths,
     _serial_completion_result,
     main as app_main,
@@ -32,6 +33,7 @@ from agentic.runtime.contracts import (
     ExecutionNode,
     ExecutionPlan,
     GoalRequest,
+    RunRecord,
     RunState,
     SkillContext,
     SkillResult,
@@ -1151,6 +1153,10 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             segment_count=2,
             plan_payload={"goal": {"duration_seconds": 20}},
         )
+        store.record_story(
+            episode["episode_id"],
+            [{"segment_id": "s1", "visual": "a"}, {"segment_id": "s2", "visual": "b"}],
+        )
         render_id = store.begin_render(
             episode["episode_id"],
             1,
@@ -1260,6 +1266,221 @@ class SerialVideoAcceptanceTests(unittest.TestCase):
             self.assertEqual(result.status, "blocked")
             self.assertEqual(lifecycle, "active")
             self.assertEqual(resumable, [episode["episode_id"]])
+
+    def _two_beat_episode(self, root: Path, store: SerialVideoStore, series_id: str) -> tuple[dict[str, object], Path]:
+        """An episode whose two beats are planned and whose first clip is rendered, checked and waiting for the creator."""
+        identity = _write_reference(root / f"{series_id}-identity.png", b"identity")
+        context = store.prepare_series_context(series_id, "Hero", [identity])
+        episode = store.start_episode(context, "A hero reaches for a high bell", topic="高處的鐘")
+        store.record_plan(
+            episode["episode_id"], segment_count=2, plan_payload={"goal": {"duration_seconds": 30}}
+        )
+        store.record_story(
+            episode["episode_id"],
+            [
+                {"segment_id": "s1", "visual": "Hero under the bell", "action": "Hero pulls the rope."},
+                {"segment_id": "s2", "visual": "Hero beside the bell", "action": "Hero pulls the rope again."},
+            ],
+        )
+        return episode, self._film_segment(root, store, episode, 1, identity)
+
+    def _film_segment(
+        self, root: Path, store: SerialVideoStore, episode: dict[str, object], number: int, picture: Path
+    ) -> Path:
+        render_id = store.begin_render(
+            episode["episode_id"],
+            number,
+            workflow_name="minimax_h3_i2va",
+            h3_mode="i2va",
+            conditioning_paths=[picture],
+        )
+        video = _write_video(root / f"{episode['episode_id']}-{number}.mp4", "red")
+        store.complete_render(render_id, video)
+        store.record_technical_qa(episode["episode_id"], number, video, True, {"passed": True})
+        return video
+
+    def test_user_given_a_clip_the_creator_rejected_with_a_reason_when_the_episode_resumes_then_its_beat_is_written_again_with_that_reason(self) -> None:
+        """User Given the creator rejected the first clip and said why When the next run resumes the episode Then the refused script is not filmed again and the reason goes to the writer who replaces it."""
+        with _workspace_temporary_directory() as temporary:
+            store = self._new_store()
+            episode, _video = self._two_beat_episode(Path(temporary), store, "rejected-beat")
+            store.record_review(
+                episode["episode_id"], 1, "rejected", details={"review_notes": "看不懂他想做什麼"}
+            )
+
+            resumed = store.resume_episode(episode["episode_id"])
+
+            self.assertNotIn("script-plan", resumed["initial_node_outputs"])
+            self.assertEqual(resumed["revision"]["segment_number"], 1)
+            self.assertEqual(resumed["revision"]["notes"], "看不懂他想做什麼")
+            self.assertEqual(resumed["revision"]["story"][0]["action"], "Hero pulls the rope.")
+
+    def test_user_given_a_clip_nobody_reviewed_in_time_when_the_episode_resumes_then_its_script_is_kept(self) -> None:
+        """User Given the review of the first clip timed out When the next run resumes the episode Then the script stays as it was, because silence is not a verdict on the story."""
+        with _workspace_temporary_directory() as temporary:
+            store = self._new_store()
+            episode, _video = self._two_beat_episode(Path(temporary), store, "timed-out-beat")
+            store.record_review(episode["episode_id"], 1, "timeout")
+
+            resumed = store.resume_episode(episode["episode_id"])
+
+            self.assertIsNone(resumed["revision"])
+            self.assertIn("script-plan", resumed["initial_node_outputs"])
+
+    def _finished_film(self, root: Path, store: SerialVideoStore, series_id: str) -> dict[str, object]:
+        """A two-clip episode with both clips accepted, assembled and sent to the final review."""
+        episode, first = self._two_beat_episode(root, store, series_id)
+        store.record_review(episode["episode_id"], 1, "accepted", first)
+        tail = _write_reference(root / "tail.png", b"tail")
+        store.record_tail(episode["episode_id"], 1, first, tail)
+        second = self._film_segment(root, store, episode, 2, tail)
+        store.record_review(episode["episode_id"], 2, "accepted", second)
+        ending = _write_reference(root / "ending.png", b"ending")
+        store.record_tail(episode["episode_id"], 2, second, ending, episode_end=True)
+        film = _write_video(root / "film.mp4", "blue")
+        store.complete_episode(episode["episode_id"], "success", film)
+        store.begin_publication_attempt(
+            episode["episode_id"], platforms=["threads"], episode_topic="高處的鐘",
+            caption="", hashtags="", media_path=film,
+        )
+        return episode
+
+    def test_user_given_a_finished_film_the_creator_rejected_when_the_episode_resumes_then_the_same_film_is_not_sent_for_review_again(self) -> None:
+        """User Given every clip was accepted but the creator rejected the assembled film When the next run resumes the episode Then the story is written again from its first clip instead of assembling the refused film a second time."""
+        with _workspace_temporary_directory() as temporary:
+            store = self._new_store()
+            episode = self._finished_film(Path(temporary), store, "rejected-film")
+            store.record_publication_review(
+                episode["episode_id"], 1, decision="rejected", details={"review_notes": "結尾沒有變化"}
+            )
+            store.fail_episode(episode["episode_id"], "rejected")
+
+            resumed = store.resume_episode(episode["episode_id"])
+
+            self.assertEqual(resumed["next_segment_number"], 1)
+            self.assertEqual(resumed["revision"]["segment_number"], 1)
+            self.assertEqual(resumed["revision"]["notes"], "結尾沒有變化")
+            self.assertNotIn("segment-video-01", resumed["initial_node_outputs"])
+
+    def test_user_given_a_finished_film_nobody_reviewed_in_time_when_the_episode_resumes_then_its_accepted_clips_are_kept(self) -> None:
+        """User Given every clip was accepted and the final review timed out When the next run resumes the episode Then the accepted clips are reused, so the creator is only asked about the film again."""
+        with _workspace_temporary_directory() as temporary:
+            store = self._new_store()
+            episode = self._finished_film(Path(temporary), store, "timed-out-film")
+            store.record_publication_review(episode["episode_id"], 1, decision="timeout")
+            store.fail_episode(episode["episode_id"], "timed out")
+
+            resumed = store.resume_episode(episode["episode_id"])
+
+            self.assertEqual(resumed["completed_segment_count"], 2)
+            self.assertIsNone(resumed["revision"])
+
+    def test_user_given_a_reason_typed_in_discord_when_a_clip_is_rejected_or_regenerated_then_the_series_record_keeps_it(self) -> None:
+        """User Given the creator writes why a clip fails When they reject it or ask for it again Then the reason is what the resumed episode hands to the writer."""
+        for status in ("rejected", "regeneration_requested"):
+            with self.subTest(status=status), _workspace_temporary_directory() as temporary:
+                store = self._new_store()
+                series_id = f"reason-{uuid.uuid4().hex[:12]}"
+                _result, episode = self._review_first_segment(
+                    Path(temporary),
+                    store,
+                    series_id,
+                    HumanReviewDecision(
+                        status=status, selected_paths=[], edited_text="", reviewer="creator", review_mode="discord",
+                        delivery={"status": "decision_received", "review_notes": "他都站著不動"},
+                    ),
+                )
+                self.assertEqual(
+                    store.resume_episode(episode["episode_id"])["revision"]["notes"], "他都站著不動"
+                )
+
+    def test_user_given_a_run_that_stopped_at_a_review_timeout_when_the_creator_reads_the_episode_then_it_names_the_timeout_and_not_video_quality(self) -> None:
+        """User Given an episode stopped because nobody answered the first clip's review When the creator looks up why Then the episode names that review and its timeout, not a video check that never ran."""
+        with _workspace_temporary_directory() as temporary:
+            store = self._new_store()
+            episode, _video = self._two_beat_episode(Path(temporary), store, "honest-reason")
+            reason = "discord review timed out before any decision was received"
+            result = WorkflowRunResult(
+                "serial",
+                "failed",
+                [
+                    RunRecord(
+                        node_id="segment-review-01", skill_name="review.assets.select", status="blocked", attempt=1,
+                        outputs={"fallback_reason": reason}, metrics={}, logs=["Blocked workflow."],
+                    )
+                ],
+                RunState(goal={}, metadata={}),
+            )
+            plan = ExecutionPlan(GoalRequest(prompt="x"), workflow_name="serial", nodes=[])
+
+            _record_serial_workflow_completion(store, episode, plan, result)
+
+            error = store.get_episode(episode["episode_id"])["error"]
+            self.assertIn("segment-review-01", error)
+            self.assertIn(reason, error)
+            self.assertNotIn("QA", error)
+
+    def test_user_given_a_story_rejected_with_a_reason_when_the_decision_is_recorded_then_the_reason_is_kept_with_the_story(self) -> None:
+        """User Given a story draft When the creator rejects it in Discord or on the command line and says why Then that reason is stored with the story."""
+        store = self._new_store()
+        discord_draft = store.save_series_story_draft("reason-discord", "第 1 集：主角找鐘\n", user_idea="鐘")
+        cli_draft = store.save_series_story_draft("reason-cli", "第 1 集：主角找鐘\n", user_idea="鐘")
+
+        with redirect_stdout(io.StringIO()):
+            _record_serial_story_review(
+                store, "reason-discord", str(discord_draft["story_plan_id"]), "",
+                HumanReviewDecision(
+                    status="rejected", selected_paths=[], edited_text="", reviewer="creator", review_mode="discord",
+                    delivery={"review_notes": "七集都在做同一件事"},
+                ),
+            )
+            app_main(
+                [
+                    "--serial-story-review-plan-id", str(cli_draft["story_plan_id"]),
+                    "--serial-story-review-decision", "rejected",
+                    "--serial-story-review-notes", "目標不清楚",
+                ]
+            )
+
+        kept = [
+            store.get_series_story_plan(str(draft["story_plan_id"]))["review_notes"]
+            for draft in (discord_draft, cli_draft)
+        ]
+        self.assertEqual(kept, ["七集都在做同一件事", "目標不清楚"])
+
+    def test_user_given_reasons_given_at_different_reviews_when_the_next_series_is_planned_then_the_newest_reasons_come_first_and_silence_is_left_out(self) -> None:
+        """User Given a story rejected with a reason, then a clip rejected with another, and a clip that timed out When the next series is planned Then both reasons are available newest first and the timeout adds nothing."""
+        with _workspace_temporary_directory() as temporary:
+            store = self._new_store()
+            draft = store.save_series_story_draft("refused-story", "第 1 集：主角找鐘\n", user_idea="鐘")
+            store.record_series_story_decision(str(draft["story_plan_id"]), "rejected", notes="目標不清楚")
+            clip, _video = self._two_beat_episode(Path(temporary), store, "refused-clip")
+            store.record_review(clip["episode_id"], 1, "rejected", details={"review_notes": "他都站著"})
+            silent, _video = self._two_beat_episode(Path(temporary), store, "silent-clip")
+            store.record_review(silent["episode_id"], 1, "timeout")
+
+            self.assertEqual(store.list_recent_refusal_notes(), ["他都站著", "目標不清楚"])
+
+    def test_user_given_a_rewritten_first_beat_when_the_run_stops_before_filming_it_then_the_old_clip_is_not_used_for_the_new_story(self) -> None:
+        """User Given a refused film whose story has been written again When the run stops before anything new is filmed Then resuming keeps the new story and films it from the first clip."""
+        with _workspace_temporary_directory() as temporary:
+            store = self._new_store()
+            episode = self._finished_film(Path(temporary), store, "rewritten-film")
+            store.record_publication_review(episode["episode_id"], 1, decision="rejected")
+            store.fail_episode(episode["episode_id"], "rejected")
+            store.resume_episode(episode["episode_id"])
+            rewritten = [
+                {"segment_id": "s1", "visual": "Hero on the roof", "action": "Hero dives."},
+                {"segment_id": "s2", "visual": "Hero under the bell", "action": "Hero rolls."},
+            ]
+            store.record_story(episode["episode_id"], rewritten)
+            store.fail_episode(episode["episode_id"], "stopped before filming")
+
+            resumed = store.resume_episode(episode["episode_id"])
+
+            self.assertIsNone(resumed["revision"])
+            self.assertEqual(resumed["completed_segment_count"], 0)
+            self.assertEqual(resumed["initial_node_outputs"]["script-plan"]["segments"], rewritten)
 
     def test_user_given_a_new_series_story_when_the_creator_discards_it_in_discord_then_onboarding_stops_without_creating_a_production_series(self) -> None:
         """User Given a pending story draft for a series that has not started production When the creator discards the series Then the draft is rejected, onboarding stops at the story stage, and no production series is created."""

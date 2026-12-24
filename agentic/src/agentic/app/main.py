@@ -20,6 +20,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from agentic.app.cli import parse_args
 
+from agentic.runtime.serial_episode_plan import EpisodeTurnMissing
 from agentic.runtime.serial_ledger import (
     LedgerError,
     PriorEpisodeNotAccepted,
@@ -308,6 +309,7 @@ def _record_serial_manual_review(
         details={
             "decision_source": "creator_cli",
             "reviewer": "operator",
+            "review_notes": str(args.review_notes or ""),
             "reviewed_video_path": str(reviewed_video),
         },
     )
@@ -620,13 +622,17 @@ def _run_serial_story_draft(
             )
         )
         news_context["material"] = news_material.to_dict()
+    canon = _canonical_character(args, str(args.character or "").strip())
     system_prompt, user_prompt = build_serial_story_prompts(
         str(args.goal or ""),
         news_material,
         news_mode=str(args.serial_news_inspiration),
         character_name=str(args.character or ""),
+        character_look=canon["look"],
+        character_ability=canon["ability"],
         complexity=str(args.serial_story_complexity or "simple"),
         recent_themes=recent_themes,
+        refusal_notes=store.list_recent_refusal_notes(),
     )
     treatment = client.generate_text(
         system_prompt,
@@ -705,7 +711,7 @@ def _run_serial_story_review(args: argparse.Namespace) -> None:
         str(args.serial_story_review_decision),
         reviewed_treatment=reviewed_text,
         reviewer="operator",
-        notes=str(args.serial_character_card_review_notes or ""),
+        notes=str(args.serial_story_review_notes or ""),
     )
     print(
         json.dumps(
@@ -822,7 +828,7 @@ def _run_serial_character_review(args: argparse.Namespace) -> None:
         reviewed_card=reviewed_text,
         reference_paths=args.serial_character_references,
         reviewer="operator",
-        notes=str(args.serial_story_review_notes or ""),
+        notes=str(args.serial_character_card_review_notes or ""),
     )
     print(
         json.dumps(
@@ -854,11 +860,11 @@ def _generate_checked_episode_outline(
     system_prompt: str,
     user_prompt: str,
 ) -> str:
-    """Draft an outline whose ledger section passes the continuity checks, or fail with the reason.
+    """Draft an outline that says what turns and whose ledger passes the continuity checks, or fail with the reason.
 
     A rejected ledger is rewritten on its own; the story that was already written is kept.
     """
-    from agentic.runtime.serial_episode_plan import build_ledger_repair_prompt
+    from agentic.runtime.serial_episode_plan import build_ledger_repair_prompt, require_episode_turn
     from agentic.runtime.serial_ledger import replace_ledger_section
 
     def generate(prompt: str) -> str:
@@ -870,6 +876,14 @@ def _generate_checked_episode_outline(
         ).rstrip() + "\n"
 
     outline_text = generate(user_prompt)
+    for attempt in range(1, OUTLINE_ATTEMPTS + 1):
+        try:
+            require_episode_turn(outline_text)
+            break
+        except EpisodeTurnMissing as exc:
+            if attempt == OUTLINE_ATTEMPTS:
+                raise
+            outline_text = generate(f"{user_prompt}\n\n上一稿被退回：{exc}")
     for attempt in range(1, OUTLINE_ATTEMPTS + 1):
         try:
             store.validate_episode_outline(series_id, episode_number, outline_text)
@@ -930,6 +944,7 @@ def _run_serial_episode_outline_draft(
                 )
             except Exception:
                 observed_ending_state = ""
+    refused = store.get_refused_episode_outline(series_id, episode_number)
     system_prompt, user_prompt = build_serial_episode_outline_prompts(
         approved_story=str(story.get("approved_treatment") or ""),
         approved_character=str(character.get("approved_card") or ""),
@@ -943,6 +958,8 @@ def _run_serial_episode_outline_draft(
         approved_story_state=approved_state_text,
         observed_ending_state=observed_ending_state,
         complexity=str(args.serial_story_complexity or "simple"),
+        rejected_outline=refused["outline"],
+        rejection_notes=refused["notes"],
     )
     outline_text = _generate_checked_episode_outline(
         client, store, series_id, episode_number, system_prompt, user_prompt
@@ -1208,7 +1225,10 @@ def _record_serial_story_review(
     if blocked is not None:
         if decision.status == "rejected":
             serial_store.record_series_story_decision(
-                story_plan_id, "rejected", reviewer=decision.reviewer
+                story_plan_id,
+                "rejected",
+                reviewer=decision.reviewer,
+                notes=decision.review_notes,
             )
         return blocked
     serial_store.record_series_story_decision(
@@ -1237,6 +1257,7 @@ def _record_serial_character_review(
                 character_card_id,
                 "rejected",
                 reviewer=decision.reviewer,
+                notes=decision.review_notes,
             )
         return blocked
     if not decision.selected_paths:
@@ -1357,6 +1378,7 @@ def _record_serial_episode_outline_review(
                 outline_id,
                 "rejected",
                 reviewer=decision.reviewer,
+                notes=decision.review_notes,
             )
         return blocked
     serial_store.record_series_episode_outline_decision(
@@ -1384,8 +1406,8 @@ def _serial_first_episode_argv(argv: Sequence[str]) -> list[str]:
     return filtered
 
 
-def _canonical_character_look(args: argparse.Namespace, character_name: str) -> str:
-    """Return the character library's appearance text for a configured group character."""
+def _canonical_character(args: argparse.Namespace, character_name: str) -> dict[str, str]:
+    """The character library's appearance and ability; a self-made protagonist has no library entry."""
     from agentic.app.character_config import load_character_config
     from agentic.tools.context_services import CharacterGroupSelectionService
 
@@ -1394,15 +1416,21 @@ def _canonical_character_look(args: argparse.Namespace, character_name: str) -> 
         if args.character_config
         else REPO_ROOT / "configs" / "characters" / f"{character_name.lower()}.yaml"
     )
+    if not character_name or not config_path.is_file():
+        return {"look": "", "ability": ""}
     group_name = str(
         (load_character_config(config_path).get("character") or {}).get("group_name") or ""
     ).strip()
     if not group_name:
-        return ""
+        return {"look": "", "ability": ""}
     selection = CharacterGroupSelectionService().select_named_character(
         group_name, character_name
     )
-    return str((selection.to_dict().get("selected_profile") or {}).get("role_description") or "").strip()
+    profile = selection.to_dict().get("selected_profile") or {}
+    return {
+        "look": str(profile.get("role_description") or "").strip(),
+        "ability": str(profile.get("ability") or "").strip(),
+    }
 
 
 def _run_serial_new_series_onboarding(
@@ -1444,6 +1472,7 @@ def _run_serial_new_series_onboarding(
             selection_limit=1 if media_paths else None,
             review_scope=f"serial_{stage}",
             allow_series_discard=True,
+            ask_reason=True,
         )
 
     story = _run_serial_story_draft(args, project_root, emit=False)
@@ -1464,7 +1493,7 @@ def _run_serial_new_series_onboarding(
 
     args.serial_character_preferences = build_serial_character_preferences(
         character_name,
-        _canonical_character_look(args, character_name),
+        _canonical_character(args, character_name)["look"],
     )
     character = _run_serial_character_draft(args, project_root, emit=False)
     card_text = str(character["character_card_text"])
@@ -1532,7 +1561,7 @@ def _run_serial_new_series_onboarding(
     args.goal = str(args.goal or episode_idea["premise"])
     try:
         outline = _run_serial_episode_outline_draft(args, project_root, emit=False)
-    except LedgerError as exc:
+    except (LedgerError, EpisodeTurnMissing) as exc:
         return _serial_onboarding_blocked(
             series_id=series_id, stage="episode_outline", reason=str(exc), status="failed"
         )
@@ -1737,7 +1766,7 @@ def _review_automatic_serial_outline(
     args.goal = str(episode_idea["premise"])
     try:
         outline = _run_serial_episode_outline_draft(args, project_root, emit=False)
-    except LedgerError as exc:
+    except (LedgerError, EpisodeTurnMissing) as exc:
         state.finished = True
         state.result = _serial_onboarding_blocked(
             series_id=str(args.series_id),
@@ -1762,6 +1791,7 @@ def _review_automatic_serial_outline(
         allow_text_edit=False,
         review_scope="serial_episode_outline",
         allow_series_discard=True,
+        ask_reason=True,
     )
     blocked = _record_serial_episode_outline_review(
         serial_store,
@@ -2072,6 +2102,7 @@ def _prepare_serial_episode_for_execution(
         if resume_episode_row is not None:
             episode = resume_episode_row
             resume_state = serial_store.resume_episode(str(episode["episode_id"]))
+            plan.goal.constraints["serial_revision"] = resume_state["revision"]
             resume_initial_outputs = _serial_resume_node_outputs(plan, resume_state)
         else:
             episode = serial_store.start_episode(
@@ -2108,6 +2139,7 @@ def _run_workflow_with_serial_regeneration(
             and _serial_segment_regeneration_requested(plan, result)
         ):
             resume_state = serial_store.resume_episode(str(episode["episode_id"]))
+            plan.goal.constraints["serial_revision"] = resume_state["revision"]
             initial_node_outputs = _serial_resume_node_outputs(plan, resume_state)
             result = runner.run(plan, initial_node_outputs=initial_node_outputs)
     except Exception as exc:
@@ -2148,12 +2180,21 @@ def _record_serial_workflow_completion(
             serial_store.fail_episode(episode["episode_id"], f"{type(exc).__name__}: {exc}")
             raise
     if not final_qa_passed or result.status != "success":
-        reason = (
-            "workflow execution failed after final video QA"
-            if final_qa_passed
-            else "final video QA did not pass"
-        )
-        serial_store.fail_episode(episode["episode_id"], reason)
+        serial_store.fail_episode(episode["episode_id"], _workflow_stop_reason(result))
+
+
+def _workflow_stop_reason(result: WorkflowRunResult) -> str:
+    """Name the step that ended the run and what it reported."""
+    stopped = next((record for record in reversed(result.records) if record.status != "success"), None)
+    if stopped is None:
+        return "The run ended without a checked final video."
+    detail = (
+        str(stopped.outputs.get("fallback_reason") or "").strip()
+        or str(stopped.outputs.get("selection_rationale") or "").strip()
+        or " ".join(str(line) for line in stopped.logs).strip()
+        or "no reason was reported"
+    )
+    return f"{stopped.node_id} {stopped.status}: {detail}"
 
 
 def _print_workflow_result(result: WorkflowRunResult, run_memory: RunMemory) -> None:

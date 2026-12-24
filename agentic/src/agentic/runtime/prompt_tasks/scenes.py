@@ -121,15 +121,18 @@ def _serial_cast_instruction(goal: GoalRequest) -> str:
 # What the attached pictures mean depends on whether any of them is a moment of the story. Anchor frames and the
 # previous episode's ending are; character identity pictures are not.
 _SERIAL_STORY_FRAME_ROLES = frozenset({"first-frame input", "continuation"})
+# The turn of an episode usually makes something new appear, so "only what the picture shows" stops at the
+# things nobody on screen produces.
+SERIAL_H3_MADE_ON_SCREEN_RULE = (
+    "What the protagonist's own action or ability produces belongs to the scene even though <Picture 1> does not show it yet: "
+    "a change of its body, something it releases, breaks open, reshapes or carries off. Show it being produced, in the timed beat "
+    "where the story intent places it, and keep the result in frame to the end. Nothing else may appear from nowhere. "
+)
 SERIAL_H3_STORY_FRAME_RULE = (
-    "The attached story frame (<Picture 1>) is the ONLY visual truth for where the clip starts: keep its exact setting, "
-    "art style, framing, palette, positions, and pose as the exact instant 0.00 s begins. Beat 1 (0.00-3.00 s) MUST launch "
-    "smoothly from the character's exact visible location and pose in <Picture 1> (NEVER teleport the character inside or onto "
-    "a different object, NEVER cut or zoom to a different framing or unrelated location, NEVER add unnamed bystanders or "
-    "strangers, and NEVER invent or pop in any prop that is NOT visibly present in <Picture 1>). If the beat intent mentions "
-    "anything absent from <Picture 1>, adapt the gag cleanly using ONLY the character, exposed prop, and setting already "
-    "visible in <Picture 1>. Keep motion crisp, continuous, and expressive every 3 seconds with ZERO static pauses, ZERO "
-    "frozen poster endings, and ZERO midair hovering."
+    "The attached story frame (<Picture 1>) is where the clip starts: keep its exact setting, art style, framing, palette, "
+    "positions and pose as the instant 0.00 s begins, and launch the first timed beat from there without a cut or a new framing. "
+    "If the story intent starts from an object <Picture 1> does not show and nobody makes on screen, play the same intent with the "
+    "object that is visible. " + SERIAL_H3_MADE_ON_SCREEN_RULE
 )
 SERIAL_H3_CROSS_EPISODE_FRAME_RULE = (
     "Attached <Picture 1> is the previous episode's final frame (continuity bridge), and any additional attached images "
@@ -145,8 +148,7 @@ SERIAL_H3_CROSS_EPISODE_FRAME_RULE = (
     "zone/stage while preserving the EXACT art style, color palette, and character designs from the attached references, with "
     "the protagonist and target prop clearly in view, and play continuously through 15.00 s. "
     "If the target prop IS already clearly visible in <Picture 1>, stay continuously in [Shot 1] without cutting. "
-    "NEVER add unnamed bystanders or strangers. Keep motion crisp, continuous, and expressive every 3 seconds with ZERO static "
-    "pauses, ZERO frozen poster endings, and ZERO midair hovering."
+    "NEVER add unnamed bystanders or strangers. " + SERIAL_H3_MADE_ON_SCREEN_RULE
 )
 SERIAL_H3_IDENTITY_ONLY_RULE = (
     "The attached pictures only show how the characters look: the plain backdrop of a character identity reference is not "
@@ -161,69 +163,50 @@ SERIAL_H3_STORY_RULES = (
     "Every character is one separate figure with its own colours and props: name each recurring character exactly as listed above, name the protagonist exactly as Character, use the recurring cast's real look, and never merge two characters into one body. State each character's colours, clothing and accessories exactly as the first frame shows them, the protagonist's included, so the clip keeps their look.",
     "Sound and score follow the planned action: lively, punchy, and playful on big moves and comedic impacts, dropping back briefly on a reaction beat so the punchline lands, never a slow lullaby.",
 )
+_SERIAL_H3_BEAT_RULES = (
+    "Keep the relative positions (left/right, front/back, held or resting) of the protagonist and every key object continuous, so "
+    "nothing teleports. The first beat launches the protagonist's attempt; the middle beats carry it to the turn in the story intent, "
+    "where the outcome differs from what the opening promised and the picture shows why; the last beat shows the lasting change and "
+    "about two seconds of the protagonist's reaction to it, feet settled, eyes and face alive. Every moving beat uses a different body "
+    "movement. The face matches what is happening in the frame at that second: alarm or focus while trouble is still visible, relief "
+    "only after it has visibly ended. Keep every sign, banner and surface blank, with no letters, words or logos. "
+)
 SERIAL_H3_GROUNDED_CROSS_EPISODE_RULES = (
-    "Write the complete H3 scene for this clip as plain continuous prose (NO markdown headings like ###, NO titles, NO bullet lists) "
-    "anchored to <Picture 1>'s exact art style, linework, palette, and character design: start with one concise sentence anchoring "
-    "ONLY what is actually visible in <Picture 1> (medium, character colors, exact location/pose, and visible setting), followed by "
-    "FOUR balanced timed beats covering the full 15 s clip ('0.00-3.50 s: ... 3.50-7.50 s: ... 7.50-11.50 s: ... 11.50-15.00 s: ...') "
-    "with natural cinematic rhythm on one stable spatial stage: keep continuous relative positions (left/right, foreground/background, "
-    "held vs resting) between the protagonist and every key object so nothing ever teleports behind or ahead of the character across "
-    "frames. Keep the story's core subject visibly present and directly affected by Beat 3's payoff so the cause-and-effect reads "
-    "instantly with sound off. Facial expressions MUST strictly match the dominant visible state on screen at that exact second: "
-    "NEVER write a happy, relieved, or celebratory grin while an active leak, spill, hazard, or failure is still visibly happening "
-    "in frame—resolve or stop the hazard visibly first, OR react with wide-eyed alarm, urgency, or focused determination, never "
-    "overlapping relief and an erupting crisis in the same timed beat. Beat 1 launches purposeful action from <Picture 1>, Beat 2 "
-    "develops logical movement with props behaving naturally, Beat 3 lands a clear visual consequence or plot turn, and Beat 4 gives "
-    "1.5-2.5 seconds of living, expressive reaction (natural footing, blinking, bright shifting eyes, gentle wind/particles, looking "
-    "toward the next milestone—NEVER dead motionless freezing, NEVER midair hovering, and NEVER manic clown flailing). Keep every "
-    "sign, arch, banner, and surface completely blank—NEVER draw any letters, words, logos, or garbled text.",
+    "Write the complete H3 scene for this clip as plain continuous prose (no markdown headings, titles or bullet lists): one concise "
+    "sentence anchoring only what is visible in <Picture 1> (medium, character colours, exact location and pose, setting), then four "
+    "timed beats covering the full 15 s clip ('0.00-3.50 s: ... 3.50-7.50 s: ... 7.50-11.50 s: ... 11.50-15.00 s: ...'). "
+    + _SERIAL_H3_BEAT_RULES,
     "Every character is one separate figure with its own colours and props: name each recurring character exactly as listed above, name the protagonist exactly as Character, use the recurring cast's real look, and never merge two characters into one body. State each character's colours, clothing and accessories exactly as the first frame shows them, the protagonist's included, so the clip keeps their look.",
     "Sound and score follow the planned action: lively, crisp, and fitting on big moves and plot turns, softening briefly on the calm emotional beat so the story breathes, never a slow lullaby. Always write a concrete playful score for non_diegetic_music matching the story mood (never N/A).",
 )
 SERIAL_H3_GROUNDED_STORY_RULES = (
-    "Write the complete H3 scene for this clip as plain continuous prose (NO markdown headings like ###, NO titles, NO bullet lists) "
-    "in one continuous shot on one stable spatial stage anchored to <Picture 1>'s exact setting, linework, palette, and art style "
-    "(never cutting to another room, never scrolling across unrelated chambers, and never teleporting the character or key prop from "
-    "their exact spot in <Picture 1>): start with one concise sentence anchoring ONLY what is actually visible in <Picture 1> (medium, "
-    "character colors, exact location/pose, visible prop, and setting), followed by FOUR balanced timed beats covering the full 15 s "
-    "clip ('0.00-3.50 s: ... 3.50-7.50 s: ... 7.50-11.50 s: ... 11.50-15.00 s: ...') with natural cinematic rhythm. Maintain strict "
-    "continuous relative positions (left/right, front/back, held vs resting) between the protagonist and every key object throughout "
-    "every beat so a prop never stays behind while the character passes it and then pops back in front. Keep the story's core subject "
-    "visibly present and directly affected by Beat 3's payoff so the viewer immediately sees how the action changes the main goal with "
-    "sound off. Facial expressions MUST strictly match the dominant visible state on screen at that exact second: NEVER write a happy, "
-    "relieved, or celebratory grin while an active leak, spill, hazard, or failure is still visibly happening in frame—resolve or stop "
-    "the hazard visibly first, OR react with wide-eyed alarm, urgency, or focused determination, never overlapping relief and an "
-    "erupting crisis in the same timed beat. Beat 1 launches purposeful action from <Picture 1>, Beat 2 develops logical movement "
-    "with props behaving naturally and keeping their exact design, Beat 3 lands an unmistakable visual consequence or story milestone, "
-    "and Beat 4 gives 1.5-2.5 seconds of living, expressive emotional punctuation (settling cleanly on both feet, blinking, determined "
-    "or surprised gaze, gentle wind/particles, looking toward what comes next—NEVER dead motionless freezing, NEVER midair hovering, "
-    "and NEVER manic clown flailing). Keep every sign, arch, banner, and surface completely blank—NEVER draw any letters, words, "
-    "logos, or garbled text. Never add unnamed bystanders or off-screen props.",
+    "Write the complete H3 scene for this clip as plain continuous prose (no markdown headings, titles or bullet lists), in one "
+    "continuous shot of the place <Picture 1> shows: one concise sentence anchoring only what is visible in <Picture 1> (medium, "
+    "character colours, exact location and pose, the key object, setting), then four timed beats covering the full 15 s clip "
+    "('0.00-3.50 s: ... 3.50-7.50 s: ... 7.50-11.50 s: ... 11.50-15.00 s: ...'). "
+    + _SERIAL_H3_BEAT_RULES
+    + "Never add unnamed bystanders.",
     "Every character is one separate figure with its own colours and props: name each recurring character exactly as listed above, name the protagonist exactly as Character, use the recurring cast's real look, and never merge two characters into one body. State each character's colours, clothing and accessories exactly as the first frame shows them, the protagonist's included, so the clip keeps their look.",
     "Sound and score follow the planned action: lively, crisp, and fitting on big moves and plot turns, softening briefly on the calm emotional beat so the story breathes, never a slow lullaby. Always write a concrete playful score for non_diegetic_music matching the story mood (never N/A).",
 )
 
 
 # Each serial clip is 15 seconds (360 frames at 24 fps) so a 30-second episode has only one I2VA seam.
-# Four balanced timed beats create natural cinema pacing (動靜有度) on one stable spatial stage:
-# purposeful launch, logical interaction, clear plot consequence, and a brief living expressive beat.
+# Four timed beats: the attempt, two that carry it to the turn, and the change it leaves with a short reaction.
 SERIAL_ACTION_RULE = (
-    "Each segment is a fifteen-second clip played on one stable spatial stage: write its action as four balanced timed beats with natural rhythm, "
-    "in the form '0.00-3.50 s: ...; 3.50-7.50 s: ...; 7.50-11.50 s: ...; 11.50-15.00 s: ...', "
-    "about 85 to 120 words in all, crafted so any viewer with sound off understands the goal, logical action, and plot progress in two seconds. "
-    "In 0.00-3.50 s, establish the protagonist's focused gaze on the target or obstacle and launch a purposeful, energetic "
-    "move in the first second; whatever goes wrong is what that attempt causes, and the body "
-    "never glides at a steady speed. Props and vehicles behave logically as what they really are, and the relative position between "
-    "the protagonist and key objects stays physically continuous across every beat without scrolling through multiple rooms or losing "
-    "spatial tracking. Every beat advances a clear, unmistakable visual state change and a vivid facial expression shift with the "
-    "protagonist's face readable in front or three-quarter view, NEVER repeating the same dull action across beats and NEVER adding "
-    "unnamed background bystanders or props absent at 0.00 s. "
-    "The final beat (11.50-15.00 s) delivers an unmistakable visual payoff directly affecting the story's core subject in frame "
-    "so viewers plainly see whether the attempt worked, and lands with a brief held moment of about two seconds right after the move "
-    "that causes it (the first timed beat never holds): the protagonist settles cleanly on both feet with living subtle motion "
-    "(blinking, bright shifting eyes, gentle wind or particles) whose facial expression strictly matches the dominant visible state "
-    "on screen (NEVER grinning happily while an active leak, spill, hazard, or failure is still visibly happening—stop/resolve the "
-    "hazard first or act alarmed/focused)—NEVER dead frozen motionless, NEVER hovering midair, and NEVER manic flailing. "
+    "Each segment is a fifteen-second clip played in one place: write its action as four timed beats, "
+    "in the form '0.00-3.50 s: ...; 3.50-7.50 s: ...; 7.50-11.50 s: ...; 11.50-15.00 s: ...', about 85 to 120 words in all. "
+    "The goal names what the protagonist wants (想要), what a viewer expects (觀眾以為), the turn (轉折) and what stays changed "
+    "(留下的改變). The segment whose beat contains the turn performs it on screen, step by step, as the direct result of the "
+    "protagonist's own ability or habit, so a viewer with the sound off sees why it happened; the last segment ends on the change. "
+    "In the first beat the protagonist is already acting on the thing it wants, which is beside it and in frame, and it stays in "
+    "frame to the end. Every beat but one is a whole-body move, a different one each time, that visibly changes something; "
+    "operating a switch, dial or handle, turning around and grabbing are not such moves. One beat, never the first, may instead be "
+    "about two seconds of reaction right after the move that causes it: feet settled, eyes and face alive. The face matches what is "
+    "happening in the frame at that second. Objects behave as what they really are; only the protagonist's ability may exceed that. "
+    "Something absent at 0.00 s may appear only when the protagonist's action produces it on screen. "
+    "The visual field describes the segment's very first instant and nothing later: the place, where the protagonist stands, the "
+    "thing it wants beside it, and the pose as the first move starts. "
     "Show every story change as a concrete picture (a basket plainly empty with its floor bare, a key lying "
     "on the counter), so no readable text, notes, posters, signs, phone or screen messages, and no dialogue or sound as plot. "
     "When recurring characters are listed above, name every recurring character listed above in every beat so the whole cast "
@@ -278,22 +261,23 @@ def _video_system_prompt(goal: GoalRequest) -> str:
 # against 11-17 for the same beat), and a clip planned to move only in its first seconds renders as a still
 # picture for the rest. So every timed beat of a planned action needs a verb of travel or impact, or an
 # in-place verb that is given a destination. Sliding and gliding render as drifting and do not count.
+# Handling a device, turning around or grabbing something leaves the body where it is, so those verbs are not here.
 # Only inflections may follow a verb, so "dragon", "charger" and "runway" are not moves.
 _SERIAL_INFLECTION = r"(?:s|es|d|ed|ing|ning|ped|ping|ged|ging|med|ming|bed|bing|ted|ting|led|ling)?\b"
 _SERIAL_TRAVEL_VERB = re.compile(
-    r"\b(?:run|sprint|dash|race|racing|rush|chase|chasing|charge|charging|leap|vault|dive|diving|fly|flies|soar|roll|"
+    r"\b(run|sprint|dash|race|racing|rush|chase|chasing|charge|charging|leap|vault|dive|diving|fly|flies|soar|roll|"
     r"tumble|tumbling|somersault|flip|throw|toss|hurl|hurling|kick|climb|push|pull|drag|haul|launch|burst|swoop|stomp|"
     r"waddle|waddling|scramble|scrambling|fling|hurtle|hurtling|gallop|plunge|plunging|catapult|slam|dodge|dodging|"
     r"lunge|lunging|pounce|pouncing|tackle|tackling|yank|shove|shoving|heave|heaving|crash|wrestle|wrestling|"
     r"ran|threw|thrown|flew|flown|flying|leapt|dove|stumble|stumbling|bump|march|dart|crawl|zoom|swim|swam|"
-    r"carry|carries|carried|inhale|inhaling|inflate|inflating|puff|stretch|snap|pop|splash|squish|bonk|smack|"
-    r"whirl|swirl|spit|spat|sneeze|sneezing|zip|rebound|steer|bank|swerve|ignite|blast|ascend|descend|grab|catch|"
-    r"caught|unlock|open|brace|pivot|turn|lift|drop|land|accelerate)"
+    r"carry|carries|carried|inhale|inhaling|inflate|inflating|puff|stretch|splash|squish|bonk|smack|"
+    r"whirl|swirl|spit|spat|sneeze|sneezing|zip|rebound|swerve|blast|ascend|descend|lift|drop|land|"
+    r"swell|shrink|transform|morph|split|swallow|shatter|topple|toppling|multiply|multiplies)"
     + _SERIAL_INFLECTION,
     re.IGNORECASE,
 )
 _SERIAL_IN_PLACE_VERB = re.compile(
-    r"\b(?:hop|jump|bound|bounce|bouncing|spring|sprang|spin|twirl|swing|swung|dance|dancing|fall|fell)" + _SERIAL_INFLECTION,
+    r"\b(hop|jump|bound|bounce|bouncing|spring|sprang|spin|twirl|swing|swung|dance|dancing|fall|fell)" + _SERIAL_INFLECTION,
     re.IGNORECASE,
 )
 _SERIAL_DESTINATION = re.compile(
@@ -327,10 +311,37 @@ def _serial_timed_beats(action: str) -> list[tuple[str, str]]:
     return list(zip(parts[1::2], parts[2::2])) or [("whole clip", action)]
 
 
-def _serial_moves(text: str) -> bool:
-    return bool(
-        _SERIAL_TRAVEL_VERB.search(text)
-        or (_SERIAL_IN_PLACE_VERB.search(text) and _SERIAL_DESTINATION.search(text))
+def _serial_moves(text: str) -> set[str]:
+    """The big movements a text plays, each as its bare verb, so "hauls" and "hauling" are one movement."""
+    verbs = _SERIAL_TRAVEL_VERB.findall(text)
+    if _SERIAL_DESTINATION.search(text):
+        verbs += _SERIAL_IN_PLACE_VERB.findall(text)
+    return {re.sub(r"(?:ing|e)$", "", verb.casefold()) for verb in verbs}
+
+
+def serial_opening_instant(segment: dict[str, Any]) -> str:
+    """What the first picture of an episode shows: the plan's opening look, just as its first move starts."""
+    first_beat = _serial_timed_beats(str(segment.get("action") or ""))[0][1].strip(" ;")
+    return f"{str(segment.get('visual') or '').strip()}\nThe instant this first move starts, before anything it causes: {first_beat}"
+
+
+def _serial_revision_instruction(revision: dict[str, Any] | None) -> str:
+    if not revision:
+        return ""
+    number = int(revision["segment_number"])
+    kept = revision["story"][: number - 1]
+    return "\n".join(
+        part
+        for part in (
+            f"The creator watched the filmed plan and turned it down from segment {number} on. Write segment {number} and every "
+            "later one again with a different way to reach the goal's turn: different moves, not the refused ones reworded.",
+            f"The creator's reason: {revision['notes'] or '(none given)'}",
+            f"Segments already filmed and accepted, return them unchanged and continue from them: {json.dumps(kept, ensure_ascii=False)}"
+            if kept
+            else "",
+            f"Refused segments: {json.dumps(revision['story'][number - 1 :], ensure_ascii=False)}",
+        )
+        if part
     )
 
 
@@ -342,28 +353,46 @@ def _serial_cast_names(goal: GoalRequest) -> list[str]:
 
 
 def validate_serial_story_actions(
-    payload: Any, cast_names: Sequence[str] = (), segment_count: int | None = None
+    payload: Any,
+    cast_names: Sequence[str] = (),
+    segment_count: int | None = None,
+    revision: dict[str, Any] | None = None,
 ) -> Any:
     segments = payload.get("segments") if isinstance(payload, dict) else None
     if segment_count is not None and (
         not isinstance(segments, list) or len(segments) != segment_count
     ):
         raise ValueError(f"the plan must have exactly {segment_count} segments, one beat for each clip.")
+    first_new = int(revision["segment_number"]) if revision else 1
     for index, segment in enumerate(segments if isinstance(segments, list) else [], start=1):
+        if index < first_new:
+            continue
         action = str(segment.get("action") or "") if isinstance(segment, dict) else ""
         beats = _serial_timed_beats(action)
-        moving_flags = [_serial_moves(text) for _, text in beats]
-        still = [span for (span, _), moves in zip(beats, moving_flags) if not moves]
+        played: set[str] = set()
+        still: list[str] = []
+        for span, text in beats:
+            moves = _serial_moves(text)
+            if not moves - played:
+                still.append(span)
+            played |= moves
         # The opening beat must always move; when there are multiple timed beats, at most one
         # later beat may be a calm acted reaction beat so writers do not pad reactions with violent filler.
         allowed_still = 1 if len(beats) >= 3 else 0
-        if not moving_flags[0] or len(still) > allowed_still:
+        if beats[0][0] in still or len(still) > allowed_still:
             raise ValueError(
-                f"segment {index}'s action must open with a big movement and keep moving across most timed beats "
-                f"(run across, leap over, bounce off, roll into, chase, throw); missing movement in {', '.join(still)}. "
-                "At most one later timed beat may hold on an acted reaction, but opening still or crouching, staying at a spot, "
-                "standing, posing, hopping on the spot or only sliding and gliding is not enough."
+                f"segment {index}'s action must open with a big movement and bring a new big movement in every timed beat but one "
+                f"(run across, leap over, roll into, throw, lift, inflate); no new movement in {', '.join(still)}. "
+                "Repeating an earlier beat's move, operating a device, turning around, grabbing, standing, posing, hopping on the "
+                "spot, sliding or gliding does not count. One later beat may hold on an acted reaction."
             )
+        if revision and index == first_new:
+            refused = _serial_moves(str(revision["story"][index - 1].get("action") or ""))
+            if played <= refused:
+                raise ValueError(
+                    f"segment {index} plays the moves the creator already turned down ({', '.join(sorted(played))}); "
+                    "reach the goal in another way."
+                )
         missing = [name for name in cast_names if name.casefold() not in action.casefold()]
         if missing:
             raise ValueError(
@@ -1605,6 +1634,7 @@ def segment_story(
 
     video_story_contract = requires_video_motion_direction(goal.media_type)
     serial_episode = bool(goal.constraints.get("serial_mode"))
+    revision = goal.constraints.get("serial_revision") if serial_episode else None
     if video_story_contract:
         direction_field_names = ", ".join(
             key for key, _ in VIDEO_SEGMENT_DIRECTION_FIELDS
@@ -1621,9 +1651,6 @@ def segment_story(
                 "and do not move events between segments. Each beat changes a visible state and causes the next. "
                 "The final segment shows the episode's small result and then its hook, an unanswered question or surprising closing image, "
                 "and never closes the series' standing question. "
-                "Every segment carries that beat's one goal with at least one big physical move by the named characters, and arranges movement and "
-                "held moments from what happens in it; in the first segment the protagonist is already going after that goal in the first second. "
-                "Sleeping, resting, breathing, glowing, drifting or posing is never the action. "
                 + SERIAL_ACTION_RULE
                 + "A serial episode is never solemn. "
                 if serial_episode
@@ -1664,6 +1691,7 @@ def segment_story(
             f"Creative brief: {creative_brief}",
             f"Tone: {tone}",
             f"Segment count: {segment_count}",
+            _serial_revision_instruction(revision),
             f"News context JSON: {json.dumps(news_context, ensure_ascii=False)}",
             season_theme_clause(news_context),
             reference_directive,
@@ -1701,7 +1729,7 @@ def segment_story(
             schema_name="story_segments",
             validate_response=(
                 lambda payload: validate_serial_story_actions(
-                    payload, _serial_cast_names(goal), segment_count
+                    payload, _serial_cast_names(goal), segment_count, revision
                 )
             )
             if serial_episode
@@ -1746,6 +1774,9 @@ def segment_story(
             while len(normalized) < segment_count:
                 fallback_item = dict(fallback[len(normalized)])
                 normalized.append(fallback_item)
+            if revision:
+                kept = int(revision["segment_number"]) - 1
+                normalized[:kept] = revision["story"][:kept]
             return validate_story_segments(normalized, segment_count)
     except Exception:
         # A serial clip is never planned from nothing: a plan that never validates stops the episode.
@@ -1942,14 +1973,14 @@ def prepare_h3_segment(
         else:
             prompt_context = [
                 "Write the final scene prompt for MiniMax H3 after visually inspecting <Picture 1>.",
-                "Treat <Picture 1> as the sole source of truth for character identity, palette, art style, camera framing, background landmarks, and every visible object. The beat intent below supplies ONLY the intended story action to perform using what is visibly present in <Picture 1>. Never copy unseen objects or different framing from text.",
+                "Treat <Picture 1> as the sole source of truth for character identity, palette, art style, camera framing, background landmarks, and every visible object. The story intent below decides what happens. Never take a different framing or an object nobody produces from the text.",
                 "Keep the visible starting pose and subject-to-object relationship from <Picture 1> readable, and keep every visible landmark fixed in its exact position in the frame with a 100% locked static camera (no pan, no follow, no cut, no zoom).",
                 *motion_rules,
                 "Return only plain scene description prose in prompt (no markdown headings, titles, or bullets), concrete environmental and physical-action sound in overall_soundscape, and a concrete playful score in non_diegetic_music (never N/A).",
                 f"Character: {goal.constraints.get('character', '')}",
                 _serial_cast_instruction(goal),
                 f"Selected style: {goal.style}",
-                f"Beat story intent (adapt strictly to what is visible in <Picture 1>): {json.dumps(beat_intent, ensure_ascii=False)}",
+                f"Beat story intent (perform it from what <Picture 1> shows, its turn included): {json.dumps(beat_intent, ensure_ascii=False)}",
                 f"Existing soundscape: {overall_soundscape}",
                 f"Existing score direction: {non_diegetic_music}",
                 *image_context,
@@ -2013,7 +2044,7 @@ def prepare_h3_segment(
             if freeze_match:
                 raise ValueError(
                     f"Grounded H3 scene prompt must not freeze or hold motionless ('{freeze_match.group(0)}'); "
-                    "replace any static hold or midair hover with continuous animated body acting (hopping, flailing, stomping, wiping face, wobbling)."
+                    "say what the protagonist's face, eyes and hands do in reaction to what just happened instead."
                 )
             if float(duration_seconds) >= 10.0:
                 beats = _serial_timed_beats(scene_text)

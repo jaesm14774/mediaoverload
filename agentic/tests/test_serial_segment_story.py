@@ -1,7 +1,8 @@
 import pytest
 
-from agentic.runtime.contracts import GoalRequest
+from agentic.runtime.contracts import ExecutionNode, ExecutionPlan, GoalRequest, RunState, SkillContext
 from agentic.runtime.llm_engine import LLMPromptEngine
+from agentic.skills.agent_primitives import AgentPlanningSkills
 from provider_fakes import ScriptedLLMManager
 
 
@@ -139,3 +140,88 @@ def test_user_given_a_serial_plan_with_too_few_beats_when_it_is_written_then_it_
     segments = LLMPromptEngine(mode="llm", manager=manager).segment_story(goal, "brief", 2, "playful")
 
     assert len(segments) == 2 and all(segment["action"] for segment in segments)
+
+
+SAME_HANDLING_THROUGHOUT = (
+    "0.00-5.00 s: Nubb pulls the bell rope hard with both arms. "
+    "5.00-10.00 s: Nubb pulls the rope again, leaning back. "
+    "10.00-15.00 s: Nubb keeps pulling and the bell rings."
+)
+LOOKS_AROUND = (
+    "0.00-5.00 s: Nubb leaps at the bell rope and swings over the crate. "
+    "5.00-10.00 s: Nubb turns to the dial and opens the cover. "
+    "10.00-15.00 s: Nubb turns the dial and grabs the handle."
+)
+DIFFERENT_MOVES = (
+    "0.00-5.00 s: Nubb leaps at the bell rope and swings over the crate. "
+    "5.00-10.00 s: Nubb puffs up like a balloon and lifts the whole bell off its hook. "
+    "10.00-15.00 s: Nubb tumbles down with the bell over its head, eyes wide."
+)
+
+
+def _segment(action: str, segment_id: str = "s1") -> dict:
+    return {**_beat(action), "segment_id": segment_id}
+
+
+def _nubb_goal(**constraints) -> GoalRequest:
+    return GoalRequest(
+        prompt="兩個節拍。", media_type="long_video", duration_seconds=30, style="watercolor",
+        constraints={"character": "Nubb", "serial_mode": True, **constraints},
+    )
+
+
+@pytest.mark.parametrize("dull", [SAME_HANDLING_THROUGHOUT, LOOKS_AROUND])
+def test_user_given_a_plan_that_repeats_one_handling_or_only_works_a_device_when_clips_are_written_then_it_is_sent_back(dull):
+    """User Given a plan that pulls the same rope in every beat, or stands turning a dial When clips are written Then it is sent back, because on screen the character never does anything new."""
+    manager = ScriptedLLMManager([{"segments": [_segment(dull)]}, {"segments": [_segment(DIFFERENT_MOVES)]}])
+
+    segments = LLMPromptEngine(mode="llm", manager=manager).segment_story(_nubb_goal(), "brief", 1, "playful")
+
+    assert segments[0]["action"] == DIFFERENT_MOVES
+
+
+def test_user_given_a_second_clip_the_creator_sent_back_when_it_is_written_again_then_the_accepted_clip_stays_and_the_refused_play_never_returns():
+    """User Given an accepted first clip and a second clip sent back with a reason When the episode is written again Then the first beat is untouched, the writer reads the reason, and a second beat that plays the refused moves again is not accepted."""
+    accepted = _segment("Nubb leaps onto the crate and lands hard.")
+    refused = _segment("Nubb hauls the bell across the floor and shoves it into the wall.", "s2")
+    same_moves = _segment("Hauling the heavy bell across the room, Nubb shoves it into the wall.", "s2")
+    fresh = _segment(DIFFERENT_MOVES, "s2")
+    rewritten_first = _segment("Nubb dives under the crate and rolls out.")
+    manager = ScriptedLLMManager(
+        [{"segments": [rewritten_first, same_moves]}, {"segments": [rewritten_first, fresh]}]
+    )
+    goal = _nubb_goal(
+        serial_revision={"segment_number": 2, "notes": "鐘一直沒有變化", "story": [accepted, refused]}
+    )
+
+    segments = LLMPromptEngine(mode="llm", manager=manager).segment_story(goal, "brief", 2, "playful")
+
+    assert segments[0] == accepted
+    assert segments[1]["action"] == DIFFERENT_MOVES
+    assert "鐘一直沒有變化" in str(manager.text_model.requests[0]["messages"])
+
+
+def test_user_given_a_planned_first_clip_when_its_opening_picture_is_prepared_then_the_picture_shows_what_the_clip_starts_from_and_nothing_later():
+    """User Given a first clip whose plan starts beside a bell rope and only later lifts the bell When its opening picture is prepared Then the picture is described from that plan's first instant, not from the general brief and not from the later beats."""
+    planned = {**_segment(DIFFERENT_MOVES), "visual": "Nubb crouches beside a thick bell rope in a stone tower"}
+    written = {
+        "prompt": "Nubb leaps at the rope.", "narration": "",
+        "overall_soundscape": "rope creaks", "non_diegetic_music": "light strings",
+    }
+    plan = ExecutionPlan(goal=_nubb_goal(), workflow_name="long_video", nodes=[])
+    state = RunState(
+        goal={}, metadata={},
+        node_outputs={
+            "idea-brief": {"opening_keyframe_prompt": "Nubb waves on a sunny hill"},
+            "script-plan": {"segments": [planned]},
+        },
+    )
+    node = ExecutionNode("segment-prompt-01", "agent.segment.prepare", inputs={"segment_index": 0})
+    engine = LLMPromptEngine(mode="llm", manager=ScriptedLLMManager([written], repeat_last=True))
+
+    picture = AgentPlanningSkills(prompt_engine=engine).prepare_segment(SkillContext(plan, node, state)).outputs[
+        "opening_keyframe_prompt"
+    ]
+
+    assert "thick bell rope in a stone tower" in picture and "leaps at the bell rope" in picture
+    assert "sunny hill" not in picture and "off its hook" not in picture
