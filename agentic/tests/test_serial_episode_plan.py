@@ -1,9 +1,13 @@
+import pytest
+
 from agentic.runtime.serial_episode_plan import (
+    EpisodeTurnMissing,
     build_ledger_repair_prompt,
     build_serial_episode_outline_prompts,
     episode_route,
     episode_story_text,
     episode_summary,
+    require_episode_turn,
 )
 from agentic.runtime.serial_ledger import MAX_OPEN_THREADS, Thread, render_ledger
 
@@ -122,3 +126,28 @@ def test_user_given_a_series_mid_run_when_the_next_outline_and_a_ledger_repair_a
     )
     assert "卡比撿到鑰匙。" in repair and "山羊" in repair
 
+
+
+TURN_LINES = (
+    "- **想要**：Nubb 想把鐘拿下來\n- **觀眾以為**：他會把繩子拉斷\n"
+    "- **轉折**：Nubb 鼓成氣球，連鐘一起飄起來\n- **留下的改變**：鐘套在他頭上拿不下來\n"
+)
+
+
+def test_user_given_an_outline_that_never_says_what_turns_when_it_is_checked_then_the_missing_part_is_named():
+    """User Given an outline with a goal and an ending but no turn When it is checked Then it is refused naming the missing part, and the same outline with its turn written passes."""
+    without_turn = "\n".join(line for line in TURN_LINES.splitlines() if "轉折" not in line)
+
+    with pytest.raises(EpisodeTurnMissing, match="轉折"):
+        require_episode_turn(f"一、本集一句話\n拿鐘。\n\n二、兩個節拍\n{without_turn}")
+    require_episode_turn(f"一、本集一句話\n拿鐘。\n\n二、兩個節拍\n{TURN_LINES}")
+
+
+def test_user_given_an_outline_the_creator_rejected_with_a_reason_when_the_episode_is_planned_again_then_the_writer_gets_the_refused_outline_and_the_reason():
+    """User Given the creator rejected this episode's previous outline and said why When it is planned again Then the writer sees that outline and the reason."""
+    _, prompt = build_serial_episode_outline_prompts(
+        approved_story=ROUTE_STORY, approved_character="Nubb，苔綠色圓球。", episode_number=2, episode_topic="屋頂上的腳印",
+        rejected_outline="Nubb 在屋頂坐著等小貓。", rejection_notes="整集都在等",
+    )
+
+    assert "Nubb 在屋頂坐著等小貓。" in prompt and "整集都在等" in prompt

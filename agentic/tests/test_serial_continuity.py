@@ -41,6 +41,9 @@ def _write_image(path: Path, content: bytes) -> Path:
     return path
 
 
+TURN_LINES = "想要：打開鎖著的門\n觀眾以為：鑰匙會打開它\n轉折：Kirby 把整扇門吸走\n留下的改變：牆上只剩一個洞\n"
+
+
 def _outline(summary: str, *ledger_lines: str, goal: str = "追著印記去郵局") -> str:
     entries = "\n".join(ledger_lines)
     return (
@@ -206,7 +209,7 @@ class SerialContinuityTests(unittest.TestCase):
 
     def test_user_given_a_good_story_with_a_malformed_ledger_when_the_outline_is_drafted_then_the_story_is_kept_and_only_the_ledger_is_fixed(self) -> None:
         """User Given the model wrote a readable first episode but misspelled a ledger entry or left the ledger out When the outline is drafted Then the creator receives that same story with a valid ledger, not a different rewritten story."""
-        story = "一、本集一句話\nKirby 撿到一把鑰匙。\n\n二、節拍\n1. 開場：Kirby 撿起鑰匙。\n"
+        story = f"一、本集一句話\nKirby 撿到一把鑰匙。\n\n二、節拍\n{TURN_LINES}1. 開場：Kirby 撿起鑰匙。\n"
         misspelled = story + "\n四、線索帳本\n- 出演｜Dede\n- 下集目標｜找鎖\n"
         missing = story
         repaired_ledger = "四、線索帳本\n- 新增 主線｜鑰匙能開哪扇門\n- 下集目標｜找鎖"
@@ -220,9 +223,21 @@ class SerialContinuityTests(unittest.TestCase):
                 self.store.validate_episode_outline(series_id, 1, outline)
                 self.assertIn("1. 開場：Kirby 撿起鑰匙。", outline)
 
+    def test_user_given_a_first_draft_that_never_says_what_turns_when_the_outline_is_drafted_then_the_creator_only_sees_one_that_does(self) -> None:
+        """User Given the model first writes an outline with no turn in it When the outline is drafted Then it is written again and the creator receives the version that says what turns."""
+        flat = _outline("Kirby 走去郵局", "- 新增 主線｜信是寫給誰的")
+        turning = flat.replace("二、節拍\n", f"二、節拍\n{TURN_LINES}")
+        with _workspace_temporary_directory() as temporary:
+            series_id = f"outline-turn-{uuid.uuid4().hex[:8]}"
+            self._approve_series(Path(temporary), series_id)
+
+            outline = self._checked_outline(series_id, flat, turning)
+
+            self.assertEqual(outline.strip(), turning.strip())
+
     def test_user_given_a_ledger_the_model_cannot_fix_when_the_outline_is_drafted_then_it_stops_with_the_reason(self) -> None:
         """User Given a model that keeps writing an invalid ledger When the outline is drafted Then drafting stops with the ledger reason instead of looping or handing over an unchecked outline."""
-        story = "一、本集一句話\nKirby 撿到一把鑰匙。\n\n四、線索帳本\n- 出演｜Dede\n"
+        story = f"一、本集一句話\nKirby 撿到一把鑰匙。\n\n二、節拍\n{TURN_LINES}\n四、線索帳本\n- 出演｜Dede\n"
         with _workspace_temporary_directory() as temporary:
             series_id = f"ledger-stuck-{uuid.uuid4().hex[:8]}"
             self._approve_series(Path(temporary), series_id)

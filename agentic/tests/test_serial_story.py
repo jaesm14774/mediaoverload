@@ -66,3 +66,24 @@ def test_user_given_a_news_inspired_series_with_recent_themes_when_its_prompts_a
     assert all(line in story_user for line in (BRIDGE_MATERIAL.place, BRIDGE_MATERIAL.thing, BRIDGE_MATERIAL.action))
     assert "鏡中星花" in material_user and "鏡中星花" in story_user
 
+
+
+def test_user_given_a_character_with_a_known_ability_when_its_series_is_written_then_the_story_writer_knows_what_it_looks_like_and_can_do():
+    """User Given a chosen character whose library entry lists its look and ability When the story is requested Then the writer receives both, so the story can turn on something only this character can do."""
+    _, prompt = build_serial_story_prompts(
+        "", BRIDGE_MATERIAL, news_mode="random", character_name="Nubb",
+        character_look="a round moss-green creature with two stubby horns",
+        character_ability="puffs up like a balloon and floats",
+    )
+
+    assert "a round moss-green creature with two stubby horns" in prompt
+    assert "puffs up like a balloon and floats" in prompt
+
+
+def test_user_given_reasons_the_creator_wrote_for_turning_earlier_work_down_when_a_new_series_is_written_then_the_writer_reads_them():
+    """User Given the creator recently turned serial work down and said why When a new series is requested Then the writer receives those reasons."""
+    _, prompt = build_serial_story_prompts(
+        "", BRIDGE_MATERIAL, news_mode="random", character_name="Nubb", refusal_notes=["整集都在等"]
+    )
+
+    assert "整集都在等" in prompt
