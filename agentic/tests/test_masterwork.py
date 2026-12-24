@@ -328,8 +328,8 @@ def test_user_given_a_cute_and_sparse_scene_on_open_paper_when_masterwork_runs_t
     assert SPARE_SCENE in provider.payloads[0]["prompt"]
 
 
-def test_user_given_offered_art_directions_when_the_writer_is_briefed_then_it_can_choose_by_how_each_composes(tmp_path):
-    """User Given the directions offered to a run, When the writer is briefed, Then it receives how each one composes and colours, so it can match a direction to each idea."""
+def test_user_given_offered_art_directions_when_the_writer_is_briefed_then_it_can_choose_by_medium_and_colour(tmp_path):
+    """User Given the directions offered to a run, When the writer is briefed, Then it receives the medium and colours of each one, so it can match a direction to each idea and stage the picture itself."""
     payload = payload_for()
     planner, runner, provider = runtime(tmp_path, writer_response(offered(payload)[:4]))
 
@@ -338,7 +338,7 @@ def test_user_given_offered_art_directions_when_the_writer_is_briefed_then_it_ca
     briefing = provider.writer.requests[0]["messages"][-1]["content"]
     for direction in payload["constraints"]["art_directions"]:
         assert direction["id"] in briefing
-        assert direction["composition"] in briefing
+        assert direction["prompt"] in briefing
         assert direction["palette"] in briefing
 
 
@@ -370,13 +370,14 @@ def test_user_given_a_character_without_mouth_or_feet_when_a_scene_names_a_colou
             validate_masterwork(answer(action), **rules)
 
 
-def test_user_given_the_masterwork_art_pool_when_any_direction_is_drawn_then_it_says_how_to_compose_and_colour():
-    """User Given any art direction the strategy can draw, When it is read, Then it carries a medium, a way of composing and a palette."""
+def test_user_given_the_masterwork_art_pool_when_any_direction_is_drawn_then_it_gives_medium_and_colour_and_leaves_the_staging_open():
+    """User Given any art direction the strategy can draw, When it is read, Then it carries a medium and a palette and no fixed composition, so each picture is staged by its own idea."""
     profiles = StyleLibrary("krea2_masterwork").profiles()
 
     assert profiles
     for style_id, profile in profiles.items():
-        assert profile.get("prompt") and profile.get("composition") and profile.get("palette"), style_id
+        assert profile.get("prompt") and profile.get("palette"), style_id
+        assert "composition" not in profile, style_id
 
 
 def test_user_given_no_llm_when_masterwork_runs_then_it_refuses_instead_of_using_a_canned_scene(tmp_path):
