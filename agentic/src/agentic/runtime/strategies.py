@@ -159,6 +159,15 @@ GENERATION_STRATEGIES = {
         writes_own_scene=True,
         own_art_direction=True,
     ),
+    # The characters of the run inside a large real place, at feed size.
+    "grand_scene": GenerationStrategy(
+        "grand_scene",
+        _IMAGE,
+        image_only=True,
+        news_random_inspiration=True,
+        writes_own_scene=True,
+        own_art_direction=True,
+    ),
     # One fixed scene, one page per group member; the pages publish as one set.
     "series_carousel": GenerationStrategy("carousel", _IMAGE, image_only=True),
 }

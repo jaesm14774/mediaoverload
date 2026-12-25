@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
 from agentic.editorial_pacing import fit_speeds_to_minimum_duration
@@ -386,6 +387,17 @@ class AgentPlanningSkills:
             outputs=bundle,
             metrics={"prompt_count": len(bundle["prompt_sets"])},
             logs=["Wrote one shared world with a moment and a spot per cast member."],
+        )
+
+    def write_grand_scene(self, context: SkillContext) -> SkillResult:
+        bundle = self.prompt_engine.build_grand_scene(
+            context.plan.goal, int(context.node.inputs["take_count"]), today=date.today()
+        )
+        return SkillResult(
+            status="success",
+            outputs=bundle,
+            metrics={"prompt_count": len(bundle["prompt_sets"])},
+            logs=[f"Wrote {len(bundle['prompt_sets'])} places around one idea: {bundle['concept']}"],
         )
 
     def write_masterwork(self, context: SkillContext) -> SkillResult:
@@ -1719,6 +1731,7 @@ def register_agent_primitive_skills(
     skill_registry.register("agent.sticker.motion_prompt", planning.build_sticker_motion_prompt, "Build an animated sticker motion prompt")
     skill_registry.register("agent.series.prompt_set", planning.build_series_prompt_set, "Write one fixed series scene and fill it per cast member")
     skill_registry.register("agent.masterwork.write", planning.write_masterwork, "Write several compositions of one large still")
+    skill_registry.register("agent.grand_scene.write", planning.write_grand_scene, "Write large real places for the characters of the run")
     skill_registry.register("agent.story_card.write", planning.write_story_card, "Write a dedicated story-card article")
     skill_registry.register("media.ensure_workflow", media.ensure_workflow, "Check workflow assets for any agent step")
     skill_registry.register("media.image.refine", media.refine_image, "Refine an image as an agent media primitive")

@@ -211,21 +211,22 @@ def _resolve_publish_prompt(
                 ),
                 "series_carousel",
             )
-        masterwork = node_outputs.get("masterwork-write")
-        if isinstance(masterwork, dict):
-            takes = "\n".join(
-                f"Picture {index}: {take['scene']}" for index, take in enumerate(masterwork["prompt_sets"], start=1)
-            )
-            return (
-                "\n".join(
-                    [
-                        f"Idea: {masterwork['concept']}",
-                        takes,
-                        "Write publish copy about these illustrations, claiming only what the pictures and attached images show.",
-                    ]
-                ),
-                "masterwork",
-            )
+        for kind in ("masterwork", "grand_scene"):
+            still_set = node_outputs.get(f"{kind.replace('_', '-')}-write")
+            if isinstance(still_set, dict):
+                takes = "\n".join(
+                    f"Picture {index}: {take['scene']}" for index, take in enumerate(still_set["prompt_sets"], start=1)
+                )
+                return (
+                    "\n".join(
+                        [
+                            f"Idea: {still_set['concept']}",
+                            takes,
+                            "Write publish copy about these illustrations, claiming only what the pictures and attached images show.",
+                        ]
+                    ),
+                    kind,
+                )
         fusion = node_outputs.get("fusion-story")
         if isinstance(fusion, dict):
             news = fusion.get("news_context") or {}

@@ -46,6 +46,16 @@ def banned_words(lacks: tuple[str, ...]) -> str:
     return ", ".join(dict.fromkeys(shown))
 
 
+def body_rules(lacking_by_name: dict[str, tuple[str, ...]]) -> str:
+    """The writer-facing rule for a cast where each character lacks its own parts."""
+    return " ".join(
+        f"{name} has no {' and no '.join(lacks)}: never write an action, expression, or sound for {name} that needs "
+        f"one, not even to deny it. A video model draws the missing part for any of these words, so never use them for "
+        f"{name} (* stands for any ending): {banned_words(lacks)}."
+        for name, lacks in lacking_by_name.items()
+    )
+
+
 # The character reference alone does not stop a video model: the 12-16 loops gave Kracko and Bandana Waddle Dee
 # teeth with "no mouth" inside the reference, and a 12-18 lab loop drew a short line under Kracko's eye even
 # though its prompt said "absolutely NO mouth". So every prompt that names the character says it once more,

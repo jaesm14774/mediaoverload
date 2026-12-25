@@ -176,6 +176,19 @@ def names_character(name: str, text: str) -> bool:
     return re.search(rf"\b{re.escape(name)}\b", text, re.IGNORECASE) is not None
 
 
+def sentences_only_about(name: str, others: Sequence[str], text: str) -> str:
+    """The sentences that name this character and none of the others.
+
+    Kirby beside a mouthless Waddle Dee may still inhale; before 2026-12-22 the partner's missing mouth took
+    Kirby's own ability out of every pair story.
+    """
+    return " ".join(
+        sentence
+        for sentence in re.split(r"(?<=[.!?;])\s+", text)
+        if names_character(name, sentence) and not any(names_character(other, sentence) for other in others)
+    )
+
+
 def _clean(value: Any) -> str:
     return " ".join(str(value or "").split())
 

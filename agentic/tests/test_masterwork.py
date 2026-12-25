@@ -22,7 +22,7 @@ from agentic.assets.registry import AssetRegistry
 from agentic.runtime.creativity import RetryPolicy
 from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.planner import TaskPlanner
-from agentic.runtime.prompt_tasks.masterwork import validate_masterwork
+from agentic.runtime.prompt_tasks.masterwork import validate_takes
 from agentic.runtime.registry import SkillRegistry, ToolRegistry
 from agentic.runtime.runner import WorkflowRunner
 from agentic.skills.agent_primitives import register_agent_primitive_skills
@@ -356,18 +356,18 @@ def test_user_given_a_tall_canvas_when_the_writer_is_briefed_then_it_knows_the_s
 
 def test_user_given_a_character_without_mouth_or_feet_when_a_scene_names_a_colour_or_place_then_only_real_actions_are_refused():
     """User Given a character without a mouth or feet, When a scene mentions a yellow light or a walkway, Then it is accepted, and it is still refused when the character yells or walks."""
-    rules = {"character": "Kirby", "take_count": 4, "lacks": ("mouth", "feet"), "offered": ("a", "b", "c", "d")}
+    rules = {"characters": ("Kirby",), "take_count": 4, "lacks": {"Kirby": ("mouth", "feet")}, "offered": ("a", "b", "c", "d"), "min_scene_words": 55}
 
     def answer(extra):
         scenes = [scene.replace("at the foot of", "below") for scene in SCENES]
         return writer_response(list("abcd"), scenes=[f"{scenes[0]} {extra}", *scenes[1:]])
 
-    accepted = validate_masterwork(answer("A yellow glow lies along the stone walkway."), **rules)
+    accepted = validate_takes(answer("A yellow glow lies along the stone walkway."), **rules)
 
     assert len(accepted["takes"]) == 4
     for action in ("It yells into the wind.", "It walks up the stair."):
         with pytest.raises(ValueError, match="the character has no"):
-            validate_masterwork(answer(action), **rules)
+            validate_takes(answer(action), **rules)
 
 
 def test_user_given_the_masterwork_art_pool_when_any_direction_is_drawn_then_it_gives_medium_and_colour_and_leaves_the_staging_open():
