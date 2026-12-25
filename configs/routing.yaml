@@ -23,6 +23,7 @@ routing:
     - series_carousel
     - game_sprite
     - masterwork
+    - grand_scene
 
   # Image-conditioned routes use a human-reviewed image gate before video
   # render. Pure T2V routes remain prompt-only. Ref2VA may bind several
@@ -63,6 +64,9 @@ routing:
         - krea2_turbo
     # Large phone-format stills, drawn in one pass at their final size.
     masterwork:
+      image_workflow_name:
+        - krea2_turbo
+    grand_scene:
       image_workflow_name:
         - krea2_turbo
     text2img:
@@ -146,6 +150,13 @@ routing:
       review_selection_limit:
         min: 1
         max: 4
+    grand_scene:
+      image_count:
+        min: 2
+        max: 2
+      review_selection_limit:
+        min: 1
+        max: 2
     story_card:
       image_count:
         min: 1
@@ -382,6 +393,8 @@ routing:
         image_workflow_name: "Required text-to-image stage that renders one small vignette per page of the resolved selected character beside that page's own object or action; Pillow dissolves each into cream paper and sets the exact text."
       masterwork:
         image_workflow_name: "Required text-to-image stage that draws each take once at the final size of the large 4:5, 9:16 or 1:2 canvas; the pictures are final stills, never video conditioning."
+      grand_scene:
+        image_workflow_name: "Required text-to-image stage that draws each place once at 1440x1800; the pictures are final stills, never video conditioning."
       series_carousel:
         image_workflow_name: "Required text-to-image stage that renders one page per cast member from one fixed scene with a single seed; only the character differs between pages, so the pages read as one set."
       text2img:
@@ -503,6 +516,14 @@ routing:
         hard_rules:
           - "畫布固定為角色設定中的大尺寸 4:5、9:16 或 1:2，不使用影片畫布；畫面方向只從 configs/styles/krea2_masterwork.yaml 抽。"
           - "四張各用不同的畫面方向與點子；寫手輸出的方向重複、有一張沒寫到主題、場景太短或重複、用品質口號或否定句時直接失敗，不使用寫死的場景。"
+      grand_scene:
+        summary: "大場景靜態圖（1440x1800，社群動態尺寸）：這次抽到的一位或兩位角色，在新聞或題材帶到的真實地方做一件小小的事，畫風隨機，整張寫成一段連貫的描述、一次畫完，不放大；不產生影片。"
+        best_for:
+          - "需求是角色身在細節豐富的風景、節慶或街景裡，而且場景本身和角色一樣重要。"
+        avoid_when:
+          - "需求是角色特寫、手機桌布、表情貼圖、故事字卡或任何影片。"
+        hard_rules:
+          - "沒寫到選中的角色或主題、場景太短或重複、用品質口號或否定句時直接失敗，不使用寫死的場景。"
       series_carousel:
         summary: "固定模板系列輪播：LLM 只寫一次場景（鏡頭、道具位置、角色位置與大小都寫死，角色處留一個 {character} 空格），同一個種子畫出同一個群組的多位角色，每頁只有角色不同，看起來就是一整套。不產生影片。"
         best_for:
@@ -668,6 +689,7 @@ routing:
       - "若需求只有單鏡頭動態或展示型 motion，沒有長篇敘事，優先選 text2video。"
       - "若使用者描述保留原圖、原構圖、原角色，只做修圖或風格微調，優先選 text2image2image。"
       - "若需求明確要求超高品質大圖、手機桌布或收藏級靜態圖，且不需要影片，優先選 masterwork。"
+      - "若需求是角色身在細節豐富的大場景、風景或節慶街景，且不需要影片，優先選 grand_scene。"
       - "若需求重點是單張高品質畫面、角色立繪、封面、海報、概念圖，優先選 text2img。"
     workflow_preferences:
       krea2_turbo:

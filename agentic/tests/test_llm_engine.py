@@ -288,16 +288,24 @@ class LLMEngineTests(unittest.TestCase):
         """User Given a story-card run whose news only seeded an invented story When the post caption is requested Then the caption writer is told to call it a story and never a real account, while a video run is told nothing of the kind."""
         reply = '{"caption":"一則小故事","hashtags":"#story","platform_captions":{"facebook":"一則小故事"}}'
 
-        def sent_prompt(media_type: str) -> str:
+        def sent_prompt(strategy: str) -> str:
             manager = ScriptedLLMManager([reply])
+            # Publishing is its own goal; only the strategy's name says which run the media came from.
             LLMPromptEngine(mode="llm", manager=manager).prepare_publish_caption(
-                GoalRequest(prompt="publish", media_type=media_type, style="anime"),
+                GoalRequest(
+                    prompt="publish",
+                    media_type="publish_review",
+                    style="anime",
+                    constraints={"source_generation_type": strategy, "news_grounding_required": True},
+                ),
                 prefix="", hashtags=["story"], platforms=["facebook"], media_paths=["C:\\card.png"],
             )
             return json.dumps(manager.text_model.requests[0]["messages"], ensure_ascii=False)
 
         self.assertIn("虛構故事", sent_prompt("story_card"))
-        self.assertNotIn("虛構故事", sent_prompt("video"))
+        self.assertIn("News grounding required: False", sent_prompt("story_card"))
+        self.assertNotIn("虛構故事", sent_prompt("native_h3_story"))
+        self.assertIn("News grounding required: True", sent_prompt("native_h3_story"))
 
     def test_prepare_publish_caption_rejects_array_hashtags(self) -> None:
         engine = LLMPromptEngine(

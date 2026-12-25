@@ -8,12 +8,12 @@ from typing import Any
 from agentic.runtime.pair_interaction import pair_interaction_craft
 from agentic.runtime.news_themes import season_theme_clause
 from agentic.runtime.model_backends import scoped_model_sequence
-from agentic.native_h3_plays import ABILITY_RULE, ABILITY_TURN, StoryPlay, names_character, story_play, validate_story_play
+from agentic.native_h3_plays import ABILITY_RULE, ABILITY_TURN, StoryPlay, sentences_only_about, story_play, validate_story_play
 from agentic.runtime.reference_video import (
     format_reference_video_directive,
     reference_keyframe_paths,
 )
-from agentic.character_anatomy import banned_words, missing_features
+from agentic.character_anatomy import body_rules, missing_features
 from agentic.video_directing import LOOP_MOTION_DIRECTION, VIDEO_MOTION_DIRECTION
 from agentic.runtime.prompting import LONG_VIDEO_SYSTEM_PROMPT, STORY_VIDEO_SYSTEM_PROMPT
 from agentic.storyboard import merge_native_h3_storyboard
@@ -93,23 +93,10 @@ def validate_native_h3_story(
         for feature in features:
             able = [other for other in cast if feature not in lacks.get(other, ())]
             reject_missing_features(
-                {where: _sentences_only_about(name, able, text) for where, text in written.items()} if able else written,
+                {where: sentences_only_about(name, able, text) for where, text in written.items()} if able else written,
                 (feature,),
             )
     return payload
-
-
-def _sentences_only_about(name: str, others: list[str], text: str) -> str:
-    """The sentences that name this character and none of the others.
-
-    Kirby beside a mouthless Waddle Dee may still inhale; before 2026-12-22 the partner's missing mouth took
-    Kirby's own ability out of every pair story.
-    """
-    return " ".join(
-        sentence
-        for sentence in re.split(r"(?<=[.!?;])\s+", text)
-        if names_character(name, sentence) and not any(names_character(other, sentence) for other in others)
-    )
 
 
 @scoped_model_sequence
@@ -229,12 +216,7 @@ def generate_native_h3_storyboard(
         lacks = missing_features(str(profile.get("role_description") or ""))
         if profile_name and lacks:
             lacking_by_name.setdefault(profile_name, lacks)
-    body_rule = " ".join(
-        f"{name} has no {' and no '.join(lacks)}: never write an action, expression, or sound for {name} that needs "
-        f"one, not even to deny it. A video model draws the missing part for any of these words, so never use them for "
-        f"{name} (* stands for any ending): {banned_words(lacks)}."
-        for name, lacks in lacking_by_name.items()
-    )
+    body_rule = body_rules(lacking_by_name)
     subject_reference = "; ".join(
         part for part in (", ".join(character_names), canonical_identity) if part
     )

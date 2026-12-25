@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import replace
 from typing import Any
 from agentic.runtime.contracts import GoalRequest
 from agentic.runtime.post_strategy import resolve_post_strategy
@@ -127,6 +128,12 @@ def prepare_publish_caption(
         tag if tag.startswith("#") else f"#{tag}" for tag in hashtags if tag
     ]
     character = str(goal.constraints.get("character", "") or "").strip()
+    # Publishing runs as its own goal, so its media type never names the strategy that made the media.
+    strategy = goal.constraints.get("source_generation_type")
+    if strategy == "grand_scene":
+        # The news only led to a place; the pictures need not show the event, so the post must not name it.
+        goal = replace(goal, constraints={**goal.constraints, "news_context": {}, "news_grounding_required": False})
+        review_notes = review_notes or "say what the character is living through in these places"
     manager = client.require_manager()
     post_strategy = resolve_post_strategy(goal, media_paths)
 
@@ -136,7 +143,7 @@ def prepare_publish_caption(
     # A story card is invented; the news only seeded it, so the caption must not report the event.
     news_grounding_required = bool(
         goal.constraints.get("news_grounding_required", False)
-    ) and goal.media_type != "story_card"
+    ) and strategy != "story_card"
     news_trace_contract = str(
         goal.constraints.get(
             "news_trace_contract",
@@ -183,7 +190,7 @@ def prepare_publish_caption(
                     "(虛構故事), never present it as a real person's account, a reader submission or a "
                     "report of the news event."
                 ]
-                if goal.media_type == "story_card"
+                if strategy == "story_card"
                 else []
             ),
         ]

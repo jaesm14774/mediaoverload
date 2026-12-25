@@ -121,6 +121,18 @@ generation:
           width: 1440
           height: 2880
     art_pool: krea2_masterwork
+  # The characters of the run inside a large real place, drawn once at the largest size the feed keeps.
+  grand_scene:
+    canvas:
+      mode: fixed
+      fixed: feed_portrait
+      profiles:
+        feed_portrait:
+          aspect_ratio: "4:5"
+          width: 1440
+          height: 1800
+    # The same styles every other strategy draws from; each picture gets one at random.
+    art_pool: krea2
   # Longvideo stories are generated from the current brief/news context. A
   # static meadow preset here silently replaced unrelated news prompts.
   native_h3_story:
@@ -215,15 +227,16 @@ generation:
     # serial_video: 1
     text2img: 0.8
     # text2image2video: 0.5
-    native_h3_story: 0.7
-    native_h3_fl2va_story: 0.1
-    native_h3_loop_story: 2
-    native_h3_l2va_story: 0.1
+    native_h3_story: 0.3
+    native_h3_fl2va_story: 0.3
+    native_h3_loop_story: 1
+    native_h3_l2va_story: 0.3
     # native_h3_ref2va: 0.1
     sticker_pack: 1
     story_card: 0.6
     series_carousel: 1
     masterwork: 2
+    grand_scene: 1
     game_sprite: 1
     news_fusion_story: 1
     real_world_intruder: 1.5

@@ -239,7 +239,9 @@ def build_goal_payload_from_character_config(
     art_directions: list[dict] = []
     if GENERATION_STRATEGIES[config_generation_type].own_art_direction:
         recipe = dict(generation.get(config_generation_type) or {})
-        art = resolve_art_recipe(recipe, rng=creative_rng)
+        # One style per picture leaves a grand scene's styles to the draw, not to the writer's favourites.
+        choice = {"offered": int(routing["count_plan"]["image_count"])} if config_generation_type == "grand_scene" else {}
+        art = resolve_art_recipe(recipe, rng=creative_rng, **choice)
         canvas_profile = still_canvas_profile = art["canvas"]
         art_directions = art["art_directions"]
         # The writer stages each picture in its own direction, so the run has no single style.

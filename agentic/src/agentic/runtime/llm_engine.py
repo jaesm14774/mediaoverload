@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Callable
 from agentic.runtime.contracts import GoalRequest
 from agentic.runtime.prompt_requests import GenerationRoutingRequest
@@ -10,6 +11,7 @@ from agentic.runtime.prompt_tasks import (
     native_h3,
     scenes,
     graphics,
+    grand_scene,
     masterwork,
     story_cards,
     publishing,
@@ -258,6 +260,9 @@ class LLMPromptEngine:
         self, goal: GoalRequest, members: list[dict[str, Any]]
     ) -> dict[str, Any]:
         return graphics.build_series_template(self.client, goal, members)
+
+    def build_grand_scene(self, goal: GoalRequest, take_count: int, *, today: date) -> dict[str, Any]:
+        return grand_scene.build_grand_scene(self.client, goal, take_count, today)
 
     def build_masterwork(self, goal: GoalRequest, take_count: int) -> dict[str, Any]:
         return masterwork.build_masterwork(self.client, goal, take_count)

@@ -471,8 +471,10 @@ def build_series_carousel(context: PlanningContext, goal: GoalRequest) -> Execut
     )
 
 
-def build_masterwork(context: PlanningContext, goal: GoalRequest) -> ExecutionPlan:
-    """One idea, several compositions, each rendered once at the large still canvas."""
+def build_still_set(context: PlanningContext, goal: GoalRequest) -> ExecutionPlan:
+    """One idea written as a set of stills, each rendered once at the strategy's own canvas."""
+    kind = goal.media_type
+    slug = kind.replace("_", "-")
     image_manifest = context.manifest_from_goal_constraints(
         goal,
         "krea2_turbo",
@@ -483,32 +485,32 @@ def build_masterwork(context: PlanningContext, goal: GoalRequest) -> ExecutionPl
     take_count = context.constraint_int(goal, "image_count", 4)
     nodes = [
         ExecutionNode(
-            node_id="masterwork-write",
-            skill_name="agent.masterwork.write",
+            node_id=f"{slug}-write",
+            skill_name=f"agent.{kind}.write",
             inputs={"take_count": take_count},
-            tags=["creative", "masterwork"],
+            tags=["creative", kind],
             stage="prompting",
         ),
         ExecutionNode(
             node_id="image-asset-check",
             skill_name="image.ensure_workflow",
             inputs={"workflow_name": image_manifest.name},
-            depends_on=["masterwork-write"],
-            tags=["assets", "masterwork"],
+            depends_on=[f"{slug}-write"],
+            tags=["assets", kind],
             stage="assets",
         ),
         ExecutionNode(
-            node_id="render-masterwork",
+            node_id=f"render-{slug}",
             skill_name="media.image.render_batch",
             inputs={
                 "workflow_name": image_manifest.name,
                 "width": width,
                 "height": height,
                 "images_per_prompt": 1,
-                "suffix": "masterwork",
+                "suffix": kind,
             },
-            depends_on=["masterwork-write", "image-asset-check"],
-            tags=["render", "masterwork"],
+            depends_on=[f"{slug}-write", "image-asset-check"],
+            tags=["render", kind],
             stage="render",
         ),
     ]
@@ -524,5 +526,5 @@ def build_masterwork(context: PlanningContext, goal: GoalRequest) -> ExecutionPl
             "height": height,
             "take_count": take_count,
         },
-        description=f"Masterwork stills composed at {width}x{height} for goal '{goal.prompt}'",
+        description=f"{kind} stills composed at {width}x{height} for goal '{goal.prompt}'",
     )

@@ -56,15 +56,17 @@ def resolve_creative_profile(
 ART_DIRECTIONS_OFFERED = 6
 
 
-def resolve_art_recipe(recipe: dict[str, Any], *, rng: random.Random | None = None) -> dict[str, Any]:
+def resolve_art_recipe(
+    recipe: dict[str, Any], *, offered: int = ART_DIRECTIONS_OFFERED, rng: random.Random | None = None
+) -> dict[str, Any]:
     """Resolve a strategy's own canvas and the art directions this run may use."""
     canvas = _resolve_canvas(dict(recipe.get("canvas") or {}), rng=rng, kind="canvas")
     pool = str(recipe.get("art_pool") or "").strip()
     if not pool:
         raise ValueError("art_pool is required: the name of a file in configs/styles")
     profiles = StyleLibrary(pool).profiles()
-    offered = (rng or random.Random()).sample(list(profiles), min(ART_DIRECTIONS_OFFERED, len(profiles)))
-    return {"canvas": canvas, "art_directions": [{"id": style_id, **profiles[style_id]} for style_id in offered]}
+    drawn = (rng or random.Random()).sample(list(profiles), min(offered, len(profiles)))
+    return {"canvas": canvas, "art_directions": [{"id": style_id, **profiles[style_id]} for style_id in drawn]}
 
 
 def _resolve_canvas(
