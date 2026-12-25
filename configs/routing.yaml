@@ -507,7 +507,7 @@ routing:
           - "Use serial story and episode planning, accepted assets for continuity, per-segment review, and publication approval."
           - "Do not add episode numbers or topic headings to public captions."
       masterwork:
-        summary: "超高品質的手機直式靜態圖（4:5、9:16 或 1:2）：LLM 先定出大家一聽到題材就想到的東西，讓它在每一張都最亮最清楚，用一個光源、少量顏色和大片安靜的區域，寫成四個不同畫面方向的場景，直接以成品尺寸作畫；不產生影片。"
+        summary: "超高品質的手機直式靜態圖（4:5、9:16 或 1:2）：LLM 先定出大家一聽到題材就想到的東西，讓角色用自己的能力把它變成一個撐滿直幅的巨大形狀，寫成四個不同畫面方向的場景，直接以成品尺寸作畫；不產生影片。"
         best_for:
           - "需求是超高品質、高畫質大圖、手機桌布或收藏級插畫。"
           - "重點是畫面本身的完成度，而不是貼圖或劇情文字。"

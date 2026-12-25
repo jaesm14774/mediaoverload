@@ -342,6 +342,29 @@ def test_user_given_offered_art_directions_when_the_writer_is_briefed_then_it_ca
         assert direction["palette"] in briefing
 
 
+@pytest.mark.parametrize(
+    "ability",
+    ["Inhales things and spits them back out as star projectiles.", ""],
+    ids=["card-with-ability", "card-without-ability"],
+)
+def test_user_given_a_character_card_when_masterwork_runs_then_the_writer_gets_its_look_and_what_it_can_do(tmp_path, ability):
+    """User Given a character card, with or without an ability, When masterwork runs, Then the writer is told how the character looks and whatever it can do, and the set is drawn either way."""
+    payload = payload_for(news_context=dict(NEWS))
+    profile = payload["constraints"]["subject_context"]["subjects"][0]["profile"]
+    profile.update(role_description="Kirby is a small pink spherical creature.", ability=ability)
+    planner, runner, provider = runtime(tmp_path, writer_response(offered(payload)[:4]))
+
+    result = runner.run(planned(planner, payload))
+
+    assert result.status == "success", result.to_dict()
+    briefing = provider.writer.requests[0]["messages"][-1]["content"]
+    assert "small pink spherical creature" in briefing
+    assert NEWS["title"] in briefing
+    assert ability in briefing
+    assert ("can do" in briefing) is bool(ability)
+    assert len(provider.payloads) == 4
+
+
 @pytest.mark.parametrize("draw", [3, 4, 5, 6])
 def test_user_given_a_tall_canvas_when_the_writer_is_briefed_then_it_knows_the_shape_it_has_to_fill(tmp_path, draw):
     """User Given the canvas drawn for a run, When the writer is briefed, Then it is told that shape, so the picture is composed for its full height instead of leaving part of it empty by accident."""

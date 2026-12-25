@@ -18,6 +18,7 @@ from agentic.runtime.prompt_tasks.news_fusion import (
 )
 from agentic.runtime.prompting import (
     include_role_description,
+    selected_ability,
     selected_role_description,
     texts_are_alike,
     visual_style_profile_direction,
@@ -35,11 +36,11 @@ _EXCLUSION = re.compile(r"(?:^|[.!?;]\s+)(?:no|without|never|avoid|do not|don't)
 
 SYSTEM_PROMPT = (
     "You are the art director of a collector's poster series: pictures that stop a thumb mid-scroll and stay on a phone "
-    "as its wallpaper for a year. Every picture is one moment that light makes unforgettable: a single source decides "
-    "what glows and what rests in shadow, a few colours hold the whole picture together, and a large quiet area gives "
-    "the one thing it is about room to shine. Awe comes from that light, from how near or far the viewer stands, and "
-    "from stillness. A picture nobody can connect to its subject goes in the bin. The character stays itself, instantly "
-    "recognisable, shaped by the same light and touched by the same marks as the world around it."
+    "as its wallpaper for a year. Every picture is one great shape that fills the whole tall frame, born where the "
+    "character's own ability, body or nature takes hold of the thing the picture is about and throws it to an "
+    "impossible scale. The character is the star: big, mid-action in the thick of it, instantly recognisable, in the "
+    "same light and the same brush marks as the world around it. A picture nobody can connect to its subject goes in "
+    "the bin."
 )
 
 
@@ -236,6 +237,7 @@ def write_takes(
 
 def build_masterwork(client: PromptClient, goal: GoalRequest, take_count: int) -> dict[str, Any]:
     character = cast_of(goal)[0]
+    ability = selected_ability(goal)
     width, height, ratio = (goal.constraints.get(f"canvas_{key}") for key in ("width", "height", "aspect_ratio"))
     return write_takes(
         client,
@@ -245,44 +247,33 @@ def build_masterwork(client: PromptClient, goal: GoalRequest, take_count: int) -
         system_prompt=SYSTEM_PROMPT,
         min_scene_words=MIN_SCENE_WORDS,
         rules=(
+            f"What {character} can do, from its card: {ability}" if ability else "",
             "subject: the plain name, three words at most, of the one thing people in Taiwan picture at once when they hear "
             "the brief or the news. A festival or a day of the year stands for its own food, object or custom, never for the "
             "weather or the date. News about people, an organisation or numbers stands for the object, food or place in it.",
-            "Every take is a picture of that subject, and a stranger recognises it before anything else: it is the brightest, "
-            "clearest thing in the picture, whatever its size. It is shown the way "
-            "people meet it in life, together with what it is always served, kept, worn or used with, and large enough to "
-            "be named at a glance on a phone. It keeps its true shape and its true colours; the palette of the direction "
-            "goes to the light, the ground and the surroundings. Sky, weather and landscape are only its setting.",
-            "One picture, one light, and it belongs to the subject: the light comes from it, passes through it or gathers "
-            "into its reflection. When the subject cannot plausibly carry light, the light falls on it from a source beyond "
-            "the frame. It shapes the character with a lit side and a shaded side, and everything far from it sinks into "
-            "shadow or soft tone. Two or three colours carry the whole picture. "
-            "A large part of the picture stays calm and unbroken, the detail gathers in one place, and that place sits off "
-            "the centre line or is cut by the frame.",
-            "The character does with the subject what people really do with it, or what this character's own nature makes of "
-            "it: a different deed in every take, with the ability it is famous for in one take at most. A still moment counts "
-            "as much as a busy one. Where the two are alike in colour or shape, the light, the ground or a clear gap sets "
-            "the character apart.",
+            f"The great shape is the picture: what {character}'s ability, body or nature does to the subject, at an "
+            "impossible size, filling the tall frame. It is built from real stuff you can draw, taken from what the ability "
+            "makes and from what the subject is, holds or gives off, and the subject is part of it. The rest of the picture "
+            "stays calm and open in one or two tones.",
+            f"Light comes from the subject or from the change the ability makes. It falls on {character}, the shape and the "
+            "subject alike, and the distance falls away into shadow or bare paper.",
+            "A stranger names the subject at once: it appears whole at least once, in its true shape and colours, with what "
+            f"it is always served, kept, worn or used with. The subject and {character} keep their own colours; the palette "
+            "of the direction goes to the light and the rest.",
+            f"{character} is big, a third of the frame's width or more, in the thick of the action, its whole body thrown "
+            "into the move that makes the shape, so the deed reads without any facial expression. Its face is seen in every take. "
+            "Where it is close in colour to the shape, a clear gap or a bright edge sets it apart.",
             "concept: one English sentence naming what the set is about.",
-            f"takes: exactly {take_count}, unrelated visual ideas about that subject, each staged in a different art "
-            "direction from the list. No two share the viewer's distance, the viewer's height or where the light comes "
-            "from: at least one is an extreme close-up and at least one shows the character tiny in a wide "
-            "quiet space. Its face is seen in all takes but one.",
-            "An extreme close-up is so near that only part of the character's face fits in the picture, cut by the edges, "
-            "with the subject touching that face or seen in it, and one side lost in shadow. Its scene opens by saying so "
-            "and describes only what fits inside that crop.",
+            f"takes: exactly {take_count}, each staged in a different art direction from the list. They differ in what "
+            f"{character} does, in the stuff the shape is built from and in what kind of shape it is.",
             "direction: the id of the art direction that suits this take's idea best.",
-            "idea: one English sentence naming the moment, where its light comes from, and what makes someone who knows "
-            "this character catch their breath.",
+            f"idea: one English sentence naming what {character} does and what great shape that makes out of the subject.",
             f"scene: 70 to 120 English words describing one frozen instant, naming {character} once. Write in concrete "
-            "nouns a painter can draw at once, each with its kind, material and colour; a force is shown as the real thing "
-            "it moves, never as energy or power. In every take but the close-up, in this order: where the light comes from, what it turns bright and what it "
-            "leaves dark, with the few colours of the picture by name, and where the calm area lies; then where the viewer "
-            "stands; then the character, its size and the single spot of the frame its body takes, the side it is seen "
-            "from, which side of it the light catches and what it is doing; then the subject, called by its name "
-            "and described by shape, colour, surface and what it comes in, so that a painter who never heard of it draws it "
-            "right, with the small details that reward a close look; last, what else that one place holds, near to the eye "
-            "or far off for scale.",
+            "nouns a painter can draw at once, each with its kind, material and colour; a force is shown as the real things "
+            "it moves, never as energy or power. In this order: the great shape, what it is made of and how it fills the "
+            "frame; then the subject, called by its name, with its shape, colour and surface and how the shape "
+            f"holds it; then {character}, the single spot it takes, its size, which way it faces and how its body makes the "
+            "shape; last, the light, the colours by name and the open space.",
             f"Canvas: {width}x{height}, a tall {ratio} phone picture; compose for its whole height.",
             "Every sentence says what is visible. Exclusions are rejected: no sentence may start with No, Without, Never, "
             "Avoid or Do not. Signs, screens and banners appear as abstract shapes. Quality slogans (masterpiece, best "

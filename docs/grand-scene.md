@@ -2,7 +2,7 @@
 
 獨立的靜態圖策略：這次抽到的一位或兩位角色，在一個真實、很大、很豐富的地方做一件小小的事。每次從一則新聞或一個題材找出地方，取兩個不同的位置，各畫一張，以社群動態的尺寸一次畫完。不產生影片。
 
-和 [masterwork](masterwork.md) 的差別：masterwork 是一樣東西、一個光源、一大片安靜；grand scene 是一個可以走進去的地方，層層疊疊，越看越多。
+和 [masterwork](masterwork.md) 的差別：masterwork 是角色用能力把題材變成一個撐滿直幅的巨大形狀，其餘留空；grand scene 是一個可以走進去的地方，層層疊疊，越看越多。
 
 ```powershell
 python run_media_interface.py --character kirby --generation-type grand_scene --prompt "聖誕夜的火車站" --no-publish --no-review
