@@ -2,6 +2,9 @@
 # to this strategy alone: krea2.yaml, the pool every other strategy draws from, shares none of them. A run offers
 # a random subset and each take uses a different one. Definitions live in catalog.json.
 enabled:
+- colour_ink_flourish
+- ink_gesture_blank_paper
+- splash_ink_surge
 - grainy_dusk_vista
 - silhouette_double_exposure
 - black_ground_element_rush
