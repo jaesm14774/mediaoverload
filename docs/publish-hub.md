@@ -16,7 +16,7 @@ MCP 端點是 Worker 的 `/mcp`。
 
 - `find_groups`：用講的字找社團；沒有名稱包含這些字時回整份清單，讓助理依意思挑。
 - `refresh_groups`：剛加入新社團時，請電腦重讀。
-- `create_upload`、`list_upload`：拿一個 24 小時有效的上傳連結。手機開網頁選檔，或直接 `PUT` 檔案；單檔上限 100 MB，一則最多 10 個檔案。
+- `create_upload`、`list_upload`：拿一個 24 小時有效的上傳連結。手機開網頁選檔，或直接 `PUT` 檔案；單檔上限 100 MB，一則最多 10 個檔案。雲端素材 30 天後自動刪除（`lifecycle.json`）；貼文紀錄保留。排超過 30 天還沒發的貼文會因素材消失而回報 `interrupted`。
 - `create_post`：排一則貼文。目標是 `facebook_profile`、`facebook`（粉專）、`instagram_graph`、`threads`、`twitter`、`youtube`、`fbgroup:<社團 id>`。未知目標、不在清單的社團、沒有素材或沒文案會當場拒絕。
 - `post_status`：每個目標的結果與貼文網址，以及電腦上次報到時間。
 

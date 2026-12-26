@@ -18,7 +18,7 @@ npx --prefix cloudflare/publish-hub wrangler login
 .\agentic\.venv\Scripts\python.exe scripts\deploy_publish_hub.py
 ```
 
-部署腳本會建表、部署、產生兩把密鑰並寫進 `media_overload.env`（`PUBLISH_HUB_URL`、`PUBLISH_HUB_RUNNER_KEY`、
+部署腳本會建表、套用素材 30 天刪除規則、部署、產生兩把密鑰並寫進 `media_overload.env`（`PUBLISH_HUB_URL`、`PUBLISH_HUB_RUNNER_KEY`、
 `PUBLISH_HUB_OWNER_PASSWORD`），最後印出連接器網址。帳號第一次使用 Workers 時，需先在 Cloudflare 後台註冊 `workers.dev` 子網域。
 
 ## 把助理接上

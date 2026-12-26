@@ -56,6 +56,7 @@ def main() -> None:
         set_env_value(env_file, env_name, values[name])
 
     wrangler("d1", "execute", "publish-hub", "--remote", "--yes", "--file", "schema.sql")
+    wrangler("r2", "bucket", "lifecycle", "set", "publish-hub-media", "--file", "lifecycle.json", "--force")
     with tempfile.TemporaryDirectory() as folder:
         report = Path(folder) / "deploy.ndjson"
         wrangler("deploy", env={"WRANGLER_OUTPUT_FILE_PATH": str(report)})
