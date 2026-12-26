@@ -253,7 +253,7 @@ def _resolve_publish_prompt(
                         f"News that inspired it: {news.get('title', '')}",
                         f"Premise: {intruder['premise']}",
                         f"Real scene: {intruder['real_scene']}",
-                        f"What happens: {intruder['setup_beat']} {intruder['escalation_beat']} {intruder['payoff_beat']}",
+                        f"What happens: {intruder['first_beat']} {intruder['second_beat']} {intruder['third_beat']}",
                         "Write publish copy about this drawn character wandering into the real world, "
                         "claiming only what the scene and the video show.",
                     ]

@@ -225,21 +225,21 @@ generation:
   # `python scripts/strategy_acceptance.py`.
   generation_type_weights:
     # serial_video: 1
-    text2img: 0.8
+    text2img: 0.5
     # text2image2video: 0.5
     native_h3_story: 0.3
     native_h3_fl2va_story: 0.3
     native_h3_loop_story: 1
-    native_h3_l2va_story: 0.3
+    native_h3_l2va_story: 0.5
     # native_h3_ref2va: 0.1
-    sticker_pack: 0.4
-    story_card: 0.6
-    series_carousel: 1
+    sticker_pack: 0.5
+    story_card: 0.5
+    series_carousel: 0.5
     masterwork: 2
     grand_scene: 1
-    game_sprite: 0.6
+    game_sprite: 0.8
     news_fusion_story: 1
-    real_world_intruder: 1.5
+    real_world_intruder: 2
 
 social_media:
   # Hashtags are generated from the final article and visible media.

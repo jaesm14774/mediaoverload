@@ -41,11 +41,14 @@ def _earlier_year(word):
     return ([*_titles(word), *_everyday()], _everyday())
 
 
-def _themes(recent_extra, earlier_word):
+def _themes(recent_extra, earlier_word, latest_extra=None):
+    """``latest_extra`` is what the last two days mention; by default the whole week's news."""
+    latest_extra = recent_extra if latest_extra is None else latest_extra
     return [
         theme.term
         for theme in find_season_themes(
             recent=[*recent_extra, *_everyday()],
+            latest=[*latest_extra, *_everyday()],
             baseline=_everyday(),
             earlier_years=[_earlier_year(earlier_word), _earlier_year(earlier_word)],
         )
@@ -65,13 +68,23 @@ def test_user_given_a_word_that_is_new_this_year_when_looking_for_the_season_the
     assert "火星" not in _themes(_titles("火星"), "耶誕")
 
 
+def test_user_given_a_word_that_filled_the_week_but_barely_appears_in_the_last_two_days_when_looking_for_the_season_then_it_is_over():
+    """User Given a festival word filled this week's news but only a stray headline still has it in the last two days When looking for the season theme Then it is treated as over and no longer offered."""
+    stray = [_titles("湯圓")[0], *_everyday(1000)]
+
+    assert "湯圓" not in _themes(_titles("湯圓"), "湯圓", latest_extra=stray)
+
+
 def test_user_given_one_story_retold_many_times_when_looking_for_the_season_then_it_is_not_a_theme():
     """User Given one yearly happening is retold by many articles in nearly the same words When looking for the season theme Then it is not treated as a theme of many stories."""
     retold = [f"央行升息半碼決議出爐第{index}報" for index in range(12)]
     earlier = ([*retold, *_everyday()], _everyday())
 
     themes = find_season_themes(
-        recent=[*retold, *_everyday()], baseline=_everyday(), earlier_years=[earlier, earlier]
+        recent=[*retold, *_everyday()],
+        latest=[*retold, *_everyday()],
+        baseline=_everyday(),
+        earlier_years=[earlier, earlier],
     )
 
     assert themes == []
@@ -81,6 +94,7 @@ def test_user_given_no_history_for_an_earlier_year_when_looking_for_the_season_t
     """User Given the news store does not reach back to an earlier year When looking for the season theme Then no theme is claimed."""
     themes = find_season_themes(
         recent=[*_titles("耶誕"), *_everyday()],
+        latest=[*_titles("耶誕"), *_everyday()],
         baseline=_everyday(),
         earlier_years=[_earlier_year("耶誕"), ([], [])],
     )
@@ -102,6 +116,7 @@ def test_user_given_a_season_theme_when_picking_its_article_then_it_is_a_recent_
     """User Given this week's theme and a mix of articles When an article is picked for the theme Then it is a recent traceable happening whose headline names the theme."""
     themes = find_season_themes(
         recent=[*_titles("耶誕"), *_everyday()],
+        latest=[*_titles("耶誕"), *_everyday()],
         baseline=_everyday(),
         earlier_years=[_earlier_year("耶誕"), _earlier_year("耶誕")],
     )
@@ -129,6 +144,7 @@ def test_user_given_no_article_about_the_theme_when_picking_then_nothing_is_forc
     """User Given a theme with no recent article about it When an article is picked for the theme Then none is returned."""
     themes = find_season_themes(
         recent=[*_titles("耶誕"), *_everyday()],
+        latest=[*_titles("耶誕"), *_everyday()],
         baseline=_everyday(),
         earlier_years=[_earlier_year("耶誕"), _earlier_year("耶誕")],
     )
