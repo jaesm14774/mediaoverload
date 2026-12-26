@@ -89,7 +89,7 @@ Copy-Item -Recurse -Force .\agentic\src\agentic\tools\comfyui\custom_nodes\media
 
 H3 使用 24 FPS、有效 CFG 1、8 步；FastH3 模式為 res_multistep、video shift 10／audio shift 3，Ref2VA 為 euler、video shift 6／audio shift 3。影片模式會依官方欄位組裝場景、環境音與配樂方向；I2VA／FL2VA／L2VA 另標明圖片在時間軸上的位置。長影片先用場景草稿製作錨點圖，再由 vision model 讀取實際首尾錨點寫出 H3 場景 prompt。此流程不含插幀或超解析度。使用者指定的 seed 保留在請求紀錄；Ref2VA 另保留模型 profile。
 
-模型原生長寬對齊 32、幀數對齊 17k+5；交付沿用請求的長寬與幀數，必要時在完整生成時間線取樣，保留首尾錨點及音訊。既有的 2x 播放、canvas、QA 與包裝節點仍在上層技能圖處理。
+模型原生長寬對齊 32、幀數對齊 17k+5；交付沿用請求的長寬與幀數，必要時在完整生成時間線取樣，保留首尾錨點及音訊。長寬不是 32 的倍數時（16:9 的 640x360 實際渲染 640x352），交付直接把畫面拉回請求尺寸、像素維持正方形，不補黑邊也不裁切：ComfyUI 本來就把首幀直接拉伸到渲染尺寸，拉回去即還原首幀比例，續段接尾幀不會逐段累積變形；沒有首幀的片段則是垂直拉長約 2.3%。尾幀條件不同，ComfyUI 是置中裁切：FL2VA／L2VA 給定的 16:9 尾圖上下各被裁掉約 4 px，交付時的結尾畫面比尾圖垂直拉長約 2.3%。Flow 產生的影片比例可能與畫布不同，由 Flow 轉接器先等比縮放、補邊到畫布尺寸再交付。既有的 2x 播放、canvas、QA 與包裝節點仍在上層技能圖處理。
 
 原生故事片（`native_h3_story`、`native_h3_fl2va_story`、`native_h3_l2va_story`、`native_h3_loop_story`）的審核靜態圖用 `krea2_turbo_hires`：先照影片 canvas 構圖，lanczos 放大 2 倍，再以 denoise 0.25 重繪一次，交出約 1MP 的圖；H3 節點把它縮回 canvas，影片尺寸不變。2026-12-11 在 RTX 4060 8GB 以一次被拒的 512×640 候選組實測：直接畫 1024×1280 會改變畫面內容（6 張裡主要道具幾乎都不見）；先小後大保住原構圖與道具。重繪強度越高雲層的粉彩斑塊越明顯（0.25 仍看得到一些），0.2 偏糊；各強度只比過一兩張。每張約 18 秒變成 40–55 秒；FL2VA 的 FLUX Klein 結尾圖跟著開場圖尺寸。連載、長片與其他策略的開場圖、Ref2VA 的參考圖仍是 canvas 尺寸。
 

@@ -15,8 +15,8 @@ Bridge 只接受 JSON 發文請求，並限制媒體路徑在 repo 的 `output/`
 
 ## 平台確認與收據
 
-- Facebook 個人檔案：程式攔截建立貼文的 `ComposerStoryCreateMutation` 回應，解析貼文連結或 ID 作為平台確認。收據記錄個人帳號當下的分享對象；發布流程不會修改該設定。
-- Facebook 社團：只接受 5–20 位 ASCII 數字的 `group_id`，落到別的數字社團或離開 `/groups/` 就在輸入前停止。建立回應只證明已送出（社團可能有管理員審核），收據固定為 `verified: false`、`visibility: group`；拿不到回應則回報 `unconfirmed`，不可自動重送。
+- Facebook 個人檔案：發文框可能是對話框，也可能是直接載入 `/post/create` 的整頁表單，兩種都接受。程式攔截建立貼文的 `ComposerStoryCreateMutation` 回應，解析貼文連結或 ID 作為平台確認。收據記錄個人帳號當下的分享對象；發布流程不會修改該設定。
+- Facebook 社團：只接受 5–20 位 ASCII 數字的 `group_id`，落到別的數字社團或離開 `/groups/` 就在輸入前停止。建立回應帶貼文連結或 ID 時只證明已送出（社團可能有管理員審核），收據為 `verified: false`、`visibility: group`。社團影片的回應沒有貼文 ID，只有 `story_id`：發布器從中解出貼文編號，等發文框關閉後打開該貼文，只在這個社團的貼文對話框裡看到文案開頭才算成功（`verified: true`），看不到就回報 `unconfirmed` 並附上連結。拿不到回應或回應無法辨識也回報 `unconfirmed`，不可自動重送。
 - X：程式在送出前讀取使用者個人頁既有貼文，送出後只接受新出現、時間符合本次發布且文字相符的貼文作為確認。
 - 個人檔案與 X 只有取得平台確認才會建立 `verified: true` 的成功收據。已按下發佈但無法確認時會回報 `unconfirmed`。連載流程會阻止再次派送該集、該平台；先到平台個人頁確認是否已發出，再決定是否手動補發。
 

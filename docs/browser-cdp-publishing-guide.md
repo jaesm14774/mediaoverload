@@ -109,6 +109,6 @@ Set-Location $RepoRoot
 .\agentic\.venv\Scripts\python.exe -c "from agentic.tools.browser_cdp import publish_via_browser; print(publish_via_browser('facebook_group', caption='hello', media_paths=['output/kirby/ready/post.png'], group_id='123456789012345', submit=False))"
 ```
 
-收據的 `verified` 一律是 `false`；到社團確認貼文可見（或在審核佇列）後再算完成。
+Facebook 回覆帶貼文連結或編號時（目前的圖片貼文），收據 `verified` 是 `false`：這只代表已收到，請到社團確認貼文可見（或在審核佇列）後再算完成。回覆沒有貼文編號時（目前的影片貼文），發布器會打開貼文確認發文帳號看得到，成功時 `verified` 是 `true`，但仍不代表管理員已核准；看不到就回報 `unconfirmed` 並附上要檢查的連結，不要直接重發。
 
 系統邊界與收據判定見 [Chrome CDP 社群發布架構](browser-cdp-architecture.md)。

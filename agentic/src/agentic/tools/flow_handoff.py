@@ -204,13 +204,17 @@ class FlowHandoffToolset:
             raise RuntimeError(f"Flow video {files[0].name} has no audio track; the native H3 contract needs audio")
         # Flow clips are exactly N*24 frames while the delivery contract asks for a few extra frames.
         # Hold the last frame and pad silence, then trim to exactly the delivery length so nothing is sped up.
+        # Flow picks its own aspect ratio, so fit the whole picture inside the canvas here; deliver_video
+        # stretches to the canvas and expects a source that already has its shape.
+        fit = (f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+               f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1")
         stereo = directory / f"{seq:04d}.stereo.mp4"
         pad = PAD_FRAMES / fps
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(files[0]),
-                        "-vf", f"tpad=stop_mode=clone:stop_duration={pad}", "-af", f"apad=pad_dur={pad}",
+                        "-vf", f"{fit},tpad=stop_mode=clone:stop_duration={pad}", "-af", f"apad=pad_dur={pad}",
                         "-frames:v", str(length), "-t", f"{length / fps:.6f}",
                         "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", "-r", str(fps),
-                        "-c:a", "aac", "-ac", "2", str(stereo)], check=True, capture_output=True)
+                        "-c:a", "aac", "-ac", "2", "-movflags", "+faststart", str(stereo)], check=True, capture_output=True)
         target = videos / "h3_flow_01.mp4"
         actual = deliver_video(stereo, target, request["delivery"])
         summary_path = run_dir / "comfy_h3_summary.json"

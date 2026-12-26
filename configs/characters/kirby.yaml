@@ -232,12 +232,12 @@ generation:
     native_h3_loop_story: 1
     native_h3_l2va_story: 0.3
     # native_h3_ref2va: 0.1
-    sticker_pack: 1
+    sticker_pack: 0.4
     story_card: 0.6
     series_carousel: 1
     masterwork: 2
     grand_scene: 1
-    game_sprite: 1
+    game_sprite: 0.6
     news_fusion_story: 1
     real_world_intruder: 1.5
 
