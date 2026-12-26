@@ -31,6 +31,8 @@ npx --prefix cloudflare/publish-hub wrangler login
 需要 `media_overload.env` 裡有 `discord_review_bot_token`、`discord_review_channel_id`，且自動化 Chrome 已登入 FB 與 X
 （登入方式見 [browser-cdp-publishing-guide.md](browser-cdp-publishing-guide.md)）。
 
+註冊前先把這個資料夾更新到含發文中心的版本，並關掉正在跑的舊版 Chrome bridge（連接埠 9225）。註冊完 runner 會立刻啟動，所以放最後做。
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\register_publish_hub_task.ps1
 ```
