@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "publish-hub",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  // global_fetch_strictly_public: required before the OAuth library will fetch a client's metadata URL.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "d1_databases": [{ "binding": "DB", "database_name": "publish-hub", "database_id": "82f14e95-6dab-41de-9453-ed3432433e61" }],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "publish-hub-media" }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "92c97877e29741b589e5a03086f1b9b6" }],
+  "workers_dev": true,
+  // Secrets RUNNER_KEY and OWNER_PASSWORD are set with `wrangler secret put`, never written here.
+  "vars": { "DEFAULT_ACCOUNT": "kirby" }
+}

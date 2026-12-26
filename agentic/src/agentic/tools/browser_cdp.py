@@ -55,6 +55,12 @@ _FB_PROFILE_COMPOSER = (
     f"div[role=\"dialog\"]:has({_FB_EDITOR}), form:has({_FB_EDITOR}):has({_FB_SUBMIT})"
 )
 _FB_GROUP_VISIBLE_ATTEMPTS = 3
+# The joined-groups page states how many groups the account is in; the list read must match it.
+_FB_JOINED_HEADING = re.compile(r"(?:你加入的所有社團|All groups you['’]ve joined)\s*[（(]\s*([0-9,]+)\s*[)）]")
+_FB_GROUP_HOME = re.compile(r"/groups/([^/?#]+)/?(?:\?.*)?$")
+_FB_GROUP_PAGES = frozenset({"joins", "feed", "discover", "create"})
+_FB_GROUP_BUTTONS = frozenset({"查看社團", "View group"})
+_FB_JOINED_LINKS = '[role="main"] a[href*="/groups/"]'
 _FB_AUDIENCE = re.compile("貼文分享對象|Post audience")
 _FB_PUBLIC_AUDIENCES = frozenset({"所有人", "Public"})
 _FB_CREATE_MUTATION = "ComposerStoryCreateMutation"
@@ -223,6 +229,139 @@ def publish_via_browser(
             submit=submit,
             group_id=group_id,
         ).result()
+
+
+def list_joined_facebook_groups(config: BrowserCdpConfig | None = None) -> list[dict[str, str]]:
+    """Every group the logged-in account has joined, as {id, name} with the numeric id. Reads only.
+
+    Raises rather than returning part of the list, so a half-loaded page never removes groups.
+    """
+    cfg = config or BrowserCdpConfig.from_options()
+    if cfg.bridge_url:
+        headers = {"Authorization": f"Bearer {cfg.bridge_token}"} if cfg.bridge_token else {}
+        try:
+            response = requests.get(f"{cfg.bridge_url}/groups", headers=headers, timeout=600)
+            payload = response.json()
+        except (requests.RequestException, ValueError) as exc:
+            raise BrowserCdpError(f"Chrome CDP bridge could not list groups at {cfg.bridge_url}: {exc}") from exc
+        if response.status_code >= 400 or not payload.get("ok"):
+            raise BrowserCdpError(str(payload.get("error") or f"HTTP {response.status_code}"))
+        return list(payload["groups"])
+    check_browser_health(cfg)
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="browser-cdp") as pool:
+        return pool.submit(_run_cdp_group_list, cfg).result()
+
+
+def _run_cdp_group_list(config: BrowserCdpConfig) -> list[dict[str, str]]:
+    playwright = sync_playwright().start()
+    page: Page | None = None
+    try:
+        browser = playwright.chromium.connect_over_cdp(config.cdp_url, timeout=config.connect_timeout_ms)
+        if not browser.contexts:
+            raise BrowserCdpError("Connected Chrome instance has no active browser context")
+        page = _automation_page(browser.contexts[0], config)
+        return _read_joined_groups(page, config)
+    except PlaywrightError as exc:
+        _capture_failure_screenshot(page, "facebook_groups", config)
+        raise BrowserCdpError(f"facebook_groups browser automation failed: {exc}") from exc
+    finally:
+        if page is not None:
+            try:
+                page.goto("about:blank")
+            except PlaywrightError:
+                pass
+        try:
+            playwright.stop()
+        except PlaywrightError:
+            pass
+
+
+def _read_joined_groups(page: Page, config: BrowserCdpConfig) -> list[dict[str, str]]:
+    replies: list[Response] = []
+    page.on("response", lambda reply: replies.append(reply) if "/api/graphql" in reply.url else None)
+    origin = urlparse(config.facebook_url)
+    page.goto(f"{origin.scheme}://{origin.netloc}/groups/joins/", wait_until="domcontentloaded")
+    _wait_for_composer(
+        page,
+        "facebook_groups",
+        config,
+        ready=(_FB_JOINED_LINKS,),
+        logged_out=_FB_LOGGED_OUT,
+        auth_urls=_FB_AUTH_URLS,
+    )
+    # The list loads further rows as it is scrolled; stop once it has stopped growing.
+    deadline = time.monotonic() + (config.post_submit_timeout_ms / 1000.0)
+    stable, last = 0, -1
+    while stable < 3 and time.monotonic() < deadline:
+        count = page.locator(_FB_JOINED_LINKS).count()
+        stable = stable + 1 if count == last else 0
+        last = count
+        page.keyboard.press("End")
+        _human_pause(config, scale=0.6)
+        page.wait_for_timeout(250)
+
+    links = page.locator(_FB_JOINED_LINKS).evaluate_all(
+        "nodes => nodes.map(n => ({href: n.getAttribute('href') || '', text: n.innerText || ''}))"
+    )
+    names: dict[str, str] = {}
+    for link in links:
+        match = _FB_GROUP_HOME.search(link["href"])
+        lines = [line.strip() for line in link["text"].splitlines() if line.strip()]
+        if not match or match[1] in _FB_GROUP_PAGES or not lines or lines[0] in _FB_GROUP_BUTTONS:
+            continue
+        names.setdefault(match[1], lines[0])
+
+    heading = _FB_JOINED_HEADING.search(page.locator('[role="main"]').first.inner_text())
+    expected = int(heading[1].replace(",", "")) if heading else 0
+    if not names or len(names) != expected:
+        raise _fail(
+            page, "facebook_groups", config,
+            f"read {len(names)} groups but the page states {expected}; the list is left unchanged",
+        )
+    numeric_ids = _group_ids_by_address(page, replies)
+    groups = []
+    for segment, name in names.items():
+        group_id = segment if segment.isdigit() else numeric_ids.get(segment.casefold(), "")
+        if _FB_GROUP_ID.fullmatch(group_id):
+            groups.append({"id": group_id, "name": name})
+    if len(groups) != len(names):
+        raise _fail(
+            page, "facebook_groups", config,
+            f"{len(names) - len(groups)} groups have no numeric id; the list is left unchanged",
+        )
+    return groups
+
+
+def _group_ids_by_address(page: Page, replies: list[Response]) -> dict[str, str]:
+    """Map a group's vanity address to its numeric id from the data the page itself loaded."""
+    texts = list(page.locator('script[type="application/json"]').evaluate_all("n => n.map(s => s.textContent)"))
+    for reply in replies:
+        try:
+            texts.append(reply.text())
+        except PlaywrightError:
+            continue
+    ids: dict[str, str] = {}
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            ident, url = node.get("id"), node.get("url")
+            if isinstance(ident, str) and ident.isdigit() and isinstance(url, str):
+                match = _FB_GROUP_HOME.search(url)
+                if match:
+                    ids[match[1].casefold()] = ident
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    for text in texts:
+        for line in str(text or "").splitlines():
+            try:
+                walk(json.loads(line))
+            except ValueError:
+                continue
+    return ids
 
 
 def _publish_via_bridge(

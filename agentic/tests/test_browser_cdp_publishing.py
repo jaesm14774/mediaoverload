@@ -26,6 +26,7 @@ from agentic.tools.browser_cdp import (
     BrowserCdpConfig,
     BrowserCdpError,
     BrowserCdpUnconfirmedError,
+    list_joined_facebook_groups,
     publish_via_browser,
 )
 from agentic.tools.social_services import SocialServiceTools
@@ -190,6 +191,22 @@ _CHECKPOINT_HTML = """<!doctype html>
 """
 
 
+# The joined-groups page as observed 2026-12-26: the heading states the total, each group has a name link
+# and a "查看社團" link, and vanity addresses get their numeric ids from embedded and fetched data.
+_JOINED_HTML = """<!doctype html>
+<meta charset="utf-8">
+<div role="main">
+  <h2>你加入的所有社團（__TOTAL__）</h2>
+  <a href="/groups/feed/">社團動態</a>
+  <a href="/groups/123456789/">繪圖練習社</a><a href="/groups/123456789/">查看社團</a>
+  <a href="/groups/video.lab/">影片研究社</a><a href="/groups/video.lab/">查看社團</a>
+  <a href="/groups/PromptClub/">咒語研究社</a><a href="/groups/PromptClub/">查看社團</a>
+</div>
+<script type="application/json">{"node":{"__typename":"Group","id":"222222222","url":"https://www.facebook.com/groups/video.lab/"}}</script>
+<script>fetch("/api/graphql/groups");</script>
+"""
+
+
 def _snowflake_id(offset_seconds: float = 0.0) -> int:
     millis = int((time.time() + offset_seconds) * 1000)
     return (millis - 1288834974657) << 22
@@ -206,6 +223,7 @@ class _SiteState:
         self.fb_composer_is_page = False
         self.group_video_reply = False
         self.group_post_visible = True
+        self.joined_total = 3
         self.x_drops_post = False
         self.x_recent_own_post = False
         self.x_profile_unreadable = False
@@ -251,7 +269,12 @@ def _serve_social_pages() -> Iterator[tuple[str, _SiteState]]:
             return '<!doctype html><meta charset="utf-8">' + "".join(rows)
 
         def do_GET(self) -> None:
-            if self.path.startswith("/fb/checkpoint"):
+            if self.path.startswith("/groups/joins/"):
+                self._send_html(_JOINED_HTML.replace("__TOTAL__", str(state.joined_total)))
+            elif self.path.startswith("/api/graphql/groups"):
+                self._send_json({"data": {"node": {"__typename": "Group", "id": "333333333",
+                                                   "url": "https://www.facebook.com/groups/promptclub/"}}})
+            elif self.path.startswith("/fb/checkpoint"):
                 self._send_html(_CHECKPOINT_HTML)
             elif self.path.startswith("/groups/11111111/"):
                 self.send_response(302)  # numeric group that bounces to another group
@@ -587,6 +610,51 @@ class BrowserCdpPublishingTests(unittest.TestCase):
         self.assertEqual(receipt["status"], "published")
         self.assertEqual([post["text"] for post in state.fb_posts], ["整頁式發文"])
         self.assertEqual(state.fb_posts[0]["files"], ["kirby_scene.png"])
+
+    @contextmanager
+    def _bridge(self, base_url: str) -> Iterator[str]:
+        server = create_bridge_server(
+            port=0,
+            allowed_output_root=self.output_root,
+            base_config=BrowserCdpConfig(
+                cdp_url=self.cdp_url,
+                facebook_url=f"{base_url}/fb",
+                action_delay_seconds=0.0,
+                action_timeout_ms=3_000,
+                post_submit_timeout_ms=10_000,
+            ),
+        )
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+    def test_user_given_joined_groups_when_listing_them_through_the_bridge_then_each_has_its_name_and_numeric_id(
+        self,
+    ) -> None:
+        """User Given groups with numeric and vanity addresses When the PC lists them through the bridge Then every group comes back with its full name and numeric id, and a foreign host name is refused."""
+        with _serve_social_pages() as (base_url, _), self._bridge(base_url) as bridge_url:
+            groups = list_joined_facebook_groups(BrowserCdpConfig(bridge_url=bridge_url))
+            foreign = requests.get(f"{bridge_url}/groups", headers={"Host": "evil.example"}, timeout=10)
+
+        self.assertEqual(
+            sorted((group["id"], group["name"]) for group in groups),
+            [("123456789", "繪圖練習社"), ("222222222", "影片研究社"), ("333333333", "咒語研究社")],
+        )
+        self.assertEqual(foreign.status_code, 403)
+
+    def test_user_given_a_page_that_shows_fewer_groups_than_it_states_when_listing_then_no_partial_list_is_returned(
+        self,
+    ) -> None:
+        """User Given only part of the joined groups loaded When the PC lists them Then it fails instead of returning a list that would drop groups."""
+        with _serve_social_pages() as (base_url, state), self._bridge(base_url) as bridge_url:
+            state.joined_total = 7
+            with self.assertRaisesRegex(BrowserCdpError, "read 3 groups but the page states 7"):
+                list_joined_facebook_groups(BrowserCdpConfig(bridge_url=bridge_url))
 
     def test_user_given_a_group_id_that_is_not_a_plain_number_when_publishing_then_nothing_is_attempted(self) -> None:
         """Given a missing, URL-shaped, or misplaced group id Then the call is refused before any browser is touched."""

@@ -31,6 +31,7 @@ from agentic.tools.browser_cdp import (
     BrowserCdpError,
     BrowserCdpUnconfirmedError,
     check_browser_health,
+    list_joined_facebook_groups,
     publish_via_browser,
 )
 
@@ -210,6 +211,8 @@ def _resolve_host_media_paths(
 
 
 class ChromeCdpBridgeServer(ThreadingHTTPServer):
+    # Windows would otherwise let a second bridge bind the same port, each with its own publish lock.
+    allow_reuse_address = sys.platform != "win32"
     repo_root: Path
     allowed_output_root: Path
     auth_token: str
@@ -266,6 +269,9 @@ def create_bridge_server(
             if not self._authorized():
                 self._send_json(401, {"ok": False, "error": "Unauthorized"})
                 return
+            if self.path.rstrip("/") == "/groups":
+                self._list_groups()
+                return
             if self.path.rstrip("/") != "/health":
                 self._send_json(404, {"ok": False, "error": "Not found"})
                 return
@@ -274,6 +280,19 @@ def create_bridge_server(
                 self._send_json(200, info)
             except BrowserCdpError as exc:
                 self._send_json(503, {"ok": False, "error": str(exc)})
+
+        def _list_groups(self) -> None:
+            # Private data, so a page that rebinds its host name to loopback is turned away.
+            if not self._trusted_host():
+                self._send_json(403, {"ok": False, "error": "Untrusted Host header"})
+                return
+            try:
+                # The listing drives the same tab as publishing.
+                with publish_lock:
+                    groups = list_joined_facebook_groups(self.server.base_config)
+                self._send_json(200, {"ok": True, "groups": groups})
+            except Exception as exc:  # noqa: BLE001 - the caller needs a reply, not a dropped socket
+                self._send_json(503, {"ok": False, "error_type": type(exc).__name__, "error": str(exc)})
 
         def do_POST(self) -> None:
             if not self._authorized():
