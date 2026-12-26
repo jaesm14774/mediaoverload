@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS media (
   PRIMARY KEY (upload_id, name)
 );
 
--- status: queued -> claimed -> the PC's final status. Claimed is offered again until a result arrives.
+-- status: queued -> claimed -> running -> the PC's final status. Claimed is offered again; running never is.
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY,
   status TEXT NOT NULL,

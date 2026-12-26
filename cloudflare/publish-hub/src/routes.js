@@ -1,6 +1,6 @@
 // Everything outside OAuth: the upload link (its token is the credential) and the PC's own API.
 import { authorize, page, sameSecret } from "./auth.js";
-import { claimJob, MAX_UPLOAD_BYTES, MEDIA_EXTENSIONS, now, recordResult, Rejected, replaceGroups } from "./store.js";
+import { claimJob, MAX_UPLOAD_BYTES, MEDIA_EXTENSIONS, now, recordResult, Rejected, replaceGroups, startJob } from "./store.js";
 
 const json = (body, status = 200) => Response.json(body, { status });
 
@@ -66,6 +66,11 @@ async function runner(request, env, path) {
   if (request.method === "GET" && media) {
     const object = await env.MEDIA.get(`${media[1]}/${decodeURIComponent(media[2])}`);
     return object ? new Response(object.body) : new Response("Not found", { status: 404 });
+  }
+  const start = path.match(/^jobs\/([A-Za-z0-9-]+)\/start$/);
+  if (request.method === "POST" && start) {
+    await startJob(env.DB, start[1]);
+    return json({ ok: true });
   }
   const result = path.match(/^jobs\/([A-Za-z0-9-]+)\/result$/);
   if (request.method === "POST" && result) {

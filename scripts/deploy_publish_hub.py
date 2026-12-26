@@ -24,10 +24,15 @@ SECRETS = {"RUNNER_KEY": "PUBLISH_HUB_RUNNER_KEY", "OWNER_PASSWORD": "PUBLISH_HU
 
 
 def set_env_value(path: Path, key: str, value: str) -> None:
-    """Replace the key's line, or append it; every other line stays as it is."""
-    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
-    kept = [line for line in lines if line.split("=", 1)[0].strip() != key]
-    path.write_text("\n".join([*kept, f"{key}={value}"]) + "\n", encoding="utf-8")
+    """Replace the key's line, or append it; every other line keeps its bytes, line endings included."""
+    data = path.read_bytes() if path.is_file() else b""
+    ending = b"\r\n" if b"\r\n" in data else b"\n"
+    kept = [line for line in data.splitlines(keepends=True) if line.split(b"=", 1)[0].strip() != key.encode()]
+    if kept and not kept[-1].endswith((b"\n", b"\r")):
+        kept[-1] += ending
+    partial = path.with_name(path.name + ".partial")
+    partial.write_bytes(b"".join(kept) + f"{key}={value}".encode() + ending)
+    os.replace(partial, path)  # this file holds every credential: never leave half of it
 
 
 def wrangler(*args: str, **kwargs: object) -> None:

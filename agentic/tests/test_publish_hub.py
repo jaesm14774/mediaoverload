@@ -282,7 +282,9 @@ def test_user_given_the_pc_stopped_in_the_middle_of_a_post_when_it_starts_again_
         assistant = Assistant(hub_url).connect()
         _, queued = assistant.call(
             "create_post", upload_id=assistant.upload_photo(), targets=["twitter"], caption="x")
-        claimed = HubClient(hub_url, RUNNER_KEY).claim()["job"]
+        pc = HubClient(hub_url, RUNNER_KEY)
+        claimed = pc.claim()["job"]
+        pc.start(claimed["id"])
         # What a run leaves behind when the machine dies: claimed on disk, never finished.
         write_result(computer.settings.run_dir(claimed["id"]),
                      {"job_id": claimed["id"], "status": "in_progress", "targets": []})
@@ -352,6 +354,59 @@ def test_user_given_a_post_waiting_in_discord_when_a_second_runner_starts_then_i
         computer.runner.cycle()
 
     assert meanwhile == [None]
+    assert assistant.status(job_id)["status"] == "published"
+    assert len(bridge.posts) == 1
+
+
+def test_user_given_another_copy_of_the_runner_when_one_is_waiting_in_discord_then_it_is_not_offered_the_post(
+    tmp_path: Path, discord_env: None, hub_url: str
+) -> None:
+    """User Given a second checkout or machine also runs a runner When the first is waiting for the Discord
+    accept Then the second gets nothing and the post is published once."""
+    bridge = FakeBridge()
+    with bridge.serve() as bridge_url:
+        computer = Computer(tmp_path / "main", hub_url, bridge_url)
+        other = Computer(tmp_path / "worktree", hub_url, bridge_url)
+        meanwhile: list[object] = []
+
+        class ClickAfterOtherRunner(DiscordClick):
+            async def __call__(self, **request: object) -> tuple:
+                meanwhile.append(other.runner.cycle())
+                return await super().__call__(**request)
+
+        computer.runner.review = DiscordHumanReviewService(
+            computer.settings.output_root, feedback_process=ClickAfterOtherRunner())
+        assistant = Assistant(hub_url).connect()
+        job_id = _queue(assistant)
+        computer.runner.cycle()
+
+    assert meanwhile == [None] and other.click.requests == []
+    assert assistant.status(job_id)["status"] == "published"
+    assert len(bridge.posts) == 1
+
+
+def test_user_given_two_runners_fetched_the_same_post_when_one_starts_it_first_then_the_other_drops_it(
+    tmp_path: Path, discord_env: None, hub_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """User Given one runner is still downloading a post When another runner publishes it meanwhile
+    Then the slow one neither asks in Discord, posts, nor reports it as interrupted."""
+    bridge = FakeBridge()
+    with bridge.serve() as bridge_url:
+        slow = Computer(tmp_path / "slow", hub_url, bridge_url)
+        fast = Computer(tmp_path / "fast", hub_url, bridge_url)
+        download = slow.runner.hub.download
+
+        def overtaken(*args: object) -> None:
+            download(*args)
+            fast.runner.cycle()
+
+        monkeypatch.setattr(slow.runner.hub, "download", overtaken)
+        assistant = Assistant(hub_url).connect()
+        job_id = _queue(assistant)
+        assert slow.runner.cycle() is None
+        assert slow.runner.cycle() is None
+
+    assert slow.click.requests == [] and slow.notes == []
     assert assistant.status(job_id)["status"] == "published"
     assert len(bridge.posts) == 1
 

@@ -382,6 +382,7 @@ def run_job(
     *,
     review: DiscordHumanReviewService,
     notify: Callable[[str], object],
+    start: Callable[[], object] = lambda: None,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.time,
 ) -> dict[str, Any]:
@@ -393,6 +394,7 @@ def run_job(
     result: dict[str, Any] = {"job_id": job_id, "status": "in_progress", "started_at": _now(), "targets": []}
     # Claimed before anything else, so a crash mid-publish can never post the same job again.
     write_result(run_dir, result)
+    start()  # after the local record, so a machine that dies from here on can still report the job
     try:
         job = load_job(job_dir, settings)
         targets = resolve_targets(job, settings)

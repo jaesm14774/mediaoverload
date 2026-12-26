@@ -157,8 +157,7 @@ export async function postStatus(db, jobId) {
   return { posts: results.map(jobView), pc_last_seen: await readMeta(db, "runner_seen_at") };
 }
 
-// A claimed job is offered again: the one PC only asks while idle, so it never began it (lost reply,
-// failed download, restart). The PC itself never runs a job it has already started.
+// A claimed job is offered again until a runner starts it (lost reply, failed download, restart).
 export async function claimJob(db) {
   await writeMeta(db, "runner_seen_at", now());
   const row = await db
@@ -173,6 +172,15 @@ export async function claimJob(db) {
     refresh_groups: Boolean(await readMeta(db, "refresh_groups")),
     groups_synced_at: await readMeta(db, "groups_synced_at"),
   };
+}
+
+// Exactly one runner can start a job, whatever folder or machine it runs from.
+export async function startJob(db, jobId) {
+  const updated = await db
+    .prepare("UPDATE jobs SET status = 'running', updated_at = ? WHERE id = ? AND status = 'claimed'")
+    .bind(now(), jobId)
+    .run();
+  if (!updated.meta.changes) throw new Rejected(`job ${jobId} is not waiting to start`);
 }
 
 export async function recordResult(db, jobId, result) {

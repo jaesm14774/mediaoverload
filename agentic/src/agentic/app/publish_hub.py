@@ -87,11 +87,18 @@ class HubClient:
     def download(self, upload_id: str, name: str, destination: Path) -> None:
         destination.write_bytes(self._request("GET", f"media/{upload_id}/{quote(name)}").content)
 
+    def start(self, job_id: str) -> None:
+        self._request("POST", f"jobs/{job_id}/start")
+
     def report(self, job_id: str, result: dict[str, Any]) -> None:
         self._request("POST", f"jobs/{job_id}/result", json=result)
 
     def push_groups(self, groups: list[dict[str, str]]) -> None:
         self._request("PUT", "groups", json={"groups": groups})
+
+
+class _TakenElsewhere(Exception):
+    """Another runner started this post first."""
 
 
 def _logger() -> logging.Logger:
@@ -243,15 +250,26 @@ class HubRunner:
             # The hub has not heard how this one ended.
             self._report(run_dir, _read_result(run_dir))
             return None
+        def start() -> None:
+            try:
+                self.hub.start(job_id)
+            except HubError as exc:
+                if exc.refused:
+                    raise _TakenElsewhere from exc
+                raise
+
         try:
             # A download that fails for now raises; the hub offers the post again on a later poll.
             job_dir = self._materialize(job)
             result = run_job(
-                job_dir, self.settings,
+                job_dir, self.settings, start=start,
                 review=self.review, notify=self.notify, sleep=self.sleep, clock=self.clock,
             )
+        except _TakenElsewhere:
+            (run_dir / RESULT_FILE).unlink()  # the other runner reports it
+            return None
         except HubError as exc:
-            if not exc.refused:
+            if not exc.refused and not is_done(job_id, self.settings):
                 raise
             result = self._failed(job_id, str(exc))
         except OSError:

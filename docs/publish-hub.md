@@ -36,7 +36,7 @@ MCP 端點是 Worker 的 `/mcp`。
 
 ## 一則貼文的流程與保證
 
-1. 電腦每 60 秒向 Worker 領一則，狀態改成 `claimed`。還沒有結果的 `claimed` 貼文下次仍會給（回應遺失、下載失敗、電腦重開），電腦自己不重跑已開始過的貼文。同一台電腦同時只有一個 runner 在處理（檔案鎖）。Chrome 不可用時不領。
+1. 電腦每 60 秒向 Worker 領一則，狀態改成 `claimed`。還沒開始的 `claimed` 貼文下次仍會給（回應遺失、下載失敗、電腦重開）。開始前向 Worker 改成 `running`，只有一個 runner 改得成（不論在哪個資料夾或哪台電腦），`running` 的貼文不再發給任何人。同一個資料夾同時只有一個 runner 在處理（檔案鎖）。Chrome 不可用時不領。
 2. 素材下載到 `output/publish_jobs/inbox/<id>/`，先寫 `runs/<id>/result.json`（`in_progress`）。有這個檔的 id 永遠不再跑。
 3. 連同列出各平台完整文案的 `review.md` 送到 Discord；社團顯示完整名稱與網址。只有按下接受才發，拒絕、逾時（30 分鐘）或 Discord 沒設定都是 `not_approved`。
 4. 一次發一個目標。社團排最後；每則社團貼文和上一則瀏覽器 FB 貼文至少相隔 `PUBLISH_GROUP_GAP_SECONDS`（預設 300 秒），跨貼文也算。

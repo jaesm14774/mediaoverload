@@ -47,7 +47,8 @@ function createServer({ requestInfo }) {
     {
       description:
         "Start a media upload (valid 24 hours). Give the user upload_page to pick files on their phone, or " +
-        "PUT a file you hold to put_url with the file name appended. Then call list_upload, then create_post.",
+        "PUT a file you hold to put_url with the file name appended; if you cannot reach that address, give " +
+        "the user upload_page instead. Then call list_upload, then create_post.",
       inputSchema: z.object({}),
     },
     () => answer(async () => {
@@ -91,7 +92,8 @@ function createServer({ requestInfo }) {
     {
       description:
         "Where a post stands, with each target's outcome and link; without job_id, the 20 latest posts. " +
-        "Status claimed means the PC has it and is waiting for the Discord accept or posting. pc_last_seen " +
+        "Status claimed means the PC is fetching it, running that it is waiting for the Discord accept or posting. " +
+        "pc_last_seen " +
         "is when the PC last asked for work: old with nothing claimed means the PC is off and posts wait.",
       inputSchema: z.object({ job_id: z.string().optional() }),
     },
