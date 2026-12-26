@@ -32,6 +32,7 @@
 - [flow-image-fallback.md](flow-image-fallback.md)：Flow 生圖失敗時退回本機 Krea2
 - [browser-cdp-architecture.md](browser-cdp-architecture.md)：Chrome CDP 發布路徑、平台確認與安全邊界
 - [post-approval-media.md](post-approval-media.md)：Discord 通過後換成高解析度影片再發佈的契約
+- [publish-jobs.md](publish-jobs.md)：發文工作，寫好的貼文經 Discord 核准後只發到指定平台與 FB 社團
 
 ## guide
 
