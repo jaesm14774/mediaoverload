@@ -254,7 +254,7 @@ class BaseConfigPlatform:
         return receipt
 
     def _publish_in_browser(
-        self, platform: str, post: MediaPost, config: BrowserCdpConfig | None
+        self, platform: str, post: MediaPost, config: BrowserCdpConfig | None, *, group_id: str = ""
     ) -> bool:
         try:
             receipt = publish_via_browser(
@@ -263,6 +263,7 @@ class BaseConfigPlatform:
                 hashtags=post.hashtags,
                 media_paths=list(post.media_paths),
                 config=config,
+                group_id=group_id,
             )
         except BrowserCdpUnconfirmedError:
             # Kept as a receipt so that nothing downstream sends the same post again.
@@ -454,6 +455,30 @@ class FacebookProfilePlatform(BaseConfigPlatform):
 
     def upload_post(self, post: MediaPost) -> bool:
         return self._publish_in_browser("facebook_profile", post, self.browser_config)
+
+
+FACEBOOK_GROUP_PREFIX = "fbgroup_"
+
+
+def is_facebook_group(platform_name: str) -> bool:
+    """A Facebook group target is its own platform key, fbgroup_<numeric id>, so receipts never mix."""
+    return str(platform_name).strip().lower().startswith(FACEBOOK_GROUP_PREFIX)
+
+
+class FacebookGroupPlatform(FacebookProfilePlatform):
+    """One Facebook group, posted by the logged-in personal account through the same Chrome.
+
+    The receipt is ``verified`` only once the post is seen in the group; until then it is submitted.
+    """
+
+    def __init__(self, group_id: str, *, platform_config: dict[str, Any] | None = None) -> None:
+        self.group_id = str(group_id).strip()
+        super().__init__(platform_config=platform_config)
+
+    def upload_post(self, post: MediaPost) -> bool:
+        # A group may hold the post for admin approval, so a submitted post counts even before it is seen.
+        self._publish_in_browser("facebook_group", post, self.browser_config, group_id=self.group_id)
+        return str((self.last_publish_receipt or {}).get("status")) == "published"
 
 
 class FacebookPlatform(BaseConfigPlatform):
@@ -1995,6 +2020,10 @@ class PublishingService:
                 platform_config.get("config_folder_path", ""),
                 platform_config.get("prefix", ""),
                 platform_config=platform_config,
+            )
+        elif is_facebook_group(normalized):
+            platform = FacebookGroupPlatform(
+                normalized.removeprefix(FACEBOOK_GROUP_PREFIX), platform_config=platform_config
             )
         elif normalized == "facebook":
             platform = FacebookPlatform(platform_config["config_folder_path"], platform_config.get("prefix", ""))

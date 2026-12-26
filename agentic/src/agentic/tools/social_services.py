@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from agentic.runtime.registry import ToolRegistry
+from agentic.tools.social_native import is_facebook_group
 from agentic.tools.publishing_adapter import (
     MediaPost,
     PublishingAdapter,
@@ -369,7 +370,7 @@ class SocialServiceTools:
         if publish_mode != "safe_poc":
             return {}
         normalized = str(platform).lower().strip()
-        if normalized in {"twitter", "x", "facebook_profile"}:
+        if normalized in {"twitter", "x", "facebook_profile"} or is_facebook_group(normalized):
             raise RuntimeError(
                 f"{normalized} publishing is disabled in safe_poc because it has no private/draft publish state"
             )

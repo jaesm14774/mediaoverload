@@ -2,7 +2,7 @@
 
 本頁記錄透過本機 Chrome 發布至 X（設定名稱 `twitter`）和 Facebook 個人檔案（設定名稱 `facebook_profile`）的目前實作。Facebook 粉絲專頁使用 `facebook` 和 Graph API，是另一條發布路徑。Kirby 角色設定目前關閉 `facebook_profile`，只發粉絲專頁。
 
-同一支瀏覽器發布器另支援 `facebook_group`（以數字群組 id 發到帳號已加入的社團）。它只有 `publish_via_browser` 與 bridge 這兩個入口，角色設定、Discord 審核與排程流程都不會呼叫它。
+同一支瀏覽器發布器另支援 `facebook_group`（以數字群組 id 發到帳號已加入的社團）。角色設定與排程流程不會呼叫它；發文工作（[publish-jobs.md](publish-jobs.md)）經 `PublishingService` 以平台鍵 `fbgroup_<id>` 呼叫，每個社團的收據各自獨立，送出但還沒在社團裡看到的貼文仍算送出成功。
 
 ## 執行路徑
 
