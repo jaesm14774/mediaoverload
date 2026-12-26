@@ -1,20 +1,16 @@
-"""Publish jobs: a post written ahead, approved in Discord, then sent to exactly the targets it names.
+"""One publish job: a prepared post approved in Discord, then sent to exactly the targets it names.
 
-A job is a folder holding ``job.json`` and its media. Jobs reach this machine through a local inbox
-folder, or a git branch that this machine fetches, so no credential ever leaves it. Nothing is
-published until the reviewer presses accept in Discord, and a job id is never run twice.
+A job is a folder holding ``job.json`` and its media. ``publish_hub`` brings jobs from the cloud.
+Nothing is published until the reviewer presses accept in Discord, and a job id is never run twice.
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 import logging
 import os
 import re
 import shutil
-import subprocess
-import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -23,21 +19,15 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from dotenv import load_dotenv
 
 from agentic.runtime.contracts import DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS
-from agentic.tools.context_services import (
-    REVIEW_MEDIA_EXTENSIONS,
-    DiscordHumanReviewService,
-    DiscordRunNotificationService,
-)
+from agentic.tools.context_services import REVIEW_MEDIA_EXTENSIONS, DiscordHumanReviewService
 from agentic.tools.social_native import FACEBOOK_GROUP_PREFIX, is_facebook_group
 from agentic.tools.social_services import SocialServiceTools
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 JOB_FILE = "job.json"
 RESULT_FILE = "result.json"
-GIT_JOBS_DIR = "jobs"
 GROUP_TARGET_PREFIX = "fbgroup:"
 API_PLATFORMS = ("facebook", "instagram_graph", "threads", "youtube")
 BROWSER_PLATFORMS = ("twitter", "facebook_profile")
@@ -52,23 +42,13 @@ PLATFORM_LABELS = {
 # Facebook treats back-to-back posts from one account as spam, so each group post waits this long
 # after the previous Facebook post made through the browser.
 DEFAULT_GROUP_GAP_SECONDS = 300
+MAX_MEDIA = 10  # one Discord review message carries at most ten files
 _SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
 _GROUP_ID = re.compile(r"[0-9]{5,20}")
 
 
 class JobError(ValueError):
     """The job cannot run as written; nothing was published."""
-
-
-@dataclass(frozen=True)
-class Group:
-    group_id: str
-    name: str
-    short: str
-
-    @property
-    def platform_key(self) -> str:
-        return f"{FACEBOOK_GROUP_PREFIX}{self.group_id}"
 
 
 @dataclass(frozen=True)
@@ -92,6 +72,7 @@ class PublishJob:
     targets: list[str]
     captions: dict[str, str] = field(default_factory=dict)
     params: dict[str, dict[str, Any]] = field(default_factory=dict)
+    groups: dict[str, str] = field(default_factory=dict)
 
     def caption_for(self, target: str) -> str:
         return self.captions.get(target) or self.caption
@@ -101,10 +82,8 @@ class PublishJob:
 class JobSettings:
     repo_root: Path = REPO_ROOT
     output_root: Path = REPO_ROOT / "output"
-    groups_file: Path | None = None
     review_timeout_seconds: int = DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS
     group_gap_seconds: float = DEFAULT_GROUP_GAP_SECONDS
-    inbox_dir: Path | None = None
 
     @property
     def jobs_root(self) -> Path:
@@ -112,18 +91,10 @@ class JobSettings:
 
     @property
     def inbox(self) -> Path:
-        return self.inbox_dir if self.inbox_dir is not None else self.jobs_root / "inbox"
+        return self.jobs_root / "inbox"
 
     def run_dir(self, job_id: str) -> Path:
         return self.jobs_root / "runs" / job_id
-
-    def resolved_groups_file(self) -> Path:
-        if self.groups_file is not None:
-            return self.groups_file
-        configured = str(os.getenv("PUBLISH_GROUPS_FILE") or "").strip()
-        if configured:
-            return Path(configured).expanduser()
-        return self.repo_root / "configs" / "social_media" / "facebook_groups.json"
 
 
 def _logger() -> logging.Logger:
@@ -132,30 +103,6 @@ def _logger() -> logging.Logger:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
-
-
-def load_groups(path: Path) -> list[Group]:
-    """Read the local allowlist of groups the personal account is a member of; no file means no groups."""
-    if not path.is_file():
-        return []
-    rows = json.loads(path.read_text(encoding="utf-8")).get("groups", [])
-    groups: list[Group] = []
-    for row in rows:
-        group_id = str(row.get("id", "")).strip()
-        if not _GROUP_ID.fullmatch(group_id):
-            raise JobError(f"{path}: group id must be numeric: {group_id!r}")
-        name = str(row.get("name") or row.get("short") or group_id).strip()
-        groups.append(Group(group_id=group_id, name=name, short=str(row.get("short") or name).strip()))
-    return groups
-
-
-def _find_group(alias: str, groups: list[Group]) -> Group:
-    matches = [group for group in groups if alias in {group.group_id, group.short, group.name}]
-    if not matches:
-        raise JobError(f"group {alias!r} is not in the local groups allowlist")
-    if len({group.group_id for group in matches}) > 1:
-        raise JobError(f"group {alias!r} matches more than one group in the allowlist")
-    return matches[0]
 
 
 def _allowed_media_roots(settings: JobSettings) -> list[Path]:
@@ -223,18 +170,26 @@ def load_job(job_dir: Path, settings: JobSettings) -> PublishJob:
     if len(set(targets)) != len(targets):
         raise JobError("targets must not repeat")
     valid = set(API_PLATFORMS) | set(BROWSER_PLATFORMS)
+    raw_groups = data.get("groups") or {}
+    if not isinstance(raw_groups, dict):
+        raise JobError("groups must map a group id to its name")
+    groups = {str(key): str(value).strip() for key, value in raw_groups.items()}
     for target in targets:
-        if target not in valid and not (
-            target.startswith(GROUP_TARGET_PREFIX) and target.removeprefix(GROUP_TARGET_PREFIX).strip()
-        ):
+        if target.startswith(GROUP_TARGET_PREFIX):
+            group_id = target.removeprefix(GROUP_TARGET_PREFIX)
+            if not _GROUP_ID.fullmatch(group_id) or not groups.get(group_id):
+                raise JobError(f"{target!r} needs a numeric group id listed in groups with its name")
+        elif target not in valid:
             raise JobError(
-                f"unknown target {target!r}; use one of {', '.join(sorted(valid))} or fbgroup:<group>"
+                f"unknown target {target!r}; use one of {', '.join(sorted(valid))} or fbgroup:<group id>"
             )
 
     raw_media = data.get("media")
     if not isinstance(raw_media, list) or not raw_media:
         raise JobError("media must be a non-empty list; Discord approval needs something to show")
     media = list(dict.fromkeys(_resolve_media(job_dir, entry, settings) for entry in raw_media))
+    if len(media) > MAX_MEDIA:
+        raise JobError(f"a post takes at most {MAX_MEDIA} files")
 
     caption = str(data.get("caption") or "")
     captions = _text_map(data.get("captions"), "captions", targets)
@@ -259,6 +214,7 @@ def load_job(job_dir: Path, settings: JobSettings) -> PublishJob:
         targets=targets,
         captions=captions,
         params={str(key): dict(value) for key, value in raw_params.items()},
+        groups=groups,
     )
 
 
@@ -284,23 +240,19 @@ def _publisher_config(raw: object, repo_root: Path) -> dict[str, Any]:
 def resolve_targets(job: PublishJob, settings: JobSettings) -> list[Target]:
     """Turn the job's target names into publisher keys and configs; group posts always go last."""
     platforms = _account_platforms(job.account, settings.repo_root)
-    groups: list[Group] | None = None
     resolved: list[Target] = []
     for requested in job.targets:
         if requested.startswith(GROUP_TARGET_PREFIX):
-            if groups is None:
-                groups = load_groups(settings.resolved_groups_file())
-            group = _find_group(requested.removeprefix(GROUP_TARGET_PREFIX).strip(), groups)
+            group_id = requested.removeprefix(GROUP_TARGET_PREFIX)
             config = _publisher_config(platforms.get("facebook_profile"), settings.repo_root)
-            resolved.append(Target(requested, group.platform_key, f"FB 社團：{group.short}", config))
+            # The reviewer sees the full name and the address, so a wrongly picked group is caught.
+            label = f"FB 社團：{job.groups[group_id]}（https://www.facebook.com/groups/{group_id}/）"
+            resolved.append(Target(requested, f"{FACEBOOK_GROUP_PREFIX}{group_id}", label, config))
             continue
         config = _publisher_config(platforms.get(requested), settings.repo_root)
         if requested in API_PLATFORMS and not config.get("config_folder_path"):
             raise JobError(f"account {job.account!r} has no {requested} credentials folder configured")
         resolved.append(Target(requested, requested, PLATFORM_LABELS[requested], config))
-    keys = [target.platform_key for target in resolved]
-    if len(set(keys)) != len(keys):
-        raise JobError("two targets point at the same group")
     return sorted(resolved, key=lambda target: is_facebook_group(target.platform_key))
 
 
@@ -341,7 +293,7 @@ def review_text(job: PublishJob, targets: list[Target]) -> str:
     ).strip()
 
 
-def _payload(job: PublishJob, target: Target, media_paths: list[str], *, dry_run: bool,
+def _payload(job: PublishJob, target: Target, media_paths: list[str], *,
              delivery_variants: dict[str, Any]) -> dict[str, Any]:
     return {
         "media_paths": media_paths,
@@ -356,7 +308,7 @@ def _payload(job: PublishJob, target: Target, media_paths: list[str], *, dry_run
             }
         },
         "delivery_variants": delivery_variants,
-        "dry_run": dry_run,
+        "dry_run": False,
     }
 
 
@@ -384,9 +336,16 @@ def _target_outcome(target: Target, outcome: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _write_result(run_dir: Path, result: dict[str, Any]) -> None:
+def _write_whole(path: Path, text: str) -> None:
+    """Replace the file in one step, so a power cut never leaves half of it."""
+    partial = path.with_name(path.name + ".partial")
+    partial.write_text(text, encoding="utf-8")
+    os.replace(partial, path)
+
+
+def write_result(run_dir: Path, result: dict[str, Any]) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / RESULT_FILE).write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    _write_whole(run_dir / RESULT_FILE, json.dumps(result, indent=2, ensure_ascii=False))
 
 
 def is_done(job_id: str, settings: JobSettings) -> bool:
@@ -404,28 +363,17 @@ def notification_text(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def plan_job(job_dir: Path, settings: JobSettings) -> dict[str, Any]:
-    """Check a job and show what each target would get, without Discord and without posting."""
-    job = load_job(job_dir, settings)
-    targets = resolve_targets(job, settings)
-    tools = SocialServiceTools(settings.jobs_root / "dry_run")
-    media_paths = [str(path) for path in job.media]
-    return {
-        "job_id": job.job_id,
-        "status": "dry_run",
-        "account": job.account,
-        "already_done": is_done(job.job_id, settings),
-        "targets": [
-            {
-                "target": target.requested,
-                "label": target.label,
-                "dispatch": tools.publish_social(
-                    _payload(job, target, media_paths, dry_run=True, delivery_variants={})
-                )["dispatch_plan"][target.platform_key],
-            }
-            for target in targets
-        ],
-    }
+def _wait_for_group_slot(settings: JobSettings, sleep: Callable[[float], None], clock: Callable[[], float]) -> None:
+    """Hold a group post until the gap since the last browser Facebook post, of any job, has passed."""
+    marker = settings.jobs_root / "last_facebook_post"
+    if marker.is_file():
+        try:
+            last = float(marker.read_text(encoding="utf-8"))
+        except ValueError:
+            last = clock()  # unreadable: wait the whole gap
+        remaining = last + settings.group_gap_seconds - clock()
+        if remaining > 0:
+            sleep(remaining)
 
 
 def run_job(
@@ -435,6 +383,7 @@ def run_job(
     review: DiscordHumanReviewService,
     notify: Callable[[str], object],
     sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.time,
 ) -> dict[str, Any]:
     """Review one job in Discord and, once accepted, post it to each target in turn. Never runs a job twice."""
     job_id = Path(job_dir).name
@@ -443,13 +392,13 @@ def run_job(
     run_dir = settings.run_dir(job_id)
     result: dict[str, Any] = {"job_id": job_id, "status": "in_progress", "started_at": _now(), "targets": []}
     # Claimed before anything else, so a crash mid-publish can never post the same job again.
-    _write_result(run_dir, result)
+    write_result(run_dir, result)
     try:
         job = load_job(job_dir, settings)
         targets = resolve_targets(job, settings)
     except JobError as exc:
         result.update(status="invalid", error=str(exc), finished_at=_now())
-        _write_result(run_dir, result)
+        write_result(run_dir, result)
         notify(notification_text(result))
         return result
 
@@ -472,7 +421,7 @@ def run_job(
             error=decision.fallback_reason or f"review {decision.status}",
             finished_at=_now(),
         )
-        _write_result(run_dir, result)
+        write_result(run_dir, result)
         if decision.status != "rejected":
             notify(notification_text(result))
         return result
@@ -486,163 +435,24 @@ def run_job(
         }
     )
     publish_media = [str(path) for path in processed["media_paths"]] or media_paths
-    browser_facebook_posted = False
     for target in targets:
-        if is_facebook_group(target.platform_key) and browser_facebook_posted:
-            sleep(settings.group_gap_seconds)
+        if is_facebook_group(target.platform_key):
+            _wait_for_group_slot(settings, sleep, clock)
         outcome = tools.publish_social(
-            _payload(
-                job, target, publish_media, dry_run=False,
-                delivery_variants=processed.get("delivery_variants", {}),
-            )
+            _payload(job, target, publish_media, delivery_variants=processed.get("delivery_variants", {}))
         )
         entry = _target_outcome(target, outcome)
         result["targets"].append(entry)
-        _write_result(run_dir, result)
-        if target.platform_key == "facebook_profile" or is_facebook_group(target.platform_key):
-            browser_facebook_posted = browser_facebook_posted or entry["state"] != "skipped"
+        write_result(run_dir, result)
+        posted_in_browser = target.platform_key == "facebook_profile" or is_facebook_group(target.platform_key)
+        if posted_in_browser and entry["state"] != "skipped":
+            _write_whole(settings.jobs_root / "last_facebook_post", str(clock()))
     states = {entry["state"] for entry in result["targets"]}
-    result.update(
-        status="published" if states <= {"published", "submitted", "skipped"} else "partial_failure",
-        finished_at=_now(),
-    )
-    _write_result(run_dir, result)
+    if states == {"skipped"}:
+        status = "skipped"  # nothing went out, so it must not read as published
+    else:
+        status = "published" if states <= {"published", "submitted", "skipped"} else "partial_failure"
+    result.update(status=status, finished_at=_now())
+    write_result(run_dir, result)
     notify(notification_text(result))
     return result
-
-
-def _git(repo_root: Path, *args: str) -> bytes:
-    completed = subprocess.run(
-        ["git", "-C", str(repo_root), *args], capture_output=True, check=False, timeout=300
-    )
-    if completed.returncode != 0:
-        raise RuntimeError(completed.stderr.decode("utf-8", "replace").strip() or f"git {args[0]} failed")
-    return completed.stdout
-
-
-def import_git_jobs(branch: str, settings: JobSettings, *, remote: str = "origin") -> list[str]:
-    """Fetch the jobs branch and copy every job folder that has not run yet into the inbox."""
-    if not _SAFE_NAME.fullmatch(branch):
-        raise JobError(f"unsafe branch name: {branch!r}")
-    ref = f"refs/remotes/{remote}/{branch}"
-    _git(settings.repo_root, "fetch", "--quiet", remote, f"+refs/heads/{branch}:{ref}")
-    listing = _git(settings.repo_root, "ls-tree", "-r", "--name-only", ref, "--", f"{GIT_JOBS_DIR}/")
-    files_by_job: dict[str, list[str]] = {}
-    for path in listing.decode("utf-8").splitlines():
-        parts = path.split("/")
-        if len(parts) < 3 or parts[0] != GIT_JOBS_DIR or not _SAFE_NAME.fullmatch(parts[1]):
-            continue
-        if any(part in {"", ".", ".."} for part in parts[2:]):
-            continue
-        files_by_job.setdefault(parts[1], []).append(path)
-    imported: list[str] = []
-    for job_id, paths in sorted(files_by_job.items()):
-        destination = settings.inbox / job_id
-        if is_done(job_id, settings) or destination.exists() or f"{GIT_JOBS_DIR}/{job_id}/{JOB_FILE}" not in paths:
-            continue
-        staging = settings.inbox / f".{job_id}.partial"
-        shutil.rmtree(staging, ignore_errors=True)
-        for path in paths:
-            target = staging / Path(*path.split("/")[2:])
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(_git(settings.repo_root, "show", f"{ref}:{path}"))
-        staging.rename(destination)
-        imported.append(job_id)
-    return imported
-
-
-def pending_jobs(settings: JobSettings) -> list[Path]:
-    if not settings.inbox.is_dir():
-        return []
-    return [
-        path
-        for path in sorted(settings.inbox.iterdir())
-        if path.is_dir() and _SAFE_NAME.fullmatch(path.name) and (path / JOB_FILE).is_file()
-        and not is_done(path.name, settings)
-    ]
-
-
-def watch(
-    settings: JobSettings,
-    *,
-    review: DiscordHumanReviewService,
-    notify: Callable[[str], object],
-    git_branch: str = "",
-    interval_seconds: float = 120,
-    once: bool = False,
-    sleep: Callable[[float], None] = time.sleep,
-) -> list[dict[str, Any]]:
-    """Poll for jobs and run each, oldest name first. With once=True it makes a single pass."""
-    results: list[dict[str, Any]] = []
-    while True:
-        if git_branch:
-            try:
-                import_git_jobs(git_branch, settings)
-            except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
-                _logger().warning("publish_jobs.git_import_failed | error=%s", exc)
-        for job_dir in pending_jobs(settings):
-            result = run_job(job_dir, settings, review=review, notify=notify, sleep=sleep)
-            # A synced inbox folder gets the outcome next to the job it answers.
-            (job_dir / RESULT_FILE).write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-            results.append(result)
-        if once:
-            return results
-        sleep(interval_seconds)
-
-
-def _parse_args(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        prog="python -m agentic.app.publish_jobs",
-        description="Post prepared jobs to the targets they name, after Discord approval.",
-    )
-    parser.add_argument("--output-root", type=Path, default=REPO_ROOT / "output")
-    parser.add_argument("--groups-file", type=Path, help="Groups allowlist (default PUBLISH_GROUPS_FILE or "
-                        "configs/social_media/facebook_groups.json)")
-    parser.add_argument("--review-timeout", type=int, default=DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS)
-    parser.add_argument("--group-gap", type=float,
-                        default=float(os.getenv("PUBLISH_GROUP_GAP_SECONDS") or DEFAULT_GROUP_GAP_SECONDS))
-    commands = parser.add_subparsers(dest="command", required=True)
-    run = commands.add_parser("run", help="Review and publish one job folder")
-    run.add_argument("job_dir", type=Path)
-    run.add_argument("--dry-run", action="store_true", help="Check the job and print each target's post")
-    watch_cmd = commands.add_parser("watch", help="Keep picking up new jobs from the inbox")
-    watch_cmd.add_argument("--inbox", type=Path, help="Job inbox folder (default OUTPUT/publish_jobs/inbox)")
-    watch_cmd.add_argument("--git-branch", default="", help="Also import jobs from this branch of origin")
-    watch_cmd.add_argument("--interval", type=float, default=120)
-    watch_cmd.add_argument("--once", action="store_true")
-    commands.add_parser("groups", help="List the groups a job may name")
-    return parser.parse_args(argv)
-
-
-def main(argv: list[str] | None = None) -> int:
-    load_dotenv(REPO_ROOT / "media_overload.env", override=False)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    args = _parse_args(argv)
-    settings = JobSettings(
-        output_root=args.output_root.resolve(),
-        groups_file=args.groups_file,
-        review_timeout_seconds=args.review_timeout,
-        group_gap_seconds=args.group_gap,
-    )
-    if args.command == "groups":
-        for group in load_groups(settings.resolved_groups_file()):
-            print(f"fbgroup:{group.short}\t{group.group_id}\t{group.name}")
-        return 0
-    if args.command == "run" and args.dry_run:
-        print(json.dumps(plan_job(args.job_dir, settings), indent=2, ensure_ascii=False))
-        return 0
-    review = DiscordHumanReviewService(settings.output_root)
-    notify = DiscordRunNotificationService().notify
-    if args.command == "run":
-        result = run_job(args.job_dir, settings, review=review, notify=notify)
-        print(json.dumps(result, indent=2, ensure_ascii=False))
-        return 0 if result["status"] == "published" else 1
-    if args.inbox is not None:
-        settings.inbox_dir = args.inbox.resolve()
-    watch(settings, review=review, notify=notify, git_branch=args.git_branch,
-          interval_seconds=args.interval, once=args.once)
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

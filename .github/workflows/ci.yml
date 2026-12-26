@@ -33,6 +33,14 @@ jobs:
       # Tests exercise real FFmpeg/ffprobe and CJK text rendering, same as the Dockerfile.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk
       - run: pip install -e "./agentic[dev]"
+      # The publish hub tests run the real Worker under wrangler dev.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: cloudflare/publish-hub/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: cloudflare/publish-hub
       # The tests read their MySQL account from media_overload.env (gitignored); CI writes it for the service above.
       - run: |
           {

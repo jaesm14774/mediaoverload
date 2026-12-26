@@ -32,10 +32,11 @@
 - [flow-image-fallback.md](flow-image-fallback.md)：Flow 生圖失敗時退回本機 Krea2
 - [browser-cdp-architecture.md](browser-cdp-architecture.md)：Chrome CDP 發布路徑、平台確認與安全邊界
 - [post-approval-media.md](post-approval-media.md)：Discord 通過後換成高解析度影片再發佈的契約
-- [publish-jobs.md](publish-jobs.md)：發文工作，寫好的貼文經 Discord 核准後只發到指定平台與 FB 社團
+- [publish-hub.md](publish-hub.md)：發文中心，助理在雲端排貼文，電腦經 Discord 核准後發到指定平台與 FB 社團
 
 ## guide
 
+- [publish-hub-guide.md](publish-hub-guide.md)：部署發文中心、接上助理、讓電腦自動領貼文
 - [krea2_comfyui_best_practice.md](krea2_comfyui_best_practice.md)：Krea2 工作流操作
 - [image_prompt_guide.md](image_prompt_guide.md)：圖片提示指南
 - [story_card_editorial_guide.md](story_card_editorial_guide.md)：Story Card 編輯指南
