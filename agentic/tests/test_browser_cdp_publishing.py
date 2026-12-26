@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import html
 import json
 import os
@@ -202,6 +203,9 @@ class _SiteState:
         self.x_ids: list[int] = []
         self.fb_draft = ""
         self.fb_rejects = False
+        self.fb_composer_is_page = False
+        self.group_video_reply = False
+        self.group_post_visible = True
         self.x_drops_post = False
         self.x_recent_own_post = False
         self.x_profile_unreadable = False
@@ -253,6 +257,19 @@ def _serve_social_pages() -> Iterator[tuple[str, _SiteState]]:
                 self.send_response(302)  # numeric group that bounces to another group
                 self.send_header("Location", "/groups/22222222/")
                 self.end_headers()
+            elif "/posts/4153449524950393" in self.path:
+                # The real permalink (observed 2026-12-26) opens the post in a modal dialog above
+                # the home feed. The feed, and the hidden notification dialog that quotes
+                # captions, can hold the same text from another place.
+                text = html.escape(str(state.fb_posts[-1]["text"])) if state.fb_posts else ""
+                shown = (
+                    '<div role="dialog" aria-modal="true"><h2>貼文</h2>'
+                    f'<a href="/groups/3208727879422567/">社團</a><p>{text}</p></div>'
+                ) if state.group_post_visible else ""
+                notifications = f'<div role="dialog" aria-label="通知" style="display:none">{text}</div>'
+                self._send_html(
+                    f'<!doctype html><meta charset="utf-8"><div role="main"><p>{text}</p></div>{notifications}{shown}'
+                )
             elif self.path.startswith("/groups/"):
                 state.group_paths.append(self.path)
                 self._send_html(
@@ -266,7 +283,16 @@ def _serve_social_pages() -> Iterator[tuple[str, _SiteState]]:
                     .replace("__DRAFT__", state.fb_draft)
                 )
             elif self.path.startswith("/fb"):
-                self._send_html(_FACEBOOK_HTML.replace("__DRAFT__", state.fb_draft))
+                page = _FACEBOOK_HTML.replace("__DRAFT__", state.fb_draft)
+                if state.fb_composer_is_page:
+                    # /post/create loaded as a page (observed 2026-12-26): same form, no dialog.
+                    page = page.replace('dialog.setAttribute("role", "dialog");', "")
+                    page = page.replace(
+                        '<div id="feed">',
+                        '<div id="feed"><form><div role="textbox" contenteditable="true" '
+                        'aria-label="留言"></div></form>',
+                    )
+                self._send_html(page)
             elif self.path.startswith("/x/logged-out"):
                 self._send_html(_TWITTER_LOGGED_OUT_HTML)
             elif self.path.startswith("/x"):
@@ -285,6 +311,14 @@ def _serve_social_pages() -> Iterator[tuple[str, _SiteState]]:
                     self._send_json({"errors": [{"message": "temporarily blocked"}]})
                     return
                 state.fb_posts.append(json.loads(parse_qs(raw)["variables"][0]))
+                if state.group_video_reply:
+                    # A group video (observed 2026-12-20..26) names the post only in story_id.
+                    story_id = base64.b64encode(b"S:_I100000000000001:VK:4153449524950393").decode()
+                    self._send_json({"data": {"story_create": {
+                        "story_id": story_id, "post_id": None,
+                        "publishing_flow": "FALLBACK", "story": None,
+                    }}})
+                    return
                 url = f"http://127.0.0.1:{self.server.server_port}/user/posts/1001"
                 self._send_json(
                     {"data": {"story_create": {"story_id": "S1", "post_id": "1001", "story": {"url": url}}}}
@@ -492,6 +526,67 @@ class BrowserCdpPublishingTests(unittest.TestCase):
         self.assertEqual(receipt["details"]["group_id"], "3208727879422567")
         self.assertEqual(len(state.fb_posts), 1)
         self.assertIn("卡比今天也在散步", str(state.fb_posts[0]["text"]))
+
+    def _publish_group_video(self, *, visible: bool) -> dict[str, object]:
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
+            state.group_video_reply = True
+            state.group_post_visible = visible
+            try:
+                return publish_via_browser(
+                    "facebook_group",
+                    caption="⚖️ 昨天明明只點沙拉\n\n模板在這裡",
+                    media_paths=[str(self.image_path)],
+                    config=BrowserCdpConfig(
+                        cdp_url=cdp_url,
+                        facebook_url=f"{base_url}/fb",
+                        action_delay_seconds=0.0,
+                        action_timeout_ms=3_000,
+                        screenshot_dir=self.output_root / "screenshots",
+                    ),
+                    group_id="3208727879422567",
+                )
+            finally:
+                self.assertEqual(len(state.fb_posts), 1)
+
+    def test_user_given_a_group_video_whose_reply_has_no_post_id_when_the_post_is_visible_then_it_is_confirmed(
+        self,
+    ) -> None:
+        """User Given Facebook answers a group video with only a story id When the post opens in the group Then the receipt is published with its link."""
+        receipt = self._publish_group_video(visible=True)
+        self.assertEqual(receipt["status"], "published")
+        self.assertTrue(receipt["verified"])
+        self.assertTrue(
+            str(receipt["external_id"]).endswith("/groups/3208727879422567/posts/4153449524950393/")
+        )
+
+    def test_user_given_a_group_video_whose_reply_has_no_post_id_when_the_post_is_not_visible_then_success_is_not_claimed(
+        self,
+    ) -> None:
+        """User Given only a story id When the post does not open and the caption appears only in the feed Then the result stays unconfirmed and names the link to check."""
+        with self.assertRaisesRegex(BrowserCdpUnconfirmedError, "/posts/4153449524950393/"):
+            self._publish_group_video(visible=False)
+
+    def test_user_given_facebook_opens_the_composer_as_a_page_when_publishing_to_the_profile_then_it_is_posted(
+        self,
+    ) -> None:
+        """User Given the profile composer is a full page beside a comment box When publishing Then the caption and media go into the composer and are posted once."""
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
+            state.fb_composer_is_page = True
+            receipt = publish_via_browser(
+                "facebook_profile",
+                caption="整頁式發文",
+                media_paths=[str(self.image_path)],
+                config=BrowserCdpConfig(
+                    cdp_url=cdp_url,
+                    facebook_url=f"{base_url}/fb",
+                    action_delay_seconds=0.0,
+                    action_timeout_ms=3_000,
+                    screenshot_dir=self.output_root / "screenshots",
+                ),
+            )
+        self.assertEqual(receipt["status"], "published")
+        self.assertEqual([post["text"] for post in state.fb_posts], ["整頁式發文"])
+        self.assertEqual(state.fb_posts[0]["files"], ["kirby_scene.png"])
 
     def test_user_given_a_group_id_that_is_not_a_plain_number_when_publishing_then_nothing_is_attempted(self) -> None:
         """Given a missing, URL-shaped, or misplaced group id Then the call is refused before any browser is touched."""

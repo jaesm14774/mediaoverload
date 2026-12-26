@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import os
 import random
@@ -47,6 +49,12 @@ _FB_ATTACHMENT = (
     '[aria-label="移除影片"], [aria-label="Remove video"]'
 )
 _FB_SUBMIT = '[role="button"][aria-label="發佈"], [role="button"][aria-label="Post"]'
+# The profile composer is a dialog, or the same form as a full page when Facebook loads
+# /post/create directly (observed 2026-12-26). Comment boxes are forms without a submit.
+_FB_PROFILE_COMPOSER = (
+    f"div[role=\"dialog\"]:has({_FB_EDITOR}), form:has({_FB_EDITOR}):has({_FB_SUBMIT})"
+)
+_FB_GROUP_VISIBLE_ATTEMPTS = 3
 _FB_AUDIENCE = re.compile("貼文分享對象|Post audience")
 _FB_PUBLIC_AUDIENCES = frozenset({"所有人", "Public"})
 _FB_CREATE_MUTATION = "ComposerStoryCreateMutation"
@@ -491,7 +499,7 @@ def _publish_facebook_profile(
     )
     _human_pause(config)
     trigger.click()
-    dialog = page.locator('div[role="dialog"]').filter(has=page.locator(_FB_EDITOR)).first
+    dialog = page.locator(_FB_PROFILE_COMPOSER).first
     dialog.wait_for(state="visible")
     _human_pause(config)
 
@@ -586,9 +594,10 @@ def _publish_facebook_group(
     """Post into one Facebook group the logged-in account already belongs to.
 
     Same flow as the profile composer, but opened from the group page. The group's
-    own rules (approval queue, required tags) are not modelled: a post that needs
-    admin approval may return no permalink and is then reported as unconfirmed,
-    which the caller must never auto-retry.
+    own rules (approval queue, required tags) are not modelled. A reply that names the
+    post only by story id counts as published once the posting account can open it in
+    the group; a reply that yields neither is reported as unconfirmed, which the caller
+    must never auto-retry.
     """
     platform = "facebook_group"
     origin = urlparse(config.facebook_url)
@@ -652,8 +661,17 @@ def _publish_facebook_group(
         post_url, post_id = _facebook_story_reference(body)
     except Exception as exc:  # noqa: BLE001 - the post was already submitted
         raise _unconfirmed(page, platform, config, f"Unreadable create response: {exc}") from exc
+    seen_in_group = False
     if not (post_url or post_id):
-        raise _unconfirmed(page, platform, config, f"Create response: {body[:300]}")
+        story_post_id = _facebook_story_id_post(body)
+        if not story_post_id:
+            raise _unconfirmed(page, platform, config, f"Create response: {body[:300]}")
+        post_url = f"{origin.scheme}://{origin.netloc}/groups/{group_id}/posts/{story_post_id}/"
+        seen_in_group = _group_post_is_visible(
+            page, dialog, post_url, text, config, group_id=group_id
+        )
+        if not seen_in_group:
+            raise _unconfirmed(page, platform, config, f"Not visible yet, check {post_url}")
     receipt = _receipt(
         platform,
         post_url=post_url,
@@ -663,8 +681,58 @@ def _publish_facebook_group(
         group_id=group_id,
         note="Group posts may sit in an admin approval queue; confirm it is visible in the group.",
     )
-    receipt["verified"] = False  # the create response proves submission, not publication
+    # The create response alone proves submission, not publication.
+    receipt["verified"] = seen_in_group
     return receipt
+
+
+def _facebook_story_id_post(body: str) -> str:
+    """Return the post id packed in ``story_id``, the only one a group video reply carries."""
+    for line in body.splitlines():
+        try:
+            story_id = json.loads(line)["data"]["story_create"]["story_id"]
+            packed = base64.b64decode(story_id, validate=True).decode("ascii")
+        except (ValueError, KeyError, TypeError, binascii.Error):
+            continue
+        match = re.fullmatch(r"S:_I[0-9]+:(?:[A-Z]+:)?([0-9]+)", packed)
+        if match:
+            return match.group(1)
+    return ""
+
+
+def _group_post_is_visible(
+    page: Page,
+    composer: Locator,
+    post_url: str,
+    text: str,
+    config: BrowserCdpConfig,
+    *,
+    group_id: str,
+) -> bool:
+    """Open the permalink and look for the caption inside the opened post.
+
+    Only the modal post dialog of this group counts: the feed behind it and the hidden
+    notification dialog can show the same caption from another place. Never raises, because the post was already submitted.
+    """
+    opening = next((letters for line in text.splitlines() if (letters := _letters(line))), "")
+    if not opening:
+        return False
+    opened_post = page.locator(
+        f'div[role="dialog"][aria-modal="true"]:has(a[href*="/groups/{group_id}/"])'
+    )
+    try:
+        # Leaving earlier could cut off a video that is still uploading.
+        composer.wait_for(state="hidden", timeout=config.post_submit_timeout_ms)
+        for _ in range(_FB_GROUP_VISIBLE_ATTEMPTS):
+            page.goto(post_url, wait_until="domcontentloaded")
+            deadline = time.monotonic() + (config.action_timeout_ms / 1000.0)
+            while time.monotonic() < deadline:
+                if any(opening in _letters(shown) for shown in opened_post.all_inner_texts()):
+                    return True
+                time.sleep(0.25)
+    except PlaywrightError:
+        return False
+    return False
 
 
 def _facebook_audience(dialog: Locator) -> str:

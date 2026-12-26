@@ -228,7 +228,9 @@ def deliver_video(source: Path, target: Path, delivery: dict[str, int]) -> dict[
             select = f"eq(n,round(round(n*{delivery_end}/{source_end})*{source_end}/{delivery_end}))"
         else:
             select = f"eq(n,{actual['length'] - 1})"
-        video_filter = f"select='{select}',setpts=N/({fps}*TB),scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+        # H3 renders on a 32 px grid and ComfyUI stretches the first frame onto it, so
+        # stretching back to the canvas restores the proportions without bars or cropping.
+        video_filter = f"select='{select}',setpts=N/({fps}*TB),scale={width}:{height},setsar=1"
         ratio = actual["length"] / length
         tempos = []
         while ratio > 2:

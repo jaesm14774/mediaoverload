@@ -145,6 +145,25 @@ AIMediaPrompt 範本對 Krea2 的適用度（範例原文、單 seed、1024×102
 - **無格線三連拍與斜切雙區秘密**：素底不畫漫畫框線、由上到下三拍逐格放大失控；或用一條銳利斜線把門外暖光與暗處微光偷玩切成冷暖雙區。
 - **純色連續單線＋畫外真實手筆**：飽和純色底上由一條不斷的白線同時構成地平線與極簡角色，畫面上緣伸入真實握筆人手即興改寫障礙（偏向原創無固定配色角色，故未放入 Kirby 風格池）。
 
+### 2.0.4 2026-12-26 依收藏重排畫風後補上的十二種（尚未經 Krea2 實測）
+
+2026-12-26 把本機風格收藏（316 張圖）改成只按畫風分類，逐類對照 `catalog.json`；找不到對應表面特徵的才新增（order 325–336），並加入 `krea2.yaml`。描述只寫媒材、表面、光與色，不綁角色；**尚未以本機 `krea2_turbo` 出圖驗收**，不合用就從 `enabled` 移除。
+
+| id | 辨識特徵 |
+|---|---|
+| `lineless_grain_flat` | 色塊直接相接，整張均勻紙顆粒 |
+| `dry_ink_spot_colour` | 粗細不一的乾筆墨線，兩三個平塗色，素紙底 |
+| `thin_line_pastel_flat` | 同色相細線加淡色平塗，大片留白 |
+| `faded_screentone_print` | 低對比褪色油墨、彩色細線、網點陰影 |
+| `limited_palette_ink_comic` | 四個平塗墨色，最深的墨同時當線條與陰影 |
+| `prismatic_foil_gloss` | 鏡面金屬與稜光箔片反射 |
+| `soft_cel_film_still` | 手繪賽璐璐被底片拍下的顆粒與褪色 |
+| `morning_window_soft_paint` | 低角度晨光、霧面圓潤造型、葉形影子 |
+| `azurite_silk_scroll` | 深色絹布上的石青礦物彩與金屑 |
+| `raden_nacre_lacquer` | 黑漆底的貝殼切片鑲嵌與金線（`gilded_black_mirror` 是金光繪畫，沒有鑲嵌） |
+| `luminous_leaded_glass` | 背光穿透不規則玻璃片（`stained-glass-flat-art` 偏平面分割圖案，沒有玻璃厚度與波紋） |
+| `solid_ground_graphic_shadow` | 單一飽和底色上的近黑造型與亮邊 |
+
 ### 2.1 一個 visual thesis
 
 先問：「觀眾在一秒內應該讀到哪一個關係？」例如：

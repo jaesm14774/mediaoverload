@@ -6147,6 +6147,174 @@
       ],
       "previews": {},
       "palette": "one deep cool tone and one warm glow"
+    },
+    {
+      "id": "lineless_grain_flat",
+      "order": 325,
+      "name": "grain-textured flat colour shapes",
+      "descriptor": "matte flat-colour picture-book illustration where simple rounded shapes meet edge to edge, soft dry-brush rims on every shape, an even speckled paper grain over the whole surface and one slightly darker tone for shade",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "a few large friendly shapes build the scene around one clear gesture, small props scattered with even spacing and a calm plain ground around them",
+      "palette": "three or four softened mid-tones on a toned paper ground with one brighter accent",
+      "motion": "in video, keep the paper grain and flat shapes steady; one soft bouncy action with simple shape-to-shape movement",
+      "avoid": "heavy outlines, glossy 3D, airbrushed gradients, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "dry_ink_spot_colour",
+      "order": 326,
+      "name": "dry ink contour with spot colour on plain paper",
+      "descriptor": "lively hand-inked drawing with broken dry-brush contours that swell and fray, short scratchy hatching gathered in the shadows, flat matte spot colour laid loosely inside the lines and plain toned paper left open around it",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "one full-figure character with a strong readable pose, a short scribbled ground shadow under it and wide open paper on every side",
+      "palette": "black ink on warm off-white or a single toned paper with two or three flat spot colours",
+      "motion": "in video, keep the ink line weight and paper tone steady; one confident action with a light hand-drawn line boil",
+      "avoid": "smooth vector outlines, glossy 3D, busy scenery, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "thin_line_pastel_flat",
+      "order": 327,
+      "name": "fine tonal line with pale flat tint",
+      "descriptor": "quiet minimal drawing in one fine even line of deep muted colour, pale flat tints of the same hue filling the forms, bright white highlights left as bare paper and a clean powdery background tint",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "one small simplified subject cropped to its most recognisable curve and resting in a large calm field of colour",
+      "palette": "one powdery hue in three steps, from a pale ground to a deep line, with a single tiny warm accent",
+      "motion": "in video, keep the fine line and pale tints constant; one slow small gesture such as a blink or a tilt of the head",
+      "avoid": "heavy shading, texture clutter, glossy 3D, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "faded_screentone_print",
+      "order": 328,
+      "name": "faded pastel screentone print",
+      "descriptor": "faded offset-print illustration in low-contrast milky inks, thin coloured contours in place of black, fine screentone dots inside the shadows, soft paper tooth and pale tone-on-tone ornaments printed behind the character",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "one floating character with trailing ribbons, stars or gears arranged around it on a quiet tinted ground",
+      "palette": "one dusty tinted ground with chalk white and two or three faded inks, all close in value, and one pale yellow accent",
+      "motion": "in video, keep the screentone dots and faded inks registered to the forms; small ornaments drift slowly around one graceful action",
+      "avoid": "strong black outlines, high contrast, neon saturation, glossy 3D, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "limited_palette_ink_comic",
+      "order": 329,
+      "name": "limited-ink dynamic comic",
+      "descriptor": "energetic comic illustration printed in only four flat inks, one saturated dark ink serving as outline and shadow together, crisp angular shadow shapes, clean paper-white highlights and sweeping curls of smoke, water or wind drawn as flat colour",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "characters overlap in a dense dynamic cluster along one sweeping curve, with large and small figures giving depth",
+      "palette": "one deep saturated shadow ink, three strong contrasting mid inks and paper white",
+      "motion": "in video, keep the four inks and hard shadow shapes fixed; one fast readable action with flat-colour smoke or water following through",
+      "avoid": "soft gradients, muddy greys, photographic texture, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "prismatic_foil_gloss",
+      "order": 330,
+      "name": "prismatic foil gloss key art",
+      "descriptor": "high-gloss anime key art with mirror-bright chrome and prismatic foil reflections, crisp tapered ink lines, saturated layered shading, sharp white glints, radiating shards of light and a bright coloured rim on the character",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "the character bursts toward the viewer from the centre of radiating light shards, with strong foreshortening",
+      "palette": "silver-white metal split into spectral cyan, magenta and gold with the character's own colours kept pure",
+      "motion": "in video, let the foil reflections sweep across the metal once while the character makes one powerful action",
+      "avoid": "matte paper texture, dull lighting, muddy shadows, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "soft_cel_film_still",
+      "order": 331,
+      "name": "soft hand-painted cel on film",
+      "descriptor": "hand-painted cel animation frame photographed on film, flat two-tone cel paint with thin warm-brown contours over a gouache-painted background, gentle film grain, slightly faded colour and a faint glow around the lights",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "an ordinary quiet moment seen from a natural eye level, characters resting together inside a softly painted place",
+      "palette": "slightly faded natural colours under one shared evening or night tint",
+      "motion": "in video, a locked camera with subtle film grain; small unhurried character movement over a still painted background",
+      "avoid": "glossy digital highlights, neon saturation, 3D render, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "morning_window_soft_paint",
+      "order": 332,
+      "name": "soft interior paint in low morning sun",
+      "descriptor": "soft smooth-painted interior illustration in low morning sun, rounded matte forms with gentle blended shading, leaf-shaped shadows falling across pale plaster and tile, fine paper grain and a creamy bounce light on every surface",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "a small everyday corner seen straight on, the character close and rounded in the middle of one simple daily routine",
+      "palette": "warm cream, pale sage and honey sunlight with one small cool accent and the character's own clear colour",
+      "motion": "in video, keep the room and sunlight still while leaf shadows sway slightly; one small daily action with soft weight",
+      "avoid": "harsh contrast, neon light, glossy plastic, cluttered rooms, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "azurite_silk_scroll",
+      "order": 333,
+      "name": "azurite mineral painting on dark silk",
+      "descriptor": "classical mineral-pigment landscape painted on dark woven silk, layered azurite and malachite blues with fine ink contours, visible silk weave and worn patches, scattered gold flecks and pale waterfall lines drawn hair by hair",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "a small character travels through immense layered cliffs, cloud bands and falling water",
+      "palette": "deep azurite and ink blue over most of the picture with pale mineral white and one glowing coral-gold edge",
+      "motion": "in video, keep the silk weave and gold flecks steady while mist and water threads drift slowly past one flowing action",
+      "avoid": "glossy 3D, neon glow, thick outlines, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "raden_nacre_lacquer",
+      "order": 334,
+      "name": "mother-of-pearl inlay on black lacquer",
+      "descriptor": "mother-of-pearl inlay on polished black lacquer, every form pieced from cut iridescent shell with shifting green, blue and rose sheen, thin raised gold-wire contours between the pieces, powdered gold dust and a deep mirror-smooth ground",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "one ornamental sweeping form gathers the character with waves, feathers, petals or folds, surrounded by deep quiet black",
+      "palette": "deep black over at least half of the picture, pearl white and iridescent shell with one saturated jewel accent and thin gold",
+      "motion": "in video, keep the inlay pieces fixed to the forms while the pearl sheen travels slowly across them and gold dust drifts",
+      "avoid": "flat matte paint, busy backgrounds, plastic shine, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "luminous_leaded_glass",
+      "order": 335,
+      "name": "light glowing through leaded glass",
+      "descriptor": "luminous leaded-glass picture lit from behind, hundreds of irregular translucent glass pieces with ripples, bubbles and small colour shifts, dark metal seams of varied width, and an opalescent character whose rounded form glows in front of the panes",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "the character sits inside an ornate arch of glass with one large pale disc of light behind it",
+      "palette": "deep jewel tones of one colour family around a pale glowing centre with dark metal seams",
+      "motion": "in video, keep every seam and pane fixed while light moves gently through the glass and the character makes one slow gesture",
+      "avoid": "flat opaque colour, plastic 3D, readable text, logos, watermarks, interface overlays"
+    },
+    {
+      "id": "solid_ground_graphic_shadow",
+      "order": 336,
+      "name": "near-black form on one saturated colour",
+      "descriptor": "bold graphic illustration on one saturated colour field with subtle print grain, the character built mostly from near-black shape with a few hard-edged planes of colour, a crisp bright rim along one side and ragged ink edges where the form melts away",
+      "categories": [
+        "原有角色風格"
+      ],
+      "previews": {},
+      "composition": "one compact character shape with bright readable eyes, a single long cast shadow or ink trail and a large plain field of colour",
+      "palette": "one saturated ground colour, near-black and one hot accent kept for the eyes and rim",
+      "motion": "in video, keep the colour field flat and steady; one sharp pose change with ink edges trailing behind",
+      "avoid": "detailed scenery, soft pastel shading, photographic texture, readable text, logos, watermarks, interface overlays"
     }
   ],
   "source": {
