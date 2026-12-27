@@ -237,6 +237,48 @@ class ComfyWorkflowToolsetTests(unittest.TestCase):
         self.assertEqual(len(result["saved_files"]), 1)
 
 
+    def test_user_requests_a_render_given_another_project_is_restarting_comfyui_when_it_starts_then_it_waits_and_renders(self) -> None:
+        """User requests a render Given another project is restarting ComfyUI right then When the render starts Then it waits for ComfyUI to answer and renders instead of failing."""
+        drops = [True] * 2
+
+        class RestartingComfy(_ComfyStatsHandler):
+            def do_GET(self) -> None:
+                if drops:
+                    drops.pop()
+                    self.close_connection = True
+                    return
+                super().do_GET()
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), RestartingComfy)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            toolset = ComfyWorkflowToolset(
+                asset_registry=_FakeAssetRegistry(temp_root), output_root=temp_root,
+                comfy_host="127.0.0.1", comfy_port=server.server_port,
+            )
+            toolset.adapter = _FakeAdapter()
+            toolset.specs = {
+                "comfy.workflow.image_to_video": ComfyWorkflowSpec(
+                    name="comfy.workflow.image_to_video",
+                    workflow_name="demo",
+                    output_folder="videos",
+                    file_prefix="agentic_i2v",
+                    count_payload_key="video_count",
+                )
+            }
+            result = toolset.execute(
+                "comfy.workflow.image_to_video",
+                {"workflow_name": "demo", "run_dir": str(temp_root), "video_count": 1,
+                 "prompt": "Kirby crosses a meadow. The camera follows his steps."},
+            )
+
+        self.assertEqual(len(result["saved_files"]), 1)
+
     def test_user_runs_out_of_memory_given_comfyui_cannot_restart_when_the_retry_is_prepared_then_both_problems_are_reported(self) -> None:
         """User runs out of GPU memory Given ComfyUI cannot restart for the retry When the failure is reported Then it names both the memory problem and the restart problem."""
         with TemporaryDirectory() as temp_dir:

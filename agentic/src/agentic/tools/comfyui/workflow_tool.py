@@ -56,6 +56,7 @@ class ComfyWorkflowToolset:
         self.output_root = output_root
         self.output_root.mkdir(parents=True, exist_ok=True)
         self.comfy_host, self.comfy_port = comfy_endpoint(comfy_host, comfy_port)
+        self.restart_wait_seconds = 180.0
         self.adapter = ComfyAdapter()
         self.specs = self._build_specs()
 
@@ -452,12 +453,18 @@ class ComfyWorkflowToolset:
 
     def _check_server(self) -> None:
         url = f"http://{self.comfy_host}:{self.comfy_port}/system_stats"
-        try:
-            with urllib.request.urlopen(url, timeout=5) as response:
-                if response.status >= 400:
-                    raise RuntimeError(self._connection_error_message())
-        except (urllib.error.URLError, TimeoutError, RuntimeError) as exc:
-            raise RuntimeError(self._connection_error_message()) from exc
+        # ComfyUI is shared: it may be down only because someone else is restarting it.
+        deadline = time.monotonic() + self.restart_wait_seconds
+        while True:
+            try:
+                with urllib.request.urlopen(url, timeout=5):
+                    return
+            except urllib.error.HTTPError as exc:  # something answered, so waiting cannot help
+                raise RuntimeError(self._connection_error_message()) from exc
+            except OSError as exc:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(self._connection_error_message()) from exc
+                time.sleep(0.5)
 
     def _connection_error_message(self) -> str:
         return (

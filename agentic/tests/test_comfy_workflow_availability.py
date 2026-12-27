@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import socket
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 
 import pytest
 
@@ -29,6 +32,8 @@ def test_user_given_comfyui_is_unavailable_when_an_image_render_is_requested_the
         comfy_port=_unused_loopback_port(),
     )
 
+    toolset.restart_wait_seconds = 0
+
     with pytest.raises(RuntimeError, match="ComfyUI is not reachable"):
         toolset.execute(
             "comfy.workflow.text_to_image",
@@ -36,3 +41,40 @@ def test_user_given_comfyui_is_unavailable_when_an_image_render_is_requested_the
         )
 
     assert not run_dir.exists()
+
+
+class _BrokenServer(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_error(500)
+
+    def log_message(self, *_args: object) -> None:
+        pass
+
+
+def test_user_given_the_comfyui_port_answers_with_an_error_when_an_image_render_is_requested_then_it_fails_without_waiting(
+    tmp_path: Path,
+) -> None:
+    """User Given something on the ComfyUI port answers with an HTTP error When an image render is requested Then it fails at once instead of waiting for a restart."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _BrokenServer)
+    thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+    thread.start()
+    toolset = ComfyWorkflowToolset(
+        asset_registry=AssetRegistry(PROJECT_ROOT),
+        output_root=tmp_path / "tool-output",
+        comfy_host="127.0.0.1",
+        comfy_port=server.server_port,
+    )
+    toolset.restart_wait_seconds = 20
+    started = time.monotonic()
+    try:
+        with pytest.raises(RuntimeError, match="ComfyUI is not reachable"):
+            toolset.execute(
+                "comfy.workflow.text_to_image",
+                {"run_dir": str(tmp_path / "run"), "prompt": "A paper lantern over a quiet canal."},
+            )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+    assert time.monotonic() - started < toolset.restart_wait_seconds

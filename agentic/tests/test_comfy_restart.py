@@ -10,7 +10,7 @@ import json
 import socket
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from threading import Thread, Timer
 from urllib import request
 
 from agentic.tools.comfyui.process import restart_comfyui
@@ -35,6 +35,22 @@ class _FakeComfy(ThreadingHTTPServer):
         self.rebooted = False
         self.reboots = 0
         self.new_process_polls = 0
+        # Refuse connections for this long right after the next idle /queue answer.
+        self.outage_after_queue_seconds = 0.0
+
+    def refuse_connections(self, seconds: float) -> None:
+        address = self.server_address
+        self.shutdown()  # the accept loop must be out of select() before its socket goes away
+        self.socket.close()
+
+        def listen_again() -> None:
+            self.socket = socket.socket()
+            self.server_address = address
+            self.server_bind()  # reuses the address: Linux still holds the old connections' port
+            self.server_activate()
+            self.serve_forever(poll_interval=0.01)
+
+        Timer(seconds, listen_again).start()
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -59,6 +75,9 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path == "/queue":
             seen = self.server.queue_script.pop(0) if self.server.queue_script else None
+            outage, self.server.outage_after_queue_seconds = self.server.outage_after_queue_seconds, 0.0
+            if outage:
+                self.server.refuse_connections(outage)
             if seen == DOWN:
                 self._drop()
             else:
@@ -147,14 +166,34 @@ class ComfyRestartTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "409"):
             _quick(server.server_port)
 
-    def test_user_requests_an_h3_render_given_comfyui_is_not_running_when_it_is_prepared_then_the_error_says_it_is_unreachable(self) -> None:
-        """User requests an H3 render Given nothing listens on the ComfyUI port When the render is prepared Then the error says ComfyUI is unreachable instead of waiting for a restart."""
+    def test_user_requests_an_h3_render_given_comfyui_is_not_running_when_it_stays_down_then_the_error_says_it_is_unreachable(self) -> None:
+        """User requests an H3 render Given nothing listens on the ComfyUI port When the wait for it runs out Then the error says ComfyUI is unreachable."""
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             closed_port = probe.getsockname()[1]
 
         with self.assertRaisesRegex(RuntimeError, "not reachable"):
-            _quick(closed_port)
+            _quick(closed_port, timeout_seconds=0.3)
+
+    def test_user_requests_an_h3_render_given_another_project_is_restarting_comfyui_when_it_is_prepared_then_it_waits_and_restarts_it(self) -> None:
+        """User requests an H3 render Given another project is restarting ComfyUI right then When the render is prepared Then it waits for ComfyUI to answer and carries on instead of failing."""
+        server = self._serve(queue_polls=[DOWN] * 5, polls_after_reboot=[DOWN] * 5)
+
+        _quick(server.server_port)
+
+        self.assertEqual(server.reboots, 1)
+        self.assertGreaterEqual(server.new_process_polls, 1)
+
+    def test_user_requests_an_h3_render_given_comfyui_goes_down_just_before_the_restart_request_when_it_is_prepared_then_it_waits_and_asks_again(self) -> None:
+        """User requests an H3 render Given another project takes ComfyUI down between the queue check and the restart request When the render is prepared Then it waits for ComfyUI and restarts it instead of failing."""
+        server = self._serve(polls_after_reboot=[DOWN] * 5)
+        # Longer than the ~2 s Windows takes to report a refused loopback connection.
+        server.outage_after_queue_seconds = 3.0
+
+        _quick(server.server_port, timeout_seconds=10)
+
+        self.assertEqual(server.reboots, 1)
+        self.assertGreaterEqual(server.new_process_polls, 1)
 
     def test_user_requests_an_h3_render_given_comfyui_ignores_the_reboot_when_it_is_prepared_then_it_fails_instead_of_rendering_on_the_old_process(self) -> None:
         """User requests an H3 render Given ComfyUI never goes down after the reboot request When the render is prepared Then it fails instead of rendering on the old process."""

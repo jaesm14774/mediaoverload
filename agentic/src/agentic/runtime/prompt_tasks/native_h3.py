@@ -220,9 +220,9 @@ def generate_native_h3_storyboard(
     subject_reference = "; ".join(
         part for part in (", ".join(character_names), canonical_identity) if part
     )
-    if int(duration_seconds) not in {5, 10, 15, 20}:
+    if int(duration_seconds) not in {8, 10, 15, 20}:
         raise PromptGenerationError(
-            "Native H3 storyboard generation currently supports duration_seconds=5, 10, 15 or 20."
+            "Native H3 storyboard generation currently supports duration_seconds=8, 10, 15 or 20."
         )
     # Database articles are source material, not bounded creative briefs.
     # Keep an explicit excerpt for H3 without modifying the shared selection.
@@ -318,7 +318,8 @@ def generate_native_h3_storyboard(
                     "a split second before the first beat, saying where the character is in that place, facing the camera, and where the prop of the gag "
                     "sits beside it, with nothing yet moving; the reset returns to exactly this arrangement."
                     if replayable_loop
-                    else "Return one story object with 3 to 5 time-ordered native_shots. Give each a concise title, visible action, physical cause, visible effect or state change, and camera direction."
+                    else "Return one story object with 3 to 5 time-ordered native_shots. Give each a concise title, visible action, physical cause, visible effect or state change, and camera direction. "
+                    "Also give opening_picture: one still of the instant before the first action, with nothing the shots bring about visible yet."
                 ),
                 (
                     "Shape the clip as one replayable gag in three beats: the character wants something, an accident or the scene pushes back harder than expected, and the character reacts big before a reset event snaps everything back to the opening arrangement. The reset is part of the joke, not a walk back: a portal, an inhale-and-spit, a thunderclap, a fall that lands in the opening pose, a transformation that pops back. The character may travel across the frame, leave and re-enter, stretch, inflate, deflate, or transform at the peak; only the first and last frames must match. Use the character's own signature ability or anatomy as the engine of at least one beat; if swapping in a different character leaves the gag unchanged, rewrite it. Beat two must be an accident or escalation, never the same action repeated harder. Do not stage in-place oscillation: no hopping left-right after a flipping panel, no pushing a hinged object that swings back, no pressing something that springs back unchanged. Keep each beat simple enough to read on a phone."

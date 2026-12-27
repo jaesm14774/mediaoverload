@@ -429,15 +429,17 @@ LOOP_OPENING_FRAME_VARIANT_GUIDANCE = (
     "position, and the background colour. Every item a character carries in its description stays in its hands, "
     "fully visible, in every variant."
 )
-# These two are held to the picture the story writer described, an opening or an ending that must show the news thing's size
-# and state at a glance. The general layouts shrink the character into a vast world, which hides exactly that.
-HELD_PICTURE_GENERATION_TYPES = frozenset({"native_h3_fl2va_story", "native_h3_l2va_story"})
+# These are held to the picture the story writer described, an opening or an ending that must show the news thing's size
+# and state at a glance. The general layouts shrink the character into a vast world, which hides exactly that, or put it
+# inside the thing, which is already the middle of the story.
+HELD_PICTURE_GENERATION_TYPES = frozenset({"native_h3_story", "native_h3_fl2va_story", "native_h3_l2va_story"})
 HELD_PICTURE_VARIANT_GUIDANCE = (
     "These are still-image prompts for alternate drawings of one described picture that a video starts or ends on. The related "
     "motion prompt tells the whole clip; use it only to understand the picture, and draw no other moment of it. Every variant "
     "keeps the character's place and pose, the main object, its size, number and state, and the place exactly as the base still "
-    "prompt says them, in a full-bleed frame. The main object stays as large as described and the character's face stays "
-    "readable. Vary only the viewing angle onto the scene, which side the character is on, and what stands in the near and far distance."
+    "prompt says them, in a full-bleed frame, with each character on the side of the frame the motion prompt has it at that "
+    "moment. The main object stays as large as described and the character's face stays readable. Vary only the viewing angle "
+    "onto the scene and what stands in the near and far distance."
 )
 STEADY_IMAGE_VARIANT_RESPONSE_CONTRACT = (
     "Return exactly the requested number of image prompt variants. Each prompt must be a complete, standalone scene "

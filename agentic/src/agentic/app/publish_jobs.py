@@ -437,8 +437,15 @@ def run_job(
         }
     )
     publish_media = [str(path) for path in processed["media_paths"]] or media_paths
+    profile_missing = False
     for target in targets:
         if is_facebook_group(target.platform_key):
+            # A group post only earns when the same post reached the profile first.
+            if profile_missing:
+                result["targets"].append(_target_outcome(target, {"skipped_platforms": {
+                    target.platform_key: "the profile post did not go out"}}))
+                write_result(run_dir, result)
+                continue
             _wait_for_group_slot(settings, sleep, clock)
         outcome = tools.publish_social(
             _payload(job, target, publish_media, delivery_variants=processed.get("delivery_variants", {}))
@@ -446,6 +453,8 @@ def run_job(
         entry = _target_outcome(target, outcome)
         result["targets"].append(entry)
         write_result(run_dir, result)
+        if target.platform_key == "facebook_profile":
+            profile_missing = entry["state"] not in ("published", "submitted")
         posted_in_browser = target.platform_key == "facebook_profile" or is_facebook_group(target.platform_key)
         if posted_in_browser and entry["state"] != "skipped":
             _write_whole(settings.jobs_root / "last_facebook_post", str(clock()))

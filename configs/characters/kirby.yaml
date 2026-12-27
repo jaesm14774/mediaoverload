@@ -188,12 +188,12 @@ generation:
     analyze_audio: true
   native_h3_l2va_story:
     storyboard_path: configs/storyboards/native_h3_15s.yaml
-    duration_seconds: 5
+    duration_seconds: 8
     workflow_name: minimax_h3_l2va
     keyframe_workflow_name: krea2_turbo_hires
     keyframe_candidate_count: 6
     require_human_review: true
-    length: 124
+    length: 192
     frame_rate: 24
     require_audio: true
     require_stereo_audio: true

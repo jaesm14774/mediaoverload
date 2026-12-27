@@ -62,7 +62,7 @@ T2VA、I2VA、FL2VA 與 L2VA 使用 FastVideo 的 FastH3 8 步蒸餾：INT8 Conv
 
 ## 重啟
 
-重啟經 ComfyUI-Manager 的 `POST /v2/manager/reboot`，等新程序回應 `/system_stats` 才繼續；Manager 拒絕、程序未重啟或逾時未回來都直接失敗，不在舊程序上渲染。因此 ComfyUI 必須以 `--enable-manager` 啟動，且 Manager 允許 reboot（監聽 loopback，或 Manager 設定 `network_mode = personal_cloud`，安全等級為 normal 以下）。Manager 會自動拿掉 `--windows-standalone-build`，其餘啟動參數保留（依 ComfyUI-Manager 4.2.2 原始碼）。「舊程序已關閉」以連續多次探測失敗判定，單次斷線不算重啟完成。
+重啟經 ComfyUI-Manager 的 `POST /v2/manager/reboot`，等新程序回應 `/system_stats` 才繼續；Manager 拒絕、程序未重啟或逾時未回來都直接失敗，不在舊程序上渲染。因此 ComfyUI 必須以 `--enable-manager` 啟動，且 Manager 允許 reboot（監聽 loopback，或 Manager 設定 `network_mode = personal_cloud`，安全等級為 normal 以下）。Manager 會自動拿掉 `--windows-standalone-build`，其餘啟動參數保留（依 ComfyUI-Manager 4.2.2 原始碼）。「舊程序已關閉」以連續多次探測失敗判定，單次斷線不算重啟完成。ComfyUI 是與其他專案共用的，送出重啟前或出圖前連不上，可能只是別人正在重啟它：等待最多 3 分鐘，仍沒回應才報 `ComfyUI is not reachable`；重啟請求本身被拒絕連線時，回到「等佇列清空」再送一次。代價是 ComfyUI 真的沒開時，要等滿 3 分鐘才看到錯誤。
 
 除了換模型的閘門，`comfy.render_h3` 與 `comfy.subject_matte` 經 `render_alone` 在開始前與結束後（成功或失敗都做）各重啟一次，讓每次 H3 與去背都獨自活在乾淨程序裡，連續 H3 之間也一樣（11-20 的情形）。渲染失敗時回報渲染本身的錯誤，重啟也失敗則附在同一個例外上；渲染成功但事後重啟失敗，整次呼叫算失敗。
 

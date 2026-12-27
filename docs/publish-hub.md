@@ -39,7 +39,7 @@ MCP 端點是 Worker 的 `/mcp`。
 1. 電腦每 60 秒向 Worker 領一則，狀態改成 `claimed`。還沒開始的 `claimed` 貼文下次仍會給（回應遺失、下載失敗、電腦重開）。開始前向 Worker 改成 `running`，只有一個 runner 改得成（不論在哪個資料夾或哪台電腦），`running` 的貼文不再發給任何人。同一個資料夾同時只有一個 runner 在處理（檔案鎖）。Chrome 不可用時不領。
 2. 素材下載到 `output/publish_jobs/inbox/<id>/`，先寫 `runs/<id>/result.json`（`in_progress`）。有這個檔的 id 永遠不再跑。
 3. 連同列出各平台完整文案的 `review.md` 送到 Discord；社團顯示完整名稱與網址。只有按下接受才發，拒絕、逾時（30 分鐘）或 Discord 沒設定都是 `not_approved`。
-4. 一次發一個目標。社團排最後；每則社團貼文和上一則瀏覽器 FB 貼文至少相隔 `PUBLISH_GROUP_GAP_SECONDS`（預設 300 秒），跨貼文也算。
+4. 一次發一個目標。社團排最後；工作含 `facebook_profile` 而它沒發出去時，社團目標一律略過（社團貼文要先發過個人主頁才計收益）；每則社團貼文和上一則瀏覽器 FB 貼文至少相隔 `PUBLISH_GROUP_GAP_SECONDS`（預設 300 秒），跨貼文也算。
 5. 結果回寫 Worker 並在 Discord 通知。回寫失敗下一輪再送。中途當機或出錯的貼文回報 `interrupted`，不重發。
 
 每個目標都被略過時整則是 `skipped`。目標狀態：`published`、`submitted`（社團收下但還沒在社團裡看到，可能等管理員審核）、`skipped`、`unconfirmed`（結果不明，不重試）、`failed`。

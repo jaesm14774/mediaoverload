@@ -5,7 +5,7 @@
 ## 結論先講
 
 1. **每個 job 內部大多已經是「同模型先做完再換」**。真正反覆來回換的只有兩處：
-   - `news_fusion_story`：Krea → Klein → H3 → Klein → H3 → Klein → H3，3 個 beat 有 6 次家族切換，5 個 beat 有 10 次。依賴圖允許重排成固定 4 次，但實測（見「實測結果」）在這台機器上切換只花 0 到 6 秒，重排沒有可量測的加速，所以沒有採用。
+   - `news_fusion_story`：Krea ×N → H3 → Klein → H3 → Klein → H3，3 個 beat 有 5 次家族切換，5 個 beat 有 9 次（2026-12-27 起關鍵幀全由 Krea 畫，之前是 2N 次）。依賴圖允許重排成固定 3 次；重排實測（當時是 6 次減到 4 次，見「實測結果」）在這台機器上切換只花 0 到 6 秒，重排沒有可量測的加速，所以沒有採用。
    - `serial_video`：每集 Ref2VA（第 1 段）→ FastH3（第 2..N 段），下一集又回 Ref2VA。每集至少 2 次切換，7 集的系列約 13 次。依賴鏈限制，**無法用重排解決**，只能靠 A/B 決定是否改配方（見下）。
 2. **跨 job 批次化目前不值得做**。scheduler 是單執行緒、一次一個 job（`scheduler/scheduler.py:254-256`），目前環境檔設為每 1 小時一次（`SCHEDULER_INTERVAL_HOURS=1`，程式預設值是 4）。一個 job 在 H3 上就花數十分鐘，job 之間多一次切換相對很小。串行劇集還因為人工審核與 ledger 而不能並行（見提案 B）。手動連跑多個策略（例如 A/B 比較）時，把只用 Krea 的策略排在一起即可，不需要程式支援。
 3. **ComfyUI 端的佇列排序幫不上忙**。runner 每次只送一個 `/prompt` 並等它完成（`runner.py:56-143`、`tools/comfyui/client.py`），ComfyUI 的 `front` / `number` 優先級無事可排。排程必須在 planner 端做。
@@ -35,7 +35,7 @@ ComfyUI 新版預設啟用 Dynamic VRAM（aimdo）。權重以檔案映射（mma
 | native_h3_ref2va（有 manifest） | Ref2VA only | 0 | 0 | 不動 |
 | native_h3_story / native_h3_loop_story / native_h3_l2va_story / native_h3_ref2va（無 manifest） / text2image2video / game_sprite | Krea ×K → H3（→ NVIDIA VFX） | 1 | 1 | 不動：圖必須先審核才能餵影片 |
 | native_h3_fl2va_story | Krea ×6 → Klein ×6 → H3 | 2 | 2 | 不動：結尾幀依賴審核後的開場幀 |
-| **news_fusion_story** | Krea → Klein → H3 → Klein → H3 → Klein → H3 | **2N**（N 為 beat 數；3 個 beat＝6，5 個＝10） | **4** | **重排節點順序** |
+| **news_fusion_story** | Krea ×N → H3 → Klein → H3 → Klein → H3 | **2N−1**（N 為 beat 數；3 個 beat＝5，5 個＝9） | **3** | **重排節點順序** |
 | **serial_video** | 每集 Ref2VA → FastH3 ×（N-1）；下一集再 Ref2VA | 每集 2 | 每集 2 | 配方 A/B（可選） |
 
 表中未列的項目：
@@ -44,7 +44,7 @@ ComfyUI 新版預設啟用 Dynamic VRAM（aimdo）。權重以檔案映射（mma
 
 ## 提案 A：news_fusion_story 重排節點（已實測，未採用）
 
-以下是當時的設計，保留作為日後 RAM 吃緊、切換變貴時重做的依據。
+以下是當時的設計，保留作為日後 RAM 吃緊、切換變貴時重做的依據。文中的「Klein 關鍵幀 2..N」是 2026-12-27 以前的流程，現在關鍵幀全由 Krea 畫，Klein 只畫銜接圖。
 
 ### 為什麼安全
 

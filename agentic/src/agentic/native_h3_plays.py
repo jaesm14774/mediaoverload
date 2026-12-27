@@ -21,6 +21,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from agentic.runtime.contracts import REVEAL_VIDEO_DURATION_SECONDS
 from agentic.video_directing import (
     FILM_MOTION_DIRECTION,
     REVEAL_MOTION_DIRECTION,
@@ -66,12 +67,14 @@ _STILL = (
 _OWN_ENDING = "It belongs to this story alone; an ending that would suit another story is wrong."
 
 ABILITY_TURN = StoryPlay(
-    fields=("news_material", "ability", "want", "expectation", "turn", "ending"),
+    fields=("news_material", "ability", "want", "opening_picture", "expectation", "turn", "ending"),
     rules=(
         f"{_NEWS_MATERIAL} Light, aura, symbol or weather does not stand for it.",
         ABILITY_RULE,
         "want: what the character wants from news_material in this place, because of this article. The character goes after it with "
         "its whole body from the first second; it is never a bystander watching the news happen, it makes the story happen.",
+        f"opening_picture: {_STILL}, at the instant before the first action: the character poised to go for news_material, both "
+        "whole in the picture, and nothing the shots go on to bring about visible yet.",
         "expectation: what a viewer assumes will happen next after seeing the opening second.",
         "turn: what happens instead at about two thirds of the clip, produced by the ability acting on news_material. At that instant the "
         "picture is clearly different from the opening picture (what is in the frame, how big things are, what has changed) and a viewer "
@@ -79,8 +82,8 @@ ABILITY_TURN = StoryPlay(
         "it did not cause.",
         "ending: what is different in the scene when the clip ends, a visible consequence of the turn that stays, and how that "
         f"consequence leaves the character. It is not a return to the opening. {_OWN_ENDING}",
-        "Then write 3 to 4 native_shots in time order: the first has the character already going after the want, the next is "
-        "news_material pushing back or answering, one shot is the turn, and the last shows the ending. No two shots may use the same "
+        "Then write 3 to 4 native_shots in time order: the first starts from opening_picture and sends the character after the "
+        "want at once, the next is news_material pushing back or answering, one shot is the turn, and the last shows the ending. No two shots may use the same "
         "body movement, and the same movement in other words counts as the same. The article's own mood decides how the turn feels.",
     ),
     shot_fields=("time", "title", "action", "physical_cause", "state_change"),
@@ -117,7 +120,7 @@ LAST_PICTURE_REVEAL = StoryPlay(
         "shared_look",
     ),
     rules=(
-        "The clip is five seconds long and held to one picture only, its last frame. It is a reveal: for the first half the viewer is "
+        f"The clip is {REVEAL_VIDEO_DURATION_SECONDS} seconds long and held to one picture only, its last frame. It is a reveal: for the first half the viewer is "
         "sure of watching something else, and the second half shows what it really was.",
         _NEWS_MATERIAL,
         f"ending_picture: {_STILL}. Invent it first: the character with news_material, in a situation the article suggests and nobody "

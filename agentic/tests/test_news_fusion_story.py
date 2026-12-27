@@ -201,6 +201,26 @@ def test_user_given_a_seam_frame_when_the_klein_node_runs_then_it_edits_the_clip
     assert "mid-air on the rope" in payload["prompt"]
 
 
+@pytest.mark.parametrize("beat", [2, 3])
+def test_user_given_a_later_beat_in_a_new_place_when_its_first_frame_is_drawn_then_it_is_painted_from_its_own_description(
+    tmp_path, beat
+):
+    """User Given a story whose later beat moves somewhere new, When that beat's first frame is drawn, Then it is painted from the beat's own description, not edited from the previous beat's picture, which would keep the old place."""
+    plan = build_plan(tmp_path, beats=3)
+    node = by_id(plan)[f"fusion-keyframe-{beat:02d}"]
+    outputs = {dep: {"saved_files": ["previous_beat.png"]} for dep in node.depends_on}
+    outputs["fusion-story"] = {f"beat_{beat}_keyframe_prompt": "a starry observatory above the sea"}
+    tools = RecordingTools()
+    context = SimpleNamespace(plan=plan, node=node, state=RunState(goal={}, metadata={}, node_outputs=outputs))
+
+    AgentMediaSkills(tools, tmp_path).generate_keyframe(context)
+
+    tool, payload = tools.calls[0]
+    assert tool == "comfy.workflow.text_to_image"
+    assert "starry observatory" in payload["prompt"]
+    assert "image_path" not in payload
+
+
 def test_user_given_human_review_when_the_plan_is_built_then_no_video_renders_before_every_keyframe_is_approved(tmp_path):
     """User Given human review, When the plan is built, Then every keyframe has a review step and every clip anchors on the approved frames."""
     nodes = by_id(build_plan(tmp_path, beats=3, human_review=True))

@@ -423,9 +423,9 @@ routing:
         image_workflow_name: "Krea2 creates the opening keyframe candidates; the one frame chosen in review is bound as both first_frame and last_frame, so no second ending image is made."
         video_workflow_name: "Native H3 FL2VA stage. It receives the same approved image as first_frame and last_frame, so the clip ends where it began."
       news_fusion_story:
-        image_workflow_name: "Krea2 draws the first beat keyframe; FLUX Klein edits each later keyframe from the previous one."
+        image_workflow_name: "Krea2 draws each beat's opening keyframe from that beat's own description."
         video_workflow_name: "Native H3 I2VA renders each beat from its approved keyframe; the FL2VA bridge workflow joins clips."
-        refine_workflow_name: "FLUX Klein reference edit that keeps the character while applying the next beat."
+        refine_workflow_name: "FLUX Klein reference edit that paints each seam's halfway picture from the clip's real last frame."
       real_world_intruder:
         image_workflow_name: "Krea2 draws the real-photo keyframe with one small flat 2D character in it, and separately the kid's marker sketch of that character."
         video_workflow_name: "Native H3 I2VA renders one locked-camera clip of fifteen seconds from the approved keyframe; the sketch is taped into its corner afterwards."
