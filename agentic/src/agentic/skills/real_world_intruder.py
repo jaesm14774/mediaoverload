@@ -28,21 +28,15 @@ FRAME_KEYS = ("selected_frame_path", "selected_assets", "saved_files")
 # the character as the payoff began at ten seconds. The 12-20 and 12-21 clips still reframed (Kracko jumped at 5 s and
 # 9 s, Kirby was pushed in from 5 s until it filled the frame): "covers real distance across the frame" made the video
 # model follow a character that travelled, so the big motion now happens in place and the real thing does the travelling.
+# 12-26: nothing here or after the last beat may set how much the character moves. Fixed lines that demanded big motion
+# had every character hopping and flailing at nothing once the event was over; the writer sets the rhythm per news item.
 LOCKED_SCENE = (
     "Real photograph look with one flat 2D cartoon character; a locked-off static tripod shot holding the same wide framing "
     "from the first frame to the last, so the room stays exactly where it is and nothing in the real photo moves except "
     "the character and what it touches; "
-    "the character stays small, about one fifth of the frame height, for the whole clip, and stays on its own small patch of floor; "
-    "the character acts cutely and curiously with its whole body, and the real things it touches visibly respond; "
-    "large, fast, lively whole-body motion in the second and third shots, played in place on that patch of floor, "
-    "while the real things it touches move a long way across the frame, until the last frame, still in motion on the last frame."
-)
-
-
-# Live run: with the reaction buried in a long sentence, H3 animated the event and left the character standing.
-PAYOFF_TAIL = (
-    "The character's own reaction lasts the whole shot: its body leaves its pose, "
-    "and it is still mid-reaction on the last frame."
+    "the character stays small, about one fifth of the frame height, for the whole clip, and stays on its own small patch of floor, "
+    "so it is the real thing that travels; "
+    "the character's body shows what it feels at each moment, and the real things it touches visibly respond."
 )
 
 
@@ -51,8 +45,7 @@ def timed_shots(story: dict[str, Any], *, opening: str = "") -> str:
     shots = []
     for number, (field, start) in enumerate(zip(BEAT_FIELDS, BEAT_STARTS), start=1):
         cut = (f"{opening} " if opening else "") if number == 1 else f"{h3_continuation(str(start))} "
-        tail = f" {PAYOFF_TAIL}" if number == len(BEAT_FIELDS) else ""
-        shots.append(f"[Shot {number}] {cut}{story[field]}{tail}")
+        shots.append(f"[Shot {number}] {cut}{story[field]}")
     return " ".join(shots)
 
 
@@ -154,7 +147,7 @@ class RealWorldIntruderSkills:
             "comfy.render_h3",
             {
                 "workflow_name": str(inputs["workflow_name"]),
-                "run_dir": str(build_run_dir(self.output_root, story["setup_beat"], "intruder_clip", default_slug="real_world_intruder")),
+                "run_dir": str(build_run_dir(self.output_root, story["first_beat"], "intruder_clip", default_slug="real_world_intruder")),
                 "prompt": prompt,
                 "h3_mode": "i2va",
                 "width": int(inputs["width"]),

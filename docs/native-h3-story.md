@@ -29,7 +29,7 @@ python run_media_interface.py --character kirby --generation-type native_h3_stor
 
 **結尾為什麼不再要求動到最後一格（2026-12-22）**：舊規則禁止結尾靜下來，又限定角色只能上下左右移動、不能靠近或遠離鏡頭，轉折之後剩下的幾秒唯一合法的動作就是原地跳，所以每支片都停在同一個雀躍的 Kirby。寫手的總指示也換成 `STORY_VIDEO_SYSTEM_PROMPT`，因為原本那份同樣要求「不要定住、同一動作連做兩三次」。循環片（loop）需要頭尾相接，維持舊規則。
 
-`native_h3_t2v_story` 原樣走這份契約。`native_h3_fl2va_story`、`native_h3_l2va_story` 與 `native_h3_ref2va` 各有自己的玩法與欄位，不走這份，見 [native-h3-mode-stories.md](native-h3-mode-stories.md)。其中 `native_h3_fl2va_story` 與 `native_h3_l2va_story` 在 Kirby 的權重表裡（各 0.1），`native_h3_ref2va` 不在。
+`native_h3_t2v_story` 原樣走這份契約。`native_h3_fl2va_story`、`native_h3_l2va_story` 與 `native_h3_ref2va` 各有自己的玩法與欄位，不走這份，見 [native-h3-mode-stories.md](native-h3-mode-stories.md)。其中 `native_h3_fl2va_story` 與 `native_h3_l2va_story` 在 Kirby 的權重表裡（0.3 與 0.5），`native_h3_ref2va` 不在。
 
 ## 和其他策略的分別
 

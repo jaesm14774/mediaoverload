@@ -348,6 +348,7 @@ class NewsContextService:
                 rows = list(cursor.fetchall() or [])
                 themes = find_season_themes(
                     recent=[str(row.get("title") or "") for row in rows],
+                    latest=titles(windows["latest"]),
                     baseline=titles(windows["baseline"]),
                     earlier_years=[
                         (titles(season), titles(quiet))

@@ -1,4 +1,4 @@
-"""Real-world intruder: one real scene taken from the news, one drawn character who wanders into it, one gag."""
+"""Real-world intruder: one real scene taken from the news, one drawn character who wanders into it, two or three turns."""
 
 from __future__ import annotations
 
@@ -17,24 +17,24 @@ from agentic.runtime.prompt_tasks.news_fusion import (
 from agentic.runtime.prompt_tasks.scenes import validate_news_grounded_scene_response
 
 CLIP_SECONDS = 15  # the writer plans this long a moment; the clip is rendered at this length
-# Three beats of five seconds: it gets curious, it acts on what the news mood makes it want and the real thing
-# answers far bigger than it meant, then the aftermath. The 12-16/12-17 intruders, asked for a push that moves the
-# object about its own size, all tapped a platter or chair one width and celebrated: nothing stood out.
-BEAT_FIELDS = ("setup_beat", "escalation_beat", "payoff_beat")
+# Three beats of five seconds. Where the clip moves and where it holds is the writer's choice for each news item: the
+# names carry no arc, because a fixed quiet, climax, quiet order made every clip the same (12-26).
+BEAT_FIELDS = ("first_beat", "second_beat", "third_beat")
 BEAT_STARTS = (0.0, 5.0, 10.0)
-# ability, news_mood and intent are written first: the ability is what this character is known for doing in its own
-# series, and the intent is that ability turned on one real thing, chosen to fit the news.
-INTENT_FIELDS = ("ability", "news_mood", "intent")
+# ability, news_mood, intent and rhythm are written first: the ability is what this character is known for doing in its
+# own series, the intent is that ability turned on one real thing to fit the news, and the rhythm is how the pace of
+# this particular moment changes.
+INTENT_FIELDS = ("ability", "news_mood", "intent", "rhythm")
 STORY_FIELDS = ("real_scene", *BEAT_FIELDS, "soundscape")
-SCENE_FIELDS = "ability, intent, real_scene, setup_beat, escalation_beat, payoff_beat and soundscape"
-# A live run whose last beat said "holds still" left its final four seconds almost static.
+SCENE_FIELDS = "ability, intent, real_scene, first_beat, second_beat, third_beat and soundscape"
+# The stillness and small-motion lists are for game_sprite and native_h3. This strategy rejects neither: it lets the
+# writer hold still or move gently wherever the news item calls for it.
 STILLNESS_WORDS = (
     r"holds? still", r"holding still", r"holds? (?:the|its) pose", r"stays? still", r"stays? put", r"stands? still",
     r"remains? (?:still|motionless)", r"motionless", r"stillness", r"static", r"freez\w*", r"pauses?", r"paused",
     r"pausing", r"rests?", r"resting", r"waits?", r"waiting", r"settl\w*", r"admir\w*",
 )
 STILLNESS_SHOWN = "holds still, stays still, motionless, freezes, pauses, rests, waits, settles, admires"
-# A live 15 s run written with tiny, gentle nudges produced a character barely moving beside a sheet of paper.
 SMALL_MOTION_WORDS = (
     r"tiny", r"gentl\w*", r"slight\w*", r"soft(?:ly)?", r"delicate\w*", r"nudg\w*", r"tentative\w*", r"barely",
 )
@@ -56,17 +56,17 @@ CAMERA_WORDS = (
 CAMERA_SHOWN = "camera, tracking, pan, zoom, dolly, close-up, push in, pull back, lens, framing"
 
 SYSTEM_PROMPT = (
-    "You write one tiny, warm, adorable moment in which a cartoon character wanders into the real world. "
+    "You write one short, adorable episode in which a cartoon character wanders into the real world. "
     "A real news item is only the doorway: take one ordinary, photographable place or object from it and let the "
     "character's own special ability meet it. The fun is the contrast: a flat drawn character using the very thing it is "
     "famous for on an ordinary real thing, and the real thing changing the way that ability would really make it change. "
-    "Cute comes from how the character acts, with childlike curiosity, big earnest efforts and an expressive body. "
+    "Cute comes from how the character acts, childlike and earnest, with an expressive body. "
     "Never mock people who are hurt, sick, grieving or in danger. "
     "The mood of the news item decides what the character wants to do with its ability on the real thing, and that want "
-    "decides the whole moment; different news must give different wants, not one formula. "
-    "The shot is one continuous take in three beats: curiosity that begins to use the ability, the ability at full strength "
-    "with the real thing answering far bigger than expected, and the aftermath, "
-    "and the last frame is still in motion; it is one unbroken take with no cut."
+    "decides the whole episode; different news must give different wants, not one formula. "
+    "It is not a single gag: two or three things happen one after another, each growing out of the one before. "
+    "How it moves comes from the news item too, and differs from one item "
+    "to the next. It is one unbroken take with no cut."
 )
 
 
@@ -114,20 +114,11 @@ def validate_real_world_intruder_story(
         if not story[key]:
             raise ValueError(f"The intruder story needs a {key}.")
     story["music"] = story["music"] or "N/A"
-    stillness = re.compile(r"\b(?:" + "|".join(STILLNESS_WORDS) + r")\b", re.IGNORECASE)
-    small = re.compile(r"\b(?:" + "|".join(SMALL_MOTION_WORDS) + r")\b", re.IGNORECASE)
     camera = re.compile(r"\b(?:" + "|".join(CAMERA_WORDS) + r")\b", re.IGNORECASE)
     for key in BEAT_FIELDS:
         found = camera.search(story[key])
         if found:
             raise ValueError(f"{key} says '{found.group(0)}', but the camera is fixed by the clip and a beat must not mention it.")
-    for key in BEAT_FIELDS[1:]:
-        found = stillness.search(story[key])
-        if found:
-            raise ValueError(f"{key} says '{found.group(0)}', but every beat must keep moving to the clip's last frame.")
-        found = small.search(story[key])
-        if found:
-            raise ValueError(f"{key} says '{found.group(0)}', but the last two beats must be large, fast whole-body motion.")
     flat = re.compile(r"\b(?:" + "|".join(FLAT_OBJECT_WORDS) + r")\b", re.IGNORECASE)
     for key in ("intent", "real_scene"):
         found = flat.search(story[key])
@@ -175,32 +166,36 @@ def generate_real_world_intruder_story(
             "intent: one sentence, in English, saying what the character wants to do to the one key real object with that ability and why "
             "this news item makes it want that. The intent must be the ability in use and must fit the news_mood; news with a different "
             "mood gets a different want. Name the want, not a stock gesture.",
+            "rhythm: one sentence saying how the pace of these fifteen seconds changes for this news item, and why that "
+            "follows from how the thing in the news actually happens.",
             "real_scene: one ordinary real place or object from the news, written in English as a photograph would show it, "
-            "with the light, the surface the character stands on and one key real object it will interact with; "
+            "with the light, the surface the character stands on, the one key real object the character starts with, and the "
+            "other real things around it that a later turn can reach; "
             "the key object is a physical, three-dimensional thing that the ability can act on and visibly change or move, "
             "so when the news is about something abstract (a deal, a score, a vote, a price) take the most physical thing at the place where it happens; "
             f"these words are rejected in intent and real_scene because nothing in them can move: {FLAT_OBJECT_SHOWN}; "
             "no people's faces, no drawn or cartoon elements, no character in it.",
-            f"The clip is {CLIP_SECONDS} seconds in three beats, each a few connected cute actions with one small physical cause and effect, "
-            "in English, starting from that photograph, the key real object kept at its ordinary real size, the character staying small in frame. "
+            f"The clip is {CLIP_SECONDS} seconds in three beats that follow your rhythm, in English, starting from that "
+            "photograph, the key real object kept at its ordinary real size, the character staying small in frame. "
             "Each of the fields is one plain English string: no nested objects and no time labels inside the text. "
-            "The character is truly cute: it acts with childlike curiosity and an expressive body, it does not just pose, and "
-            "in the last two beats its motion is large and fast and uses the whole body, but it stays on its own small patch of floor, "
-            "within about two body-widths of where it started, so the big motion happens in place and it is the real thing that travels; "
-            "a character without a mouth shows feeling through its eyes and body.",
-            f"setup_beat (seconds {BEAT_STARTS[0]:g} to {BEAT_STARTS[1]:g}): the character notices the key real object, gets curious about it "
-            "and begins to use its ability on it, and the real thing starts to respond physically.",
-            f"escalation_beat (seconds {BEAT_STARTS[1]:g} to {BEAT_STARTS[2]:g}): the character uses its ability at full strength with large, fast whole-body motion, "
-            "and the ability itself, not the character running around, acts on the real thing, which answers far bigger than the character "
-            "meant, in the way that ability would physically act on that object, "
-            "much more motion than the setup.",
-            f"payoff_beat (seconds {BEAT_STARTS[2]:g} to {CLIP_SECONDS}): the aftermath of that surprise, in one short clause about what happens in the real scene, "
-            "and then the character is the grammatical subject of the rest: it visibly reacts with its whole body, still moving on the very last frame. "
-            "Choose the feeling of this outcome from the news item itself, its own tone and what it is about; do not fall back on one stock "
-            "ending, and do not give every item the same feeling or the same movement. A quiet feeling is still played through motion, "
-            "never through staying still. "
-            "The event alone is not a payoff; the character must visibly react. "
-            f"Every beat keeps moving; these words are rejected in escalation_beat and payoff_beat: {STILLNESS_SHOWN}, {SMALL_MOTION_SHOWN}. "
+            "The character is truly cute: childlike and earnest, with an expressive body. "
+            "It stays on its own small patch of floor, within about two body-widths of where it started, so it is the real "
+            "thing that travels; a character without a mouth shows feeling through its eyes and body. "
+            "What the character does is what this ability does to this object in this news item's situation: it is always "
+            "dealing with the real thing, never performing a feeling on its own, and its feeling is the one that what has "
+            "just happened would really give it, welcome or not. "
+            "The clip holds two or three turns, as many as this news item has in it: each one is a new visible change to a "
+            "real thing, or a new thing for the character to deal with, caused by what came before, and never the same trick "
+            "again. At least one of them is bigger than the character expected. The ability acts on each thing the way it "
+            "physically would; it is the ability, not the character running around, that does it. "
+            "By the end of each beat the picture has visibly changed from how the beat began, in the character or in the "
+            "real thing.",
+            f"first_beat (seconds {BEAT_STARTS[0]:g} to {BEAT_STARTS[1]:g}): what the character is doing with the key real "
+            "object as the clip opens on that photograph.",
+            f"second_beat (seconds {BEAT_STARTS[1]:g} to {BEAT_STARTS[2]:g}): what comes of that.",
+            f"third_beat (seconds {BEAT_STARTS[2]:g} to {CLIP_SECONDS}): the latest turn is still under way as this beat opens; "
+            "whether the character gets what its intent wanted is only decided here, either way, while it is still dealing "
+            "with a real thing. "
             f"The camera is fixed and set elsewhere, so no beat mentions it; these words are rejected in every beat: {CAMERA_SHOWN}.",
             "soundscape: the real room sounds plus the small sounds of the gag, in English; music: N/A unless a single instrument fits.",
             "Give one or two source_anchors: source_excerpt is an exact quote from the title, keyword or content; "

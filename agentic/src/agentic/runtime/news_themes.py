@@ -1,8 +1,9 @@
 """Find what the season is talking about from news history alone.
 
 A season theme is a word that many different stories use this week, far more
-than a month ago, and that also rose in the same weeks of earlier years. No
-holiday calendar or word list is involved.
+than a month ago, that they still use in the last two days, and that also rose
+in the same weeks of earlier years. No holiday calendar or word list is
+involved.
 """
 
 from __future__ import annotations
@@ -28,6 +29,9 @@ SEASON_THEME_SHARE = 1 / 3
 YEAR = timedelta(days=364)  # keeps the weekday
 EARLIER_YEARS = 2
 RECENT_DAYS = 7
+# A week's total keeps a festival ranked days after it is over. Two days, not
+# one: on a quiet day a small live theme has only a couple of headlines.
+LATEST_WINDOW = timedelta(hours=48)
 ARTICLE_FRESHNESS = timedelta(hours=72)
 MIN_RECENT_SHARE = 0.003
 MIN_RECENT_ARTICLES = 3
@@ -51,6 +55,7 @@ def season_windows(reference_time: datetime) -> dict[str, Any]:
     now = reference_time
     return {
         "recent": (now - timedelta(days=RECENT_DAYS), now),
+        "latest": (now - LATEST_WINDOW, now),
         "baseline": (now - timedelta(days=56), now - timedelta(days=28)),
         # Two weeks either side of the date: lunar holidays move between years.
         "earlier_years": [
@@ -95,6 +100,7 @@ def _companion_share(term: str, titles: list[str]) -> float:
 def find_season_themes(
     *,
     recent: list[str],
+    latest: list[str],
     baseline: list[str],
     earlier_years: list[tuple[list[str], list[str]]],
 ) -> list[SeasonTheme]:
@@ -103,7 +109,7 @@ def find_season_themes(
     Every argument holds headlines. Each earlier year is (the same weeks,
     the weeks well before them); without that history nothing is claimed.
     """
-    if not recent or not baseline or not earlier_years:
+    if not recent or not latest or not baseline or not earlier_years:
         return []
     if any(not season or not quiet for season, quiet in earlier_years):
         return []
@@ -118,6 +124,8 @@ def find_season_themes(
     for term, headlines in headlines_by_term.items():
         count = len(headlines)
         if count < needed:
+            continue
+        if sum(1 for title in latest if term in title) < MIN_RECENT_SHARE * len(latest):
             continue
         lift = _lift(count, recent, term, baseline)
         if lift < MIN_LIFT:
