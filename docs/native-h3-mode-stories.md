@@ -12,7 +12,7 @@
 python run_media_interface.py --character kirby --generation-type native_h3_l2va_story --news-driven --no-publish
 ```
 
-FL2VA 與 Ref2VA 是 10 秒（243 格），L2VA 是 5 秒（124 格）；L2VA 是唯一低於 10 秒下限的影片（`contracts.py` 的 `REVEAL_VIDEO_DURATION_SECONDS`）。L2VA 只有兩個鏡頭，時間平分，所以約 2.5 秒開始揭曉：10 秒、三個鏡頭的版本前 7 秒都在拉近同一種東西，觀眾等不到主題就離開了。
+FL2VA 與 Ref2VA 是 10 秒（243 格），L2VA 是 8 秒（192 格）；L2VA 是唯一低於 10 秒下限的影片（`contracts.py` 的 `REVEAL_VIDEO_DURATION_SECONDS`）。L2VA 只有兩個鏡頭，時間平分，所以約 4 秒開始揭曉。長度改過兩次：10 秒、三個鏡頭的版本前 7 秒都在拉近同一種東西，觀眾等不到主題就離開了；5 秒版（2026-12-23）使用者看不懂（2026-12-27），改為 8 秒。8 秒版 2026-12-27 算過，成品是 7.96 秒（少 1 格），QA 會記一筆「低於 8 秒下限」但不淘汰。
 
 沒有設定參考圖時，`native_h3_ref2va` 會自己畫參考卡；原本另有 `text2image2native_h3_ref2va`，做的事相同，2026-12-22 併入。
 

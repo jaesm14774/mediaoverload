@@ -75,34 +75,27 @@ def build_news_fusion_story(context: PlanningContext, goal: GoalRequest) -> Exec
             )
         )
 
-    # Beat 1 is drawn fresh; every later keyframe is a reference edit of the previous one.
+    # Every beat is drawn from its own description: an edit of the previous picture keeps that picture's place.
     approved: list[str] = []  # the node whose output is each beat's approved keyframe
     for index in range(1, beats + 1):
         suffix = f"{index:02d}"
         keyframe = f"fusion-keyframe-{suffix}"
-        fresh = index == 1
         nodes.append(
             ExecutionNode(
                 node_id=keyframe,
                 skill_name="media.image.generate_keyframe",
                 inputs={
                     "workflow_name": image.name,
-                    "identity_refine_workflow_name": refine.name,
                     "prompt_key": f"beat_{index}_keyframe_prompt",
-                    "use_prior_frame": not fresh,
+                    "use_prior_frame": False,
                     "width": width,
                     "height": height,
                     "image_count": 1,
                     "suffix": f"news_fusion_{suffix}",
                 },
-                depends_on=[
-                    *([] if fresh else [approved[-1]]),
-                    "fusion-story",
-                    "fusion-image-asset-check",
-                    *([] if fresh else ["fusion-refine-asset-check"]),
-                ],
+                depends_on=["fusion-story", "fusion-image-asset-check"],
                 tags=["render", "image", "continuity", "news-fusion"],
-                tool_name="comfy.workflow.text_to_image" if fresh else "comfy.workflow.image_to_image",
+                tool_name="comfy.workflow.text_to_image",
                 stage="render",
             )
         )
@@ -116,7 +109,7 @@ def build_news_fusion_story(context: PlanningContext, goal: GoalRequest) -> Exec
                     inputs={
                         "limit": 1,
                         "review_all_candidates": True,
-                        "review_scope": "first_frame" if fresh else "last_frame",
+                        "review_scope": "first_frame",
                         "review_phase": f"fusion_keyframe_{suffix}",
                         "require_human_review": True,
                         "review_notes": f"News fusion keyframe {index} of {beats}: approve before any video renders.",

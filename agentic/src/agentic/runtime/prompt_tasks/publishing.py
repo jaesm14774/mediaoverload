@@ -206,6 +206,16 @@ def prepare_publish_caption(
         int(publish_model_limit_raw) if publish_model_limit_raw.isdigit() else 0
     )
     x_platforms = [name for name in platforms if name.casefold() == "twitter"]
+
+    def check_answer(value: Any) -> Any:
+        # Inside the provider's retry loop, so an unusable answer goes back to the model with the reason.
+        validate_publish_caption_payload(value, stage="initial", platforms=platforms)
+        caption = clean_social_post_text(value["caption"])
+        if not caption or is_caption_placeholder(caption):
+            raise ValueError("Caption model returned an empty or placeholder caption.")
+        normalize_hashtag_text(value["hashtags"])
+        return require_x_version_fits(value, x_platforms[0]) if x_platforms else value
+
     try:
         payload = client.generate_json(
             manager,
@@ -231,21 +241,10 @@ def prepare_publish_caption(
             repair_attempts=0,
             model="vision" if visual_paths else "text",
             images=visual_paths or None,
-            validate_response=(
-                (lambda value: require_x_version_fits(value, x_platforms[0]))
-                if x_platforms
-                else None
-            ),
-        )
-        payload = validate_publish_caption_payload(
-            payload,
-            stage="initial",
-            platforms=platforms,
+            validate_response=check_answer,
         )
         platform_captions = payload["platform_captions"]
         normalized_caption = clean_social_post_text(payload["caption"])
-        if not normalized_caption or is_caption_placeholder(normalized_caption):
-            raise ValueError("Caption model returned an empty or placeholder caption.")
         normalized_hashtag_text = normalize_hashtag_text(payload["hashtags"])
         result: dict[str, Any] = {
             "caption": normalized_caption,
@@ -318,7 +317,8 @@ def validate_publish_caption_payload(
     ]
     if invalid_platform_values:
         raise ValueError(
-            f"Caption {stage} returned non-string platform captions: {', '.join(invalid_platform_values)}."
+            f"Caption {stage} returned non-string platform captions: {', '.join(invalid_platform_values)}. "
+            "Each platform caption is one plain string, never an object or a list."
         )
     return payload
 

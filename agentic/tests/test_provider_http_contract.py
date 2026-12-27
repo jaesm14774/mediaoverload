@@ -21,6 +21,8 @@ from cryptography.x509.oid import NameOID
 from PIL import Image
 import pytest
 
+from agentic.runtime.contracts import GoalRequest
+from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.model_backends import (
     FallbackChatModel,
     ModelConfig,
@@ -326,6 +328,25 @@ def test_user_given_an_answer_rejected_by_validation_when_the_provider_retries_t
     retry_text = " ".join(str(message["content"]) for message in retry_messages)
     assert "count must be even" in retry_text and '{"count": 3}' in retry_text
     assert retry_messages[0]["content"] == "Pick a count."
+
+
+def test_user_given_a_caption_model_that_nests_one_platform_when_the_post_is_written_then_it_is_asked_again_and_the_post_is_delivered(
+    endpoint,
+):
+    """User Given a model that first answers one platform caption as a title-and-description object When the post caption is written Then it is told what was wrong and asked again, so the finished video still reaches review."""
+    nested = {"caption": "一杯茶", "hashtags": "#kirby", "platform_captions": {"youtube": {"title": "茶", "description": "一杯茶"}}}
+    flat = {**nested, "platform_captions": {"youtube": "一杯茶"}}
+    for answer in (nested, flat):
+        endpoint.responses.put((200, completion(json.dumps(answer, ensure_ascii=False)), {}))
+
+    result = LLMPromptEngine(mode="llm", manager=SimpleNamespace(text_model=adapter(endpoint))).prepare_publish_caption(
+        GoalRequest(prompt="publish Kirby", media_type="publish_review", style="anime"),
+        prefix="", hashtags=["kirby"], platforms=["youtube"], media_paths=["kirby.mp4"],
+    )
+
+    assert result["platform_captions"]["youtube"] == "一杯茶"
+    retry_text = " ".join(str(message["content"]) for message in endpoint.requests[1]["payload"]["messages"])
+    assert "plain string" in retry_text
 
 
 def usage(prompt, completion, reasoning):

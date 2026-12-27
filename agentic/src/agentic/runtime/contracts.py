@@ -10,8 +10,8 @@ class ContractError(RuntimeError):
 
 
 MIN_VIDEO_DURATION_SECONDS = 10
-# A reveal is one surprise: stretched to 10 s, its build-up lasted 7 s and viewers left before the subject showed.
-REVEAL_VIDEO_DURATION_SECONDS = 5
+# A reveal is one surprise: at 10 s its build-up lasted 7 s and viewers left, at 5 s it was over before it read.
+REVEAL_VIDEO_DURATION_SECONDS = 8
 # Frame rate of the code-drawn notebook film that can wrap a native story clip.
 NOTEBOOK_FPS = 24
 DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS = 1800

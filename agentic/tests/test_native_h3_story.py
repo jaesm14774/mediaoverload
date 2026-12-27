@@ -496,6 +496,7 @@ class NativeH3StoryPlanTests(unittest.TestCase):
             "news_material": "the lighthouse lamp",
             "ability": "Kirby inhales a thing and spits it back out as a compact shape.",
             "want": "Kirby wants to carry the lighthouse lamp's light home in its own round body.",
+            "opening_picture": "Kirby crouches at one end of an empty dock, leaning toward the lighthouse lamp, whose beam still shines whole.",
             "expectation": "A small pink hero will hop up to the lamp and stare at it.",
             "turn": "Kirby inhales the whole turning beam, swells into a glowing ball, and spits it out as a ring that rolls across the dock.",
             "ending": "The dock is lit by a bright ring of light that keeps rolling while the lamp goes dark.",
@@ -564,6 +565,24 @@ class NativeH3StoryPlanTests(unittest.TestCase):
         self.assertEqual(len(story["native_shots"]), 3)
         self.assertIn("rolls", story["native_shots"][-1]["action"])
         self.assertIn("lamp turns again", story["inspiration"])
+
+    def test_user_given_a_news_story_when_its_first_frame_is_described_then_it_shows_the_moment_before_anything_happens(self) -> None:
+        """User Given a writer that describes how things stand before its story starts, When the story is prepared, Then the first frame is drawn from that moment and from nothing the shots go on to do."""
+        result, _prompts = self._prepare_story([self.GOOD_STORY])
+
+        keyframe = result.outputs["opening_keyframe_prompt"]
+        self.assertIn(self.GOOD_STORY["story"]["opening_picture"], keyframe)
+        for shot in self.GOOD_STORY["story"]["native_shots"]:
+            self.assertNotIn(shot["action"].rstrip("."), keyframe)
+            self.assertNotIn(shot["state_change"].rstrip("."), keyframe)
+
+    def test_user_given_a_writer_that_skips_the_moment_before_its_story_when_the_story_is_prepared_then_the_writer_is_asked_again(self) -> None:
+        """User Given a writer whose first answer never says how things stand before the story starts, When the story is prepared, Then that answer is refused, because the first frame would have to be taken from the middle of the story."""
+        skipped = self._story_answer(opening_picture=None, title="Already Under Way")
+
+        result, _prompts = self._prepare_story([skipped, self.GOOD_STORY])
+
+        self.assertEqual(result.outputs["generated_storyboard"]["name"], "The Beam Swallower")
 
     def test_user_given_a_news_story_when_the_clip_prompt_is_built_then_the_camera_is_locked_for_the_whole_clip(self) -> None:
         """User Given a prepared news story, When the video prompt is built, Then no shot carries its own camera move and the clip is told to keep one fixed picture."""

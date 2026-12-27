@@ -43,7 +43,8 @@ class FakeClock:
 class FakeBridge:
     """Records every publish request; answers with the same receipt shape the real bridge returns."""
 
-    def __init__(self, *, drop_after_submit: bool = False, group_seen: bool = True) -> None:
+    def __init__(self, *, drop_after_submit: bool = False, group_seen: bool = True, failing: str = "") -> None:
+        self.failing = failing  # the platform whose publish the bridge reports as failed
         self.posts: list[dict[str, object]] = []
         self.joined: dict[str, str] = dict(GROUPS)
         self.drop_after_submit = drop_after_submit
@@ -80,6 +81,9 @@ class FakeBridge:
                     self.connection.close()
                     return
                 platform = payload["platform"]
+                if platform == bridge.failing:
+                    self._send(500, {"ok": False, "error": "composer text differs from the caption"})
+                    return
                 index = len(bridge.posts)
                 post_url = (
                     f"https://www.facebook.com/groups/{payload['group_id']}/posts/{index}/"
@@ -184,6 +188,23 @@ def test_user_given_a_job_for_profile_x_and_two_groups_when_approved_then_each_t
         with pytest.raises(ValueError):
             run_job(job_dir, settings, **run)
         assert len(bridge.posts) == 5
+
+
+def test_user_given_the_profile_post_fails_when_the_job_also_names_a_group_then_the_group_gets_nothing(
+    tmp_path: Path, discord_env: None
+) -> None:
+    """User Given a job for FB profile and a group When the profile post fails Then the group post is held
+    back, because a group post only earns when the profile post went first."""
+    bridge = FakeBridge(failing="facebook_profile")
+    with bridge.serve() as url:
+        settings = _repo(tmp_path, url)
+        job_dir = _job(settings.inbox / "tip-005", targets=["fbgroup:111111111", "facebook_profile"])
+        review = DiscordHumanReviewService(settings.output_root, feedback_process=DiscordClick())
+        result = run_job(job_dir, settings, review=review, notify=[].append, sleep=lambda _seconds: None)
+
+    assert [post["platform"] for post in bridge.posts] == ["facebook_profile"]
+    assert [entry["state"] for entry in result["targets"]] == ["failed", "skipped"]
+    assert result["status"] == "partial_failure"
 
 
 @pytest.mark.parametrize("status", ["reject", "timeout"])

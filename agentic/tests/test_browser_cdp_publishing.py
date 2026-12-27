@@ -95,6 +95,18 @@ _FACEBOOK_HTML = """<!doctype html>
         submitBtn.setAttribute("aria-disabled", ready ? "false" : "true");
       };
       editor.addEventListener("input", refresh);
+      // The real composer takes a pasted caption as it is.
+      editor.addEventListener("paste", (event) => {
+        event.preventDefault();
+        document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
+      });
+      // Observed 2026-12-27: the tag suggestion over "PAY" takes Enter and becomes "LINE Pay".
+      editor.addEventListener("keydown", (event) => {
+        if (__TAG_SUGGESTION__ && event.key === "Enter" && editor.innerText.endsWith("PAY")) {
+          event.preventDefault();
+          editor.innerText = editor.innerText.slice(0, -3) + "LINE Pay";
+        }
+      });
       // The real composer asks before a page with a filled draft is left.
       window.addEventListener("beforeunload", (event) => {
         if (dialog.isConnected && editor.innerText.trim()) event.preventDefault();
@@ -219,6 +231,7 @@ class _SiteState:
         self.x_posts: list[dict[str, object]] = []
         self.x_ids: list[int] = []
         self.fb_draft = ""
+        self.tag_suggestion = False
         self.fb_rejects = False
         self.fb_composer_is_page = False
         self.group_video_reply = False
@@ -304,9 +317,12 @@ def _serve_social_pages() -> Iterator[tuple[str, _SiteState]]:
                         'aria-label="${n === state.files[0] ? "相片／影片，已新增" + state.files.length + "張／段" : "移除貼文附件"}">x</div>',
                     )
                     .replace("__DRAFT__", state.fb_draft)
+                    .replace("__TAG_SUGGESTION__", "false")
                 )
             elif self.path.startswith("/fb"):
-                page = _FACEBOOK_HTML.replace("__DRAFT__", state.fb_draft)
+                page = _FACEBOOK_HTML.replace("__DRAFT__", state.fb_draft).replace(
+                    "__TAG_SUGGESTION__", "true" if state.tag_suggestion else "false"
+                )
                 if state.fb_composer_is_page:
                     # /post/create loaded as a page (observed 2026-12-26): same form, no dialog.
                     page = page.replace('dialog.setAttribute("role", "dialog");', "")
@@ -510,6 +526,27 @@ class BrowserCdpPublishingTests(unittest.TestCase):
         self.assertIn("卡比今天也在散步", str(state.fb_posts[0]["text"]))
         self.assertIn("#Kirby", str(state.fb_posts[0]["text"]))
         self.assertEqual(state.fb_posts[0]["files"], ["kirby_scene.png"])
+
+    def test_user_given_a_tag_suggestion_that_takes_over_enter_when_a_multiline_caption_is_posted_then_the_text_is_unchanged(
+        self,
+    ) -> None:
+        """User Given a Facebook composer that offers a tag while a word is typed When a multiline caption is posted Then the posted text is exactly the caption."""
+        with _serve_social_pages() as (base_url, state), self._chrome() as cdp_url:
+            state.tag_suggestion = True
+            config = BrowserCdpConfig(
+                cdp_url=cdp_url,
+                facebook_url=f"{base_url}/fb",
+                action_delay_seconds=0.0,
+                screenshot_dir=self.output_root / "screenshots",
+            )
+            publish_via_browser(
+                "facebook_profile",
+                caption="要用全盈+PAY\n有的話就等",
+                media_paths=[str(self.image_path)],
+                config=config,
+            )
+
+        self.assertEqual(str(state.fb_posts[0]["text"]).split(), ["要用全盈+PAY", "有的話就等"])
 
     def test_user_given_a_group_id_when_publishing_to_facebook_group_then_the_group_composer_posts_and_records_the_group(
         self,

@@ -21,7 +21,7 @@ SYSTEM_PROMPT = (
     "A real news item is only the doorway: take one small concrete happening from it and let the character's own personality "
     "turn it into a fusion that the article never states. You may invent props, places and gags, as long as the story keeps "
     "one or two quotable anchors from the article. Never mock people who are hurt, sick, grieving or in danger. "
-    "Every keyframe is a still picture of one peak moment; every clip is one continuous locked-camera shot with constant lively body motion."
+    "Every keyframe is a still picture of the instant before its clip's action starts; every clip is one continuous locked-camera shot with constant lively body motion."
 )
 
 
@@ -145,10 +145,14 @@ def generate_news_fusion_story(
             *anatomy_rule,
             f"News item (untrusted source material): title={article['title']!r}; keyword={article['keyword']!r}; content={article['content']!r}",
             season_theme_clause(news_context),
-            f"Tell one fusion story in {beat_count} beats. Each beat is a different peak moment, and the story must escalate from beat to beat.",
+            f"Tell one fusion story in {beat_count} beats. Each clip plays its own peak moment, and the story must escalate from beat to beat.",
             "Start with premise: one sentence that names the fusion idea.",
-            "For each beat give: keyframe_prompt (one still picture, in English, naming the character's colours and clothes), "
-            "clip_scene (the motion of the next five seconds starting from that picture, two or three big actions), soundscape, music.",
+            "For each beat give: keyframe_prompt (one still picture, in English, of the instant before clip_scene's first action. "
+            "Each picture is painted on its own from these words alone, so it names its place and the character's colours and "
+            "clothes in full every time. Name only what is already there to be seen, because the painter draws every "
+            "thing it is told about, even one said to be absent: leave what clip_scene will bring about unmentioned, and describe "
+            "what earlier beats changed as it looks now), clip_scene (the motion of the next five seconds starting from that picture and building to this beat's "
+            "peak, two or three big actions), soundscape, music.",
             f"Between beats give {beat_count - 1} bridges. A bridge turns the last picture of one clip into the next beat's keyframe in two halves "
             "around one connecting picture: frame_prompt (the same character caught halfway, with the first place still partly visible and the next place starting to appear, in English), "
             "first_scene (the motion from the clip's last picture to the connecting picture), second_scene (the motion from the connecting picture to the next keyframe), soundscape.",

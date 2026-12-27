@@ -493,12 +493,18 @@ def _human_pause(config: BrowserCdpConfig, *, scale: float = 1.0) -> None:
     time.sleep(config.action_delay_seconds * scale * jitter)
 
 
-def _type_multiline(page: Page, text: str) -> None:
-    for index, line in enumerate(text.splitlines()):
-        if index:
-            page.keyboard.press("Enter")
-        if line:
-            page.keyboard.insert_text(line)
+def _paste_text(editor: Locator, text: str) -> None:
+    # Pasted, not typed: the tag suggestion Facebook opens over a word takes the next Enter
+    # and rewrites it ("PAY" became "LINE Pay").
+    editor.evaluate(
+        """(node, text) => {
+            node.focus();
+            const data = new DataTransfer();
+            data.setData("text/plain", text);
+            node.dispatchEvent(new ClipboardEvent("paste", {clipboardData: data, bubbles: true, cancelable: true}));
+        }""",
+        text,
+    )
 
 
 def _capture_failure_screenshot(
@@ -649,7 +655,7 @@ def _publish_facebook_profile(
     if editor.inner_text().strip():
         page.keyboard.press("ControlOrMeta+a")
         page.keyboard.press("Delete")
-    _type_multiline(page, text)
+    _paste_text(editor, text)
     _human_pause(config)
 
     if media_paths:
@@ -770,7 +776,7 @@ def _publish_facebook_group(
     if editor.inner_text().strip():
         page.keyboard.press("ControlOrMeta+a")
         page.keyboard.press("Delete")
-    _type_multiline(page, text)
+    _paste_text(editor, text)
     _human_pause(config)
 
     if media_paths:

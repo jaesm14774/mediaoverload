@@ -77,7 +77,9 @@ def restart_comfyui(
     race, see docs/comfyui_h3.md); a fresh process has nothing resident.
     Another run's render is never cut off: the reboot waits until the queue has
     been empty for ``quiet_seconds``, long enough for that run to collect its
-    result.  Manager answers the request by dropping the connection, so that is
+    result.  ComfyUI is shared, so it may also be down because someone else is
+    restarting it: that is waited out for up to ``timeout_seconds``.
+    Manager answers the request by dropping the connection, so that is
     success; any other HTTP error means Manager refused, and carrying on with a
     stale process is never a fallback.
     """
@@ -117,6 +119,7 @@ def _wait_until_quiet(
     answered_at = time.monotonic()
     seen = False
     while True:
+        # Refused or silent can be someone else's restart, so only a long silence is a failure.
         try:
             with request.urlopen(f"{base_url}/queue", timeout=10) as response:
                 queue = json.loads(response.read())
@@ -127,12 +130,11 @@ def _wait_until_quiet(
             raise RuntimeError(f"ComfyUI at {base_url} did not report its queue (HTTP {exc.code})") from exc
         except OSError as exc:
             reason = getattr(exc, "reason", exc)
-            if not seen and not isinstance(reason, TimeoutError):
-                raise RuntimeError(f"ComfyUI is not reachable at {base_url}: {reason}") from exc
             if time.monotonic() - answered_at >= silent_seconds:
-                raise RuntimeError(f"ComfyUI at {base_url} stopped answering, so it was not restarted: {reason}") from exc
-            busy = True  # too busy to answer, or another run is restarting it
-            seen = True
+                problem = f"ComfyUI at {base_url} stopped answering, so it was not restarted" if seen else (
+                    f"ComfyUI is not reachable at {base_url}")
+                raise RuntimeError(f"{problem}: {reason}") from exc
+            busy = True  # too busy to answer, or someone else is restarting it
         now = time.monotonic()
         quiet_since = None if busy else (quiet_since or now)
         if quiet_since is not None and now - quiet_since >= quiet_seconds:
@@ -143,7 +145,7 @@ def _wait_until_quiet(
 
 
 def _request_reboot(base_url: str) -> bool:
-    """Ask Manager to restart ComfyUI; False means a render slipped in first and the add-on refused."""
+    """Ask Manager to restart ComfyUI; False means to wait again: a render or another restart got there first."""
     reboot = request.Request(
         f"{base_url}/v2/manager/reboot",
         data=b"{}",
@@ -161,6 +163,8 @@ def _request_reboot(base_url: str) -> bool:
             "enable Manager with --enable-manager and a security level that allows reboot"
         ) from exc
     except error.URLError as exc:
+        if isinstance(exc.reason, ConnectionRefusedError):
+            return False
         if not isinstance(exc.reason, _CONNECTION_DROPPED):
             raise RuntimeError(f"ComfyUI is not reachable at {base_url}: {exc.reason}") from exc
     except _CONNECTION_DROPPED:
