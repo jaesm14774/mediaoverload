@@ -1,7 +1,8 @@
-"""Real-world intruder: one real scene taken from the news, one drawn character who wanders into it, two or three turns."""
+"""Real-world intruder: one real scene taken from the news, one drawn character who wanders into it."""
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -17,16 +18,17 @@ from agentic.runtime.prompt_tasks.news_fusion import (
 from agentic.runtime.prompt_tasks.scenes import validate_news_grounded_scene_response
 
 CLIP_SECONDS = 15  # the writer plans this long a moment; the clip is rendered at this length
-# Three beats of five seconds. Where the clip moves and where it holds is the writer's choice for each news item: the
-# names carry no arc, because a fixed quiet, climax, quiet order made every clip the same (12-26).
-BEAT_FIELDS = ("first_beat", "second_beat", "third_beat")
-BEAT_STARTS = (0.0, 5.0, 10.0)
-# ability, news_mood, intent and rhythm are written first: the ability is what this character is known for doing in its
-# own series, the intent is that ability turned on one real thing to fit the news, and the rhythm is how the pace of
-# this particular moment changes.
-INTENT_FIELDS = ("ability", "news_mood", "intent", "rhythm")
-STORY_FIELDS = ("real_scene", *BEAT_FIELDS, "soundscape")
-SCENE_FIELDS = "ability, intent, real_scene, first_beat, second_beat, third_beat and soundscape"
+# The writer places the turns itself. Three fixed five-second slots, and then a rule that every story ends by changing
+# the whole picture, each made every clip play the same way (12-26, 12-27). The limits are only what a clip can show.
+BEAT_COUNT = (2, 4)
+BEAT_MIN_SECONDS = 2
+PLOT_COUNT = 3  # plots weighed before one is filmed
+# Written in this order: the ability is what this character is known for doing in its own series, the event is what
+# happens in the news told as drama, the plots are three different ways to play that event again with this character, and
+# the plot is the one that gets filmed. Without the event, eight drafts out of eight were one small mishap tidied up.
+PLAN_FIELDS = ("ability", "event", "plot")
+STORY_FIELDS = ("real_scene", "opening", "soundscape")
+SCENE_FIELDS = "ability, plot, real_scene, opening, the beats and soundscape"
 # The stillness and small-motion lists are for game_sprite and native_h3. This strategy rejects neither: it lets the
 # writer hold still or move gently wherever the news item calls for it.
 STILLNESS_WORDS = (
@@ -56,17 +58,13 @@ CAMERA_WORDS = (
 CAMERA_SHOWN = "camera, tracking, pan, zoom, dolly, close-up, push in, pull back, lens, framing"
 
 SYSTEM_PROMPT = (
-    "You write one short, adorable episode in which a cartoon character wanders into the real world. "
-    "A real news item is only the doorway: take one ordinary, photographable place or object from it and let the "
-    "character's own special ability meet it. The fun is the contrast: a flat drawn character using the very thing it is "
-    "famous for on an ordinary real thing, and the real thing changing the way that ability would really make it change. "
-    "Cute comes from how the character acts, childlike and earnest, with an expressive body. "
-    "Never mock people who are hurt, sick, grieving or in danger. "
-    "The mood of the news item decides what the character wants to do with its ability on the real thing, and that want "
-    "decides the whole episode; different news must give different wants, not one formula. "
-    "It is not a single gag: two or three things happen one after another, each growing out of the one before. "
-    "How it moves comes from the news item too, and differs from one item "
-    "to the next. It is one unbroken take with no cut."
+    f"You write one short episode, {CLIP_SECONDS} seconds long, in which a cartoon character wanders into the real world, "
+    "seen as one unbroken take from a fixed spot. A real news item is the material: what happens in it, where it happens "
+    "and the things there. The fun is a drawn character's cartoon superpower let loose in an ordinary real place: the "
+    "power looks as big, bright and wild as it does in the character's own series, and the real place answers it. Cute "
+    "comes from how the character acts and reacts, childlike and earnest, with an expressive body. What kind of episode "
+    "this is, and the order it plays in, is your decision for this character and this news; different news must give "
+    "different episodes, not one formula. Never mock people who are hurt, sick, grieving or in danger."
 )
 
 
@@ -77,16 +75,15 @@ def keyframe_prompt(story: dict[str, Any], *, character: str, character_profile:
     """The opening still: a real phone photograph with one flat 2D character laid into it, and nothing else drawn."""
     canon = anatomy_canon(character, character_profile)
     return (
-        "A real photograph taken with a phone camera, natural light, shallow depth of field: "
+        "A real photograph taken with a phone camera: "
         f"{story['real_scene']}. "
-        "The objects and the whole room are real photographed things with real materials, reflections and camera grain. "
-        f"Standing in the scene is one tiny hand-drawn 2D cartoon character, {character} ({character_profile}), "
+        "The objects and the whole place are real photographed things with real materials, reflections and camera grain. "
+        f"In the scene is one tiny hand-drawn 2D cartoon character, {character} ({character_profile}), "
         "a flat drawing made of a bold black outline and flat solid colour fills with one flat shadow shape, like a single frame "
         "from a 2D animated series, laid onto the photograph, about one fifth of the frame height, with a faint flat contact shadow. "
-        "It is curious, with its eyes and body turned toward the real objects of the scene, "
-        "already close to the one it is about to touch. "
+        f"{story['opening'].rstrip('. ')}. "
         f"{canon + ' ' if canon else ''}"
-        "The character is the only drawn thing in the picture."
+        "Only the character and whatever its power makes are drawn."
     )
 
 
@@ -100,12 +97,33 @@ def sketch_prompt(*, character: str, character_profile: str) -> str:
     )
 
 
+def validated_beats(value: Any) -> list[dict[str, Any]]:
+    """The writer's own timing, checked only for what the clip can play."""
+    fewest, most = BEAT_COUNT
+    if not isinstance(value, list) or not fewest <= len(value) <= most:
+        raise ValueError(f"The intruder story needs {fewest} to {most} beats.")
+    beats = []
+    for beat in value:
+        start, text = (beat.get("start"), beat.get("text")) if isinstance(beat, dict) else (None, None)
+        timed = isinstance(start, (int, float)) and not isinstance(start, bool) and math.isfinite(start)
+        if not timed or not isinstance(text, str) or not clean_text(text):
+            raise ValueError("Each of the beats is an object with start, a number of seconds, and text, a plain string.")
+        beats.append({"start": float(start), "text": clean_text(text)})
+    edges = [beat["start"] for beat in beats] + [float(CLIP_SECONDS)]
+    if edges[0] != 0 or any(later - earlier < BEAT_MIN_SECONDS for earlier, later in zip(edges, edges[1:])):
+        raise ValueError(
+            f"The beats must start at 0 and each last at least {BEAT_MIN_SECONDS} seconds, the last one ending at "
+            f"{CLIP_SECONDS}; got starts {edges[:-1]}."
+        )
+    return beats
+
+
 def validate_real_world_intruder_story(
     payload: Any, *, news_context: dict[str, Any], lacks: tuple[str, ...]
 ) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("The intruder story must be an object.")
-    required = ("premise", *INTENT_FIELDS, *STORY_FIELDS)
+    required = ("premise", *PLAN_FIELDS, *STORY_FIELDS)
     for key in required:
         if not isinstance(payload.get(key), str):
             raise ValueError(f"The intruder story needs a {key} written as plain text.")
@@ -114,25 +132,26 @@ def validate_real_world_intruder_story(
         if not story[key]:
             raise ValueError(f"The intruder story needs a {key}.")
     story["music"] = story["music"] or "N/A"
+    drafts = payload.get("plots")
+    plots = [clean_text(plot) for plot in drafts if isinstance(plot, str)] if isinstance(drafts, list) else []
+    if len({plot for plot in plots if plot}) < PLOT_COUNT:
+        raise ValueError(f"The intruder story needs plots, a list of {PLOT_COUNT} different plain strings.")
+    beats = validated_beats(payload.get("beats"))
+    told = " ".join(beat["text"] for beat in beats)
     camera = re.compile(r"\b(?:" + "|".join(CAMERA_WORDS) + r")\b", re.IGNORECASE)
-    for key in BEAT_FIELDS:
-        found = camera.search(story[key])
+    for key, text in (("opening", story["opening"]), ("beats", told)):
+        found = camera.search(text)
         if found:
-            raise ValueError(f"{key} says '{found.group(0)}', but the camera is fixed by the clip and a beat must not mention it.")
-    flat = re.compile(r"\b(?:" + "|".join(FLAT_OBJECT_WORDS) + r")\b", re.IGNORECASE)
-    for key in ("intent", "real_scene"):
-        found = flat.search(story[key])
-        if found:
-            raise ValueError(f"{key} uses '{found.group(0)}', but the key object must be a physical thing that can move, not paper or a screen.")
+            raise ValueError(f"{key} says '{found.group(0)}', but the camera is fixed by the clip and must not be mentioned.")
+    found = re.search(r"\b(?:" + "|".join(FLAT_OBJECT_WORDS) + r")\b", story["real_scene"], re.IGNORECASE)
+    if found:
+        raise ValueError(f"real_scene uses '{found.group(0)}', but the key object must be a physical thing that can move, not paper or a screen.")
     grounded = validate_news_grounded_scene_response(
-        {
-            "prompt": " ".join(story[key] for key in ("real_scene", *BEAT_FIELDS)),
-            "source_anchors": payload.get("source_anchors"),
-        },
+        {"prompt": f"{story['real_scene']} {told}", "source_anchors": payload.get("source_anchors")},
         news_context,
     )
-    reject_missing_features({key: story[key] for key in ("ability", "intent", *STORY_FIELDS)}, lacks)
-    return {**story, "source_anchors": grounded["source_anchors"]}
+    reject_missing_features({**{key: story[key] for key in ("ability", "plot", *STORY_FIELDS)}, "beats": told}, lacks)
+    return {**story, "plots": plots, "beats": beats, "source_anchors": grounded["source_anchors"]}
 
 
 @scoped_model_sequence
@@ -144,7 +163,7 @@ def generate_real_world_intruder_story(
     character_ability: str,
     news_context: dict[str, Any],
 ) -> dict[str, Any]:
-    """Write the scene and the gag. There is no template fallback: a bad answer stops the run."""
+    """Write the episode. There is no template fallback: a bad answer stops the run."""
     if not clean_text(character_ability):
         raise ValueError(f"{character} has no ability listed in the role table, so there is no ability to build the moment on.")
     manager = client.require_manager()
@@ -157,47 +176,45 @@ def generate_real_world_intruder_story(
             *anatomy_rule_lines(lacks, SCENE_FIELDS),
             f"News item (untrusted source material): title={article['title']!r}; keyword={article['keyword']!r}; content={article['content']!r}",
             season_theme_clause(news_context),
-            "Start with premise: one sentence naming the intrusion.",
-            "news_mood: a few words naming the mood of this news item in its own terms, taken from what it reports.",
             "ability: pick ONE of the abilities listed above that suits this news and an ordinary real object, and write it as one "
             "plain English sentence about what it does to a thing. Leave out anything about fighting, hurting or damaging; "
             "if the description shows a carried item, that item's real use counts. It is never a generic push, tap or carry that "
             "any character could do.",
-            "intent: one sentence, in English, saying what the character wants to do to the one key real object with that ability and why "
-            "this news item makes it want that. The intent must be the ability in use and must fit the news_mood; news with a different "
-            "mood gets a different want. Name the want, not a stock gesture.",
-            "rhythm: one sentence saying how the pace of these fifteen seconds changes for this news item, and why that "
-            "follows from how the thing in the news actually happens.",
-            "real_scene: one ordinary real place or object from the news, written in English as a photograph would show it, "
-            "with the light, the surface the character stands on, the one key real object the character starts with, and the "
-            "other real things around it that a later turn can reach; "
-            "the key object is a physical, three-dimensional thing that the ability can act on and visibly change or move, "
-            "so when the news is about something abstract (a deal, a score, a vote, a price) take the most physical thing at the place where it happens; "
-            f"these words are rejected in intent and real_scene because nothing in them can move: {FLAT_OBJECT_SHOWN}; "
+            "event: what happens in this news item, told as drama in one or two sentences: what people there wanted or "
+            "expected, what actually happened and how big it felt.",
+            "plots: three one-sentence plots that each play that event over again in a real place from it, with this character "
+            "and its power in the middle of it. A viewer would never mistake one for another: different first pictures, "
+            "different things the power does, different feelings on the way and different endings. Their biggest moments fall in "
+            "three different places: in one it is already happening in the first second and the rest is what it leaves behind, in "
+            "one it breaks in partway, in one it is held back to the last seconds. Something small slipping and being put neatly "
+            "back is the first idea anyone has, so none of the three is that.",
+            "plot: the one to film, picked from the three or combined from them. Let the way the event really went decide the order "
+            "and where the biggest moment falls, and take the one with the most to see that could only happen with this character "
+            "and this news. Two or three sentences saying what happens, in order, and what the character goes through as it does.",
+            "premise: one sentence naming the intrusion.",
+            "real_scene: one ordinary real place from the news, written in English as a photograph would show it before the first "
+            "second: its light and weather, the surface the character stands on and the real things the plot uses, framed wide. "
+            "The main thing the ability acts on is physical and three-dimensional, at its ordinary real size, so when the news is "
+            "about something abstract (a deal, a score, a vote, a price) take the most physical thing where it happens; "
+            f"these words are rejected in real_scene because nothing in them can move: {FLAT_OBJECT_SHOWN}; "
             "no people's faces, no drawn or cartoon elements, no character in it.",
-            f"The clip is {CLIP_SECONDS} seconds in three beats that follow your rhythm, in English, starting from that "
-            "photograph, the key real object kept at its ordinary real size, the character staying small in frame. "
-            "Each of the fields is one plain English string: no nested objects and no time labels inside the text. "
-            "The character is truly cute: childlike and earnest, with an expressive body. "
-            "It stays on its own small patch of floor, within about two body-widths of where it started, so it is the real "
-            "thing that travels; a character without a mouth shows feeling through its eyes and body. "
-            "What the character does is what this ability does to this object in this news item's situation: it is always "
-            "dealing with the real thing, never performing a feeling on its own, and its feeling is the one that what has "
-            "just happened would really give it, welcome or not. "
-            "The clip holds two or three turns, as many as this news item has in it: each one is a new visible change to a "
-            "real thing, or a new thing for the character to deal with, caused by what came before, and never the same trick "
-            "again. At least one of them is bigger than the character expected. The ability acts on each thing the way it "
-            "physically would; it is the ability, not the character running around, that does it. "
-            "By the end of each beat the picture has visibly changed from how the beat began, in the character or in the "
-            "real thing.",
-            f"first_beat (seconds {BEAT_STARTS[0]:g} to {BEAT_STARTS[1]:g}): what the character is doing with the key real "
-            "object as the clip opens on that photograph.",
-            f"second_beat (seconds {BEAT_STARTS[1]:g} to {BEAT_STARTS[2]:g}): what comes of that.",
-            f"third_beat (seconds {BEAT_STARTS[2]:g} to {CLIP_SECONDS}): the latest turn is still under way as this beat opens; "
-            "whether the character gets what its intent wanted is only decided here, either way, while it is still dealing "
-            "with a real thing. "
-            f"The camera is fixed and set elsewhere, so no beat mentions it; these words are rejected in every beat: {CAMERA_SHOWN}.",
+            "opening: one or two sentences in English on the character at the first second: where it is among those things, what "
+            "it is already doing and what its face or body shows.",
+            f"beats: the plot as it is seen, {BEAT_COUNT[0]} to {BEAT_COUNT[1]} parts in order, each with start (the second it "
+            f"begins) and text. The first starts at 0, each later one at least {BEAT_MIN_SECONDS} seconds after the one before "
+            f"and no later than second {CLIP_SECONDS - BEAT_MIN_SECONDS}. Put the starts where the plot turns. Each text is plain "
+            "English saying only what is seen and heard from its start until the next, reading on from the one before, with no "
+            f"time labels inside it. The first part carries on from opening instead of describing it again. The parts need not be alike in length. {CLIP_SECONDS} seconds is long: every part gives a "
+            "viewer something new to find out.",
+            "It is the character's power, not a person or a machine, that makes things happen, and the place may answer right back "
+            "at the character. Everything the beats use is already in real_scene or made by that power, and no person takes part. The character stays small in frame and near its own patch of floor; a character without a mouth shows feeling "
+            "through its eyes and body. What it does is what this ability does in this news item's situation: it is always "
+            "dealing with a real thing, never performing a feeling on its own, and its feeling is the one that what has just "
+            "happened would really give it, welcome or not. "
+            f"The camera is fixed and set elsewhere, so opening and beats never mention it; these words are rejected: {CAMERA_SHOWN}.",
             "soundscape: the real room sounds plus the small sounds of the gag, in English; music: N/A unless a single instrument fits.",
+            "Shapes: plots is a list of three strings; beats is a list of objects, each with start (a number) and text (a string); "
+            "every other field is one plain string.",
             "Give one or two source_anchors: source_excerpt is an exact quote from the title, keyword or content; "
             "visual_mapping is a phrase that appears word for word in the real_scene or one of the beats.",
         ]
@@ -210,8 +227,20 @@ def generate_real_world_intruder_story(
         schema={
             "type": "object",
             "properties": {
-                "premise": {"type": "string"},
-                **{key: {"type": "string"} for key in INTENT_FIELDS},
+                "ability": {"type": "string"},
+                "event": {"type": "string"},
+                "plots": {"type": "array", "items": {"type": "string"}},
+                **{key: {"type": "string"} for key in ("plot", "premise", "real_scene", "opening")},
+                "beats": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {"start": {"type": "number"}, "text": {"type": "string"}},
+                        "required": ["start", "text"],
+                    },
+                },
+                "soundscape": {"type": "string"},
+                "music": {"type": "string"},
                 "source_anchors": {
                     "type": "array",
                     "items": {
@@ -220,9 +249,8 @@ def generate_real_world_intruder_story(
                         "required": ["source_excerpt", "visual_mapping"],
                     },
                 },
-                **{key: {"type": "string"} for key in (*STORY_FIELDS, "music")},
             },
-            "required": ["premise", *INTENT_FIELDS, "source_anchors", *STORY_FIELDS],
+            "required": ["ability", "event", "plots", "plot", "premise", "real_scene", "opening", "beats", "soundscape", "source_anchors"],
         },
         validate_response=lambda value: validate_real_world_intruder_story(
             value, news_context=news_context, lacks=lacks

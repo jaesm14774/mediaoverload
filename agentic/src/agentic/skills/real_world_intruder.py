@@ -1,4 +1,4 @@
-"""Skills for the real-world intruder: write the scene and gag, draw the photo and the sketch, render the clip, tape the sketch in."""
+"""Skills for the real-world intruder: write the episode, draw the photo and the sketch, render the clip, tape the sketch in."""
 
 from __future__ import annotations
 
@@ -12,8 +12,6 @@ from agentic.runtime.contracts import SkillContext, SkillResult
 from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.news_grounding import is_usable_news_selection
 from agentic.runtime.prompt_tasks.real_world_intruder import (
-    BEAT_FIELDS,
-    BEAT_STARTS,
     generate_real_world_intruder_story,
     keyframe_prompt,
     sketch_prompt,
@@ -29,23 +27,22 @@ FRAME_KEYS = ("selected_frame_path", "selected_assets", "saved_files")
 # 9 s, Kirby was pushed in from 5 s until it filled the frame): "covers real distance across the frame" made the video
 # model follow a character that travelled, so the big motion now happens in place and the real thing does the travelling.
 # 12-26: nothing here or after the last beat may set how much the character moves. Fixed lines that demanded big motion
-# had every character hopping and flailing at nothing once the event was over; the writer sets the rhythm per news item.
+# had every character hopping and flailing at nothing once the event was over; the writer decides where each beat moves.
 LOCKED_SCENE = (
     "Real photograph look with one flat 2D cartoon character; a locked-off static tripod shot holding the same wide framing "
-    "from the first frame to the last, so the room stays exactly where it is and nothing in the real photo moves except "
-    "the character and what it touches; "
-    "the character stays small, about one fifth of the frame height, for the whole clip, and stays on its own small patch of floor, "
-    "so it is the real thing that travels; "
+    "from the first frame to the last, so everything stays where it is unless the character or its power moves it, "
+    "while the effect of its ability may spread across everything in view; "
+    "the character stays small, about one fifth of the frame height, for the whole clip, and stays near its own patch of floor; "
     "the character's body shows what it feels at each moment, and the real things it touches visibly respond."
 )
 
 
 def timed_shots(story: dict[str, Any], *, opening: str = "") -> str:
-    """The three beats as H3 shots of one unbroken take, each cut at its start time; opening leads the first shot."""
+    """The writer's beats as H3 shots of one unbroken take, each at the second it chose; opening leads the first shot."""
     shots = []
-    for number, (field, start) in enumerate(zip(BEAT_FIELDS, BEAT_STARTS), start=1):
-        cut = (f"{opening} " if opening else "") if number == 1 else f"{h3_continuation(str(start))} "
-        shots.append(f"[Shot {number}] {cut}{story[field]}")
+    for number, beat in enumerate(story["beats"], start=1):
+        cut = (f"{opening} " if opening else "") if number == 1 else f"{h3_continuation(str(beat['start']))} "
+        shots.append(f"[Shot {number}] {cut}{beat['text']}")
     return " ".join(shots)
 
 
@@ -147,7 +144,7 @@ class RealWorldIntruderSkills:
             "comfy.render_h3",
             {
                 "workflow_name": str(inputs["workflow_name"]),
-                "run_dir": str(build_run_dir(self.output_root, story["first_beat"], "intruder_clip", default_slug="real_world_intruder")),
+                "run_dir": str(build_run_dir(self.output_root, story["beats"][0]["text"], "intruder_clip", default_slug="real_world_intruder")),
                 "prompt": prompt,
                 "h3_mode": "i2va",
                 "width": int(inputs["width"]),

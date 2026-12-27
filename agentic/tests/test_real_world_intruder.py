@@ -50,17 +50,29 @@ def story_payload() -> dict:
     return {
         "premise": "A pink puffball wanders onto a night-market counter and tries to move a real strawberry.",
         "source_anchors": [{"source_excerpt": "新鮮草莓", "visual_mapping": "a glossy heap of fresh strawberries"}],
-        "news_mood": "busy, sweet, crowded street-food excitement",
         "ability": "Uses its stubby arms and heavy round body to shove things much bigger than itself.",
-        "intent": "The character wants to claim the biggest strawberry for itself because the whole street is queuing for them.",
-        "rhythm": "A shoving rush like the crowd at the stall, then a fright that comes out of nowhere.",
+        "event": "A new strawberry drink drew a queue around the whole street and the stall could barely keep up.",
+        "plots": [
+            "It steals the biggest strawberry and the whole heap follows it.",
+            "It guards one strawberry from the queue until the bulbs blow out.",
+            "It tries to restock the heap and ends up wearing it.",
+        ],
+        "plot": "It shoves the biggest strawberry proudly, gets splashed, then a bulb bangs and it is frightened.",
         "real_scene": "a night-market stall counter lit by warm bulbs, a glossy heap of fresh strawberries on a steel tray",
-        "first_beat": "The character shoves one strawberry across the steel tray with both stubby arms, straining.",
-        "second_beat": "The strawberry wobbles and squishes with a juicy splat; the character bounces back and flings its arms up.",
-        "third_beat": "A string of bulbs above the stall pops with a bang and sparks; the character leaps in fright, tumbles off the strawberry and keeps flailing, eyes wide.",
+        "opening": "The character stands beside the heap, chest puffed out, both arms already on the biggest strawberry.",
+        "beats": [
+            {"start": 0, "text": "The character shoves one strawberry across the steel tray with both stubby arms, straining."},
+            {"start": 4, "text": "The strawberry wobbles and squishes with a juicy splat; the character bounces back and flings its arms up."},
+            {"start": 11, "text": "A string of bulbs above the stall pops with a bang and sparks; the character leaps in fright, eyes wide."},
+        ],
         "soundscape": "distant night-market chatter, soft wet squish, tiny bouncy boing",
         "music": "N/A",
     }
+
+
+def with_beat(payload: dict, number: int, addition: str) -> dict:
+    payload["beats"][number]["text"] += f" {addition}"
+    return payload
 
 
 def write_story(payload: dict, profile: str = PINK) -> dict:
@@ -74,20 +86,57 @@ def write_story(payload: dict, profile: str = PINK) -> dict:
 
 
 def test_user_given_a_story_missing_a_part_when_it_is_written_then_it_is_rejected():
-    """User Given an LLM answer without its last beat, When the story is written, Then it is rejected instead of padded from a template."""
+    """User Given an LLM answer without its beats, When the story is written, Then it is rejected instead of padded from a template."""
     payload = story_payload()
-    payload["third_beat"] = ""
+    del payload["beats"]
 
-    with pytest.raises(ValueError, match="third_beat"):
+    with pytest.raises(ValueError, match="beats"):
         write_story(payload)
 
 
 def test_user_given_a_story_part_that_is_not_plain_text_when_the_story_is_written_then_it_is_rejected():
-    """User Given an LLM answer whose beat is a nested object instead of a sentence, When the story is written, Then it is rejected, because the object's text would be pasted into the video prompt as a Python dict."""
+    """User Given an LLM answer whose beat text is a nested object instead of a sentence, When the story is written, Then it is rejected, because the object's text would be pasted into the video prompt as a Python dict."""
     payload = story_payload()
-    payload["first_beat"] = {"seconds": "0-5", "action": payload["first_beat"]}
+    payload["beats"][0]["text"] = {"action": payload["beats"][0]["text"]}
 
-    with pytest.raises(ValueError, match="first_beat"):
+    with pytest.raises(ValueError, match="beats"):
+        write_story(payload)
+
+
+@pytest.mark.parametrize(
+    "starts",
+    [[2, 6, 11], [0, 9, 6], [0, 6, 6], [0, 1, 9], [0, 7, 15], [0], [0, 3, 6, 9, 12], [0, float("nan")], [False, 6], [0, "6"]],
+    ids=["late first beat", "out of order", "two at once", "too short to see", "starts as the clip ends", "one beat", "five beats",
+         "not a number", "a yes or no", "a number written as text"],
+)
+def test_user_given_beats_the_clip_cannot_play_when_the_story_is_written_then_it_is_rejected(starts):
+    """User Given beat times that do not start the clip, run backwards, leave no time to be seen or cut it into too many pieces, When the story is written, Then it is rejected before anything renders."""
+    payload = story_payload()
+    payload["beats"] = [{"start": start, "text": "The character shoves one strawberry across the steel tray."} for start in starts]
+
+    with pytest.raises(ValueError, match="beats"):
+        write_story(payload)
+
+
+@pytest.mark.parametrize("starts", [[0, 11], [0, 3, 5, 12]], ids=["a long build and one turn", "four uneven beats"])
+def test_user_given_the_writers_own_timing_when_the_clip_is_rendered_then_each_beat_starts_where_the_writer_put_it(tmp_path, starts):
+    """User Given a story that places its own turns in the fifteen seconds, When the clip is rendered, Then the video prompt changes beat at exactly those moments, not at fixed fifths."""
+    payload = story_payload()
+    payload["beats"] = [{"start": start, "text": f"The character does thing number {start} to the strawberry heap."} for start in starts]
+
+    scene = rendered_scene(tmp_path, write_story(payload))
+
+    for start in starts[1:]:
+        assert f"00:{start:02d}.000" in scene
+    assert "00:10.000" not in scene
+
+
+def test_user_given_only_one_plot_weighed_when_the_story_is_written_then_it_is_rejected():
+    """User Given an answer that never compared different ways to tell the news, When the story is written, Then it is rejected, because the first idea is the same idea every time."""
+    payload = story_payload()
+    payload["plots"] = payload["plots"][:1]
+
+    with pytest.raises(ValueError, match="plots"):
         write_story(payload)
 
 
@@ -104,7 +153,7 @@ def test_user_given_an_anchor_not_in_the_article_when_the_story_is_written_then_
 def test_user_given_a_mouthless_character_when_the_story_needs_a_mouth_then_it_is_rejected(act):
     """User Given a character whose profile says it has no mouth, When a gag line makes it laugh or look delighted, Then the story is rejected so no video is asked to draw a mouth."""
     payload = story_payload()
-    payload["third_beat"] += f" and it {act}"
+    with_beat(payload, 2, f"and it {act}")
 
     with pytest.raises(ValueError, match="mouth"):
         write_story(payload, profile=MOUTHLESS)
@@ -129,19 +178,15 @@ def test_user_given_a_key_object_that_is_paper_when_the_story_is_written_then_it
         write_story(payload)
 
 
-def test_user_given_a_news_item_that_opens_busy_and_turns_quiet_when_the_story_is_written_then_that_rhythm_is_kept():
-    """User Given a news item whose moment bursts at the start and ends in a quiet, gentle wait, When the story is written, Then it is kept as written, because where the clip moves and where it holds follows the news, not a fixed arc."""
+def test_user_given_quiet_and_gentle_beats_when_the_story_is_written_then_they_are_kept_as_written():
+    """User Given a news item whose moment holds still and ends gently, When the story is written, Then it is kept as written, because how much the character moves follows the news, not a fixed arc."""
     payload = story_payload()
-    payload["rhythm"] = "A burst at once as the queue surges, then a long careful wait."
-    payload["first_beat"] = "The character flings strawberries across the tray with both stubby arms."
-    payload["second_beat"] = "It freezes and waits, eyes on the last one as it rocks on the edge of the tray."
-    payload["third_beat"] = "It gently nudges the last strawberry back and settles beside it."
+    payload["beats"][1]["text"] = "It freezes and waits, eyes on the last strawberry as it rocks on the edge of the tray."
+    payload["beats"][2]["text"] = "It gently nudges the last strawberry back and settles beside it."
 
     story = write_story(payload)
 
-    assert [story[beat] for beat in ("first_beat", "second_beat", "third_beat")] == [
-        payload["first_beat"], payload["second_beat"], payload["third_beat"]
-    ]
+    assert [beat["text"] for beat in story["beats"]] == [beat["text"] for beat in payload["beats"]]
 
 
 def test_user_given_a_story_without_the_characters_own_ability_when_it_is_written_then_it_is_rejected():
@@ -154,14 +199,14 @@ def test_user_given_a_story_without_the_characters_own_ability_when_it_is_writte
 
 
 def test_user_given_a_character_with_a_mouth_when_its_ability_uses_the_mouth_then_the_story_is_kept():
-    """User Given Kirby, who has a mouth, When the story makes inhaling its ability and the intent, Then the story is kept so the ability shows on screen."""
+    """User Given Kirby, who has a mouth, When the story makes inhaling its ability and the plot, Then the story is kept so the ability shows on screen."""
     payload = story_payload()
     payload["ability"] = "Opens its mouth wide and inhales whatever is in front of it."
-    payload["intent"] = "The character wants to inhale the biggest strawberry in one go."
+    payload["plot"] = "The character inhales the biggest strawberry in one go."
 
     story = write_story(payload)
 
-    assert "inhales" in story["ability"] and story["intent"] == payload["intent"]
+    assert "inhales" in story["ability"] and story["plot"] == payload["plot"]
 
 
 @pytest.mark.parametrize("ability", ["Inhales whatever is in front of it.", "Swallows the object whole."])
@@ -191,9 +236,9 @@ def test_user_given_an_ability_when_the_writer_is_asked_then_the_request_carries
 def test_user_given_a_beat_that_moves_the_camera_when_the_story_is_written_then_it_is_rejected(words):
     """User Given a beat that tracks, pushes in or zooms, When the story is written, Then it is rejected, because a camera word makes the video model follow the character and swell it to fill the frame."""
     payload = story_payload()
-    payload["first_beat"] = f"{words} shoves one strawberry across the steel tray."
+    payload["beats"][0]["text"] = f"{words} shoves one strawberry across the steel tray."
 
-    with pytest.raises(ValueError, match="first_beat"):
+    with pytest.raises(ValueError, match="beats"):
         write_story(payload)
 
 
@@ -221,6 +266,13 @@ def test_user_given_a_character_with_a_stored_ability_when_the_story_is_prepared
     result, asked = prepare_story_request(tmp_path, ability=ABILITY)
 
     assert result.status == "success" and ABILITY in asked
+
+
+def test_user_given_a_story_that_opens_in_its_own_way_when_the_pictures_are_planned_then_the_first_frame_shows_it(tmp_path):
+    """User Given a story that says how the character is at the first second, When the story is prepared, Then the first frame is drawn that way, not in one pose every clip shares."""
+    result, _ = prepare_story_request(tmp_path, ability=ABILITY)
+
+    assert result.outputs["opening"] in result.outputs["keyframe_prompt"]
 
 
 def test_user_given_a_character_without_a_stored_ability_when_the_story_is_prepared_then_the_run_stops(tmp_path):
@@ -335,6 +387,18 @@ def stored_story():
             "sketch_prompt": sketch_prompt(character="Kirby", character_profile=PINK)}
 
 
+def rendered_scene(tmp_path, story) -> str:
+    tools = RecordingTools()
+    context = skill_context(
+        tmp_path,
+        {"kind": "clip", "workflow_name": "minimax_h3_i2va", "story_node": "intruder-story",
+         "anchor_node": "intruder-keyframe", "width": 448, "height": 768, "length": 362},
+        {"intruder-story": story, "intruder-keyframe": {"selected_assets": ["k.png"]}},
+    )
+    RealWorldIntruderSkills(tools, tmp_path).render_clip(context)
+    return extract_h3_scene_description(tools.calls[0][1]["prompt"])
+
+
 def test_user_given_a_keyframe_when_the_clip_is_rendered_then_h3_animates_that_frame_with_the_story_gag(tmp_path):
     """User Given an approved keyframe, When the clip is rendered, Then H3 animates that image-to-video with the story's gag and sound."""
     tools = RecordingTools()
@@ -377,18 +441,11 @@ def test_user_given_a_mouthless_character_when_the_intrusion_is_drawn_and_animat
 
 def test_user_given_a_written_ending_when_the_clip_is_rendered_then_the_last_shot_ends_with_that_ending_and_nothing_added(tmp_path):
     """User Given a story with its own ending, When the clip is rendered, Then the last shot ends with exactly that ending, so no fixed reaction line overrides what the character feels."""
-    tools = RecordingTools()
     story = write_story(story_payload())
-    context = skill_context(
-        tmp_path,
-        {"kind": "clip", "workflow_name": "minimax_h3_i2va", "story_node": "intruder-story",
-         "anchor_node": "intruder-keyframe", "width": 448, "height": 768, "length": 242},
-        {"intruder-story": story, "intruder-keyframe": {"selected_assets": ["k.png"]}},
-    )
 
-    RealWorldIntruderSkills(tools, tmp_path).render_clip(context)
+    scene = rendered_scene(tmp_path, story)
 
-    assert extract_h3_scene_description(tools.calls[0][1]["prompt"]).rstrip().endswith(story["third_beat"])
+    assert scene.rstrip().endswith(story["beats"][-1]["text"])
 
 
 def test_user_given_a_finished_run_when_publish_copy_is_prepared_then_it_tells_the_intrusion():

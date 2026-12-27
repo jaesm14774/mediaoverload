@@ -5903,20 +5903,6 @@
       "avoid": "glossy 3D, readable text, logos, watermarks, interface overlays"
     },
     {
-      "id": "faceted_low_poly",
-      "order": 303,
-      "name": "faceted low-poly paper-prism world",
-      "descriptor": "matte low-poly faceted paper-sculpture world built from crisp triangular planes, sharp geometric folds, directional rim lighting, and subtle floating prism sparkles",
-      "categories": [
-        "原有角色風格"
-      ],
-      "previews": {},
-      "composition": "the character sits small inside an expansive faceted landscape of angular clouds, cliffs, or foliage, framed by clear geometric foreground and open sky",
-      "palette": "soft blush pink, deep twilight indigo, and warm apricot facets with one glittering gold prism accent, clear warm-lit planes and cool violet shadows",
-      "motion": "in video, keep every surface made of crisp matte triangular facets; light glints across turning geometric planes while tiny prism particles drift around one lively action",
-      "avoid": "smooth plastic shading, glossy 3D render, photographic skin, readable text, logos, watermarks, interface overlays"
-    },
-    {
       "id": "lineless_gouache_sunlight",
       "order": 304,
       "name": "lineless blocky gouache in dappled sunlight",
