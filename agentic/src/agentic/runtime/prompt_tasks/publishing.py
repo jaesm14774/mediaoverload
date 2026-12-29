@@ -130,10 +130,10 @@ def prepare_publish_caption(
     character = str(goal.constraints.get("character", "") or "").strip()
     # Publishing runs as its own goal, so its media type never names the strategy that made the media.
     strategy = goal.constraints.get("source_generation_type")
-    if strategy == "grand_scene":
-        # The news only led to a place; the pictures need not show the event, so the post must not name it.
+    if strategy in {"grand_scene", "media_prompt", "media_prompt_video"}:
+        # The news only led to a place or lent one detail; the media need not show the event, so the post must not name it.
         goal = replace(goal, constraints={**goal.constraints, "news_context": {}, "news_grounding_required": False})
-        review_notes = review_notes or "say what the character is living through in these places"
+        review_notes = review_notes or "say what the character is living through here"
     manager = client.require_manager()
     post_strategy = resolve_post_strategy(goal, media_paths)
 

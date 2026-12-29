@@ -326,8 +326,8 @@ def test_user_given_a_reveal_when_the_video_is_requested_then_its_camera_journey
     assert "camera stays locked" not in prompt
 
 
-def test_user_given_the_configured_reveal_when_it_runs_then_an_eight_second_clip_opens_up_by_its_middle(tmp_path):
-    """User Given the configured reveal strategy When its video is requested Then the clip lasts about eight seconds, the subject starts to appear no later than halfway, and the finished clip is not refused for being short."""
+def test_user_given_the_configured_reveal_when_it_runs_then_a_nine_second_clip_opens_up_by_its_middle(tmp_path):
+    """User Given the configured reveal strategy When its video is requested Then the clip lasts about nine seconds, the subject starts to appear no later than halfway, and the finished clip is not refused for being short."""
     payload = build_goal_payload_from_character_config(
         make_character_workflow_request(
             REPO_ROOT, REPO_ROOT / "configs/characters/kirby.yaml", prompt="A pumpkin", preferred_generation_type=REVEAL
@@ -340,9 +340,9 @@ def test_user_given_the_configured_reveal_when_it_runs_then_an_eight_second_clip
     )
     video = run.until_video()
 
-    assert payload["duration_seconds"] == 8
+    assert payload["duration_seconds"] == 9
     clip_seconds = video["length"] / 24
-    assert 8 <= clip_seconds < 9
+    assert 9 <= clip_seconds < 10
     *_, last = re.findall(r"At (\d+):([\d.]+)", video["prompt"])
     assert int(last[0]) * 60 + float(last[1]) <= clip_seconds / 2
     shortest_accepted = [node.inputs["minimum_duration"] for node in run.plan.nodes if "minimum_duration" in node.inputs]

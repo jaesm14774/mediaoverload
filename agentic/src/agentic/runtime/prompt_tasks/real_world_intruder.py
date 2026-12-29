@@ -97,11 +97,11 @@ def sketch_prompt(*, character: str, character_profile: str) -> str:
     )
 
 
-def validated_beats(value: Any) -> list[dict[str, Any]]:
+def validated_beats(value: Any, clip_seconds: int = CLIP_SECONDS) -> list[dict[str, Any]]:
     """The writer's own timing, checked only for what the clip can play."""
     fewest, most = BEAT_COUNT
     if not isinstance(value, list) or not fewest <= len(value) <= most:
-        raise ValueError(f"The intruder story needs {fewest} to {most} beats.")
+        raise ValueError(f"The story needs {fewest} to {most} beats.")
     beats = []
     for beat in value:
         start, text = (beat.get("start"), beat.get("text")) if isinstance(beat, dict) else (None, None)
@@ -109,11 +109,11 @@ def validated_beats(value: Any) -> list[dict[str, Any]]:
         if not timed or not isinstance(text, str) or not clean_text(text):
             raise ValueError("Each of the beats is an object with start, a number of seconds, and text, a plain string.")
         beats.append({"start": float(start), "text": clean_text(text)})
-    edges = [beat["start"] for beat in beats] + [float(CLIP_SECONDS)]
+    edges = [beat["start"] for beat in beats] + [float(clip_seconds)]
     if edges[0] != 0 or any(later - earlier < BEAT_MIN_SECONDS for earlier, later in zip(edges, edges[1:])):
         raise ValueError(
             f"The beats must start at 0 and each last at least {BEAT_MIN_SECONDS} seconds, the last one ending at "
-            f"{CLIP_SECONDS}; got starts {edges[:-1]}."
+            f"{clip_seconds}; got starts {edges[:-1]}."
         )
     return beats
 

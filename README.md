@@ -33,6 +33,7 @@ Python 依賴只在 [agentic/pyproject.toml](agentic/pyproject.toml) 宣告，�
 | 設定 | 用途 |
 |---|---|
 | `COMFYUI_HOST`, `COMFYUI_PORT`, `COMFYUI_MODELS_ROOT` | ComfyUI 連線位址與唯一模型根目錄（見 [ComfyUI 模型目錄](docs/model-layout.md)） |
+| `media_prompt_mysql_database` | AIMediaPrompt 的模板庫，`media_prompt` 策略的模板來源；唯讀，沿用 `mysql_*` 帳號，預設 `aimediaprompt`（見 [Media prompt](docs/media-prompt.md)） |
 | `AGENTIC_LLM_MODE` | 預設 `llm`；`template` 僅供不連 LLM 的基礎流程回退，新聞故事、字卡、輪播、連載、貼圖表情與文案撰寫皆需要 `llm` |
 | `AGENTIC_TEXT_MODEL_PROVIDER`, `AGENTIC_TEXT_MODEL` | 文字 LLM 主供應商與型號（備援鏈見 [文字 LLM 供應商](docs/llm-providers.md)） |
 | `AGENTIC_VISION_MODEL_PROVIDER`, `AGENTIC_VISION_MODEL` | 視覺模型供應商與型號 |
@@ -59,6 +60,9 @@ python run_media_interface.py --character kirby --generation-type masterwork --p
 
 # 角色身在真實大場景裡的靜態圖（1440×1800，一次畫完；見 docs/grand-scene.md）
 python run_media_interface.py --character kirby --generation-type grand_scene --prompt "聖誕夜的火車站" --no-publish --no-review
+
+# 抽一個接受過的模板，換成我們的角色來演（影片用 media_prompt_video；見 docs/media-prompt.md）
+python run_media_interface.py --character kirby --generation-type media_prompt --no-publish
 
 # 連載短片（須經 Discord 審核與設定發布，不支援 --no-publish / --no-review）
 python run_media_interface.py --character kirby --generation-type serial_video

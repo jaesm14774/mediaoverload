@@ -133,6 +133,35 @@ generation:
           height: 1800
     # The same styles every other strategy draws from; each picture gets one at random.
     art_pool: krea2
+  # An accepted template from the template library (media_prompt_mysql_database), played by the characters of the run.
+  # Each run rolls whether the character's ability and a news item join in.
+  media_prompt:
+    ability_chance: 0.5
+    news_chance: 0.3
+    # Templates are composed upright, so this strategy never uses the run's landscape canvas. A film opens on a
+    # published picture that fits its canvas; most pictures are feed-shaped, those made for reels are 9:16.
+    canvas:
+      mode: random
+      random_weights:
+        portrait_4_5: 2
+        portrait_9_16: 1
+      profiles:
+        portrait_4_5:
+          aspect_ratio: "4:5"
+          width: 512
+          height: 640
+        portrait_9_16:
+          aspect_ratio: "9:16"
+          width: 432
+          height: 768
+    still_canvas:
+      mode: fixed
+      fixed: portrait_4_5
+      profiles:
+        portrait_4_5:
+          aspect_ratio: "4:5"
+          width: 1152
+          height: 1440
   # Longvideo stories are generated from the current brief/news context. A
   # static meadow preset here silently replaced unrelated news prompts.
   native_h3_story:
@@ -188,12 +217,12 @@ generation:
     analyze_audio: true
   native_h3_l2va_story:
     storyboard_path: configs/storyboards/native_h3_15s.yaml
-    duration_seconds: 8
+    duration_seconds: 9
     workflow_name: minimax_h3_l2va
     keyframe_workflow_name: krea2_turbo_hires
     keyframe_candidate_count: 6
     require_human_review: true
-    length: 192
+    length: 216
     frame_rate: 24
     require_audio: true
     require_stereo_audio: true
@@ -240,6 +269,8 @@ generation:
     game_sprite: 0.8
     news_fusion_story: 1
     real_world_intruder: 2
+    media_prompt: 1
+    media_prompt_video: 1
 
 social_media:
   # Hashtags are generated from the final article and visible media.

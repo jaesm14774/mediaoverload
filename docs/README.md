@@ -26,6 +26,7 @@
 - [game_sprite.md](game_sprite.md)：Game Sprite（用新聞現創技能的影片策略）
 - [masterwork.md](masterwork.md)：超高品質手機直式靜態圖策略，以及大圖的發佈與審核交付
 - [grand-scene.md](grand-scene.md)：角色身在真實大場景裡的靜態圖策略
+- [media-prompt.md](media-prompt.md)：從 AIMediaPrompt 模板庫抽點子、換成我們的角色的圖片與影片策略
 - [run-log.md](run-log.md)：Run Log 營運帳本
 - [llm-providers.md](llm-providers.md)：文字 LLM 供應商、備援鏈與 token 帳
 - [social-tokens.md](social-tokens.md)：Instagram 與 Threads token 的自動續期

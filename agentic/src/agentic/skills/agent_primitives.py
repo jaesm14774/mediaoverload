@@ -813,7 +813,21 @@ class AgentMediaSkills:
                 prompt = include_image_prompt_quality_clause(
                     prompt, context.plan.goal, image_generation=True
                 )
-            if reference_image_path:
+            if prompt_set.get("source_image_path"):
+                # The prompt is a finished edit instruction for this very picture.
+                render_payload = {
+                    "workflow_name": str(context.node.inputs["edit_workflow_name"]),
+                    "image_path": str(prompt_set["source_image_path"]),
+                    "cast_image_path": str(prompt_set["cast_image_path"]),
+                    "prompt": prompt,
+                    "negative_prompt": negative_prompt,
+                    "image_count": prompt_image_count,
+                    "run_dir": str(item_dir),
+                }
+                if seed_base is not None:
+                    render_payload["seed"] = (seed_base + rendered_count) % (2**64)
+                result = self.tools.call("comfy.workflow.image_to_image", render_payload)
+            elif reference_image_path:
                 if reference_mode == "prior_episode_tail":
                     edit_prompt = (
                         "Continue directly from the attached ending frame of the previous episode as the immediate next "

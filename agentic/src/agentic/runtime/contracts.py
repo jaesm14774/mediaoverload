@@ -11,7 +11,7 @@ class ContractError(RuntimeError):
 
 MIN_VIDEO_DURATION_SECONDS = 10
 # A reveal is one surprise: at 10 s its build-up lasted 7 s and viewers left, at 5 s it was over before it read.
-REVEAL_VIDEO_DURATION_SECONDS = 8
+REVEAL_VIDEO_DURATION_SECONDS = 9
 # Frame rate of the code-drawn notebook film that can wrap a native story clip.
 NOTEBOOK_FPS = 24
 DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS = 1800
@@ -29,6 +29,7 @@ VIDEO_OUTPUT_MEDIA_TYPES = frozenset(
         "news_fusion_story",
         "real_world_intruder",
         "game_sprite",
+        "media_prompt_video",
         "image_to_video",
         "image_to_video_audio",
         "video_narrate",

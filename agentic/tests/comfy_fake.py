@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import io
 import threading
 import time
 from collections.abc import Callable
@@ -15,13 +16,20 @@ from pathlib import Path
 from typing import Any
 
 from aiohttp import web
+from PIL import Image
 
 _GUARD_PATH = Path(__file__).resolve().parents[1] / "src/agentic/tools/comfyui/custom_nodes/mediaoverload_guard/guard.py"
 _SPEC = importlib.util.spec_from_file_location("mediaoverload_guard_under_test", _GUARD_PATH)
 guard_module = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(guard_module)
 
-PICTURE = b"a picture"
+def _png() -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 8), "tan").save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+PICTURE = _png()
 
 
 def graph(*weights: str, nodes: tuple[str, ...] = ("SaveImage",)) -> dict[str, Any]:
@@ -70,6 +78,7 @@ class FakeComfy:
         app.router.add_post("/v2/manager/reboot", self._reboot)
         app.router.add_get("/history/{prompt_id}", self._history_of)
         app.router.add_get("/view", self._view)
+        app.router.add_post("/upload/image", self._upload)
         app.router.add_get("/ws", self._websocket)
         if self.with_addon:
             app.router.add_get("/mediaoverload/guard", lambda request: self.guard.status(request))
@@ -179,6 +188,10 @@ class FakeComfy:
     async def _history_of(self, request: web.Request) -> web.StreamResponse:
         prompt_id = request.match_info["prompt_id"]
         return web.json_response({prompt_id: self.history[prompt_id]} if prompt_id in self.history else {})
+
+    async def _upload(self, request: web.Request) -> web.Response:
+        form = await request.post()
+        return web.json_response({"name": form["image"].filename, "subfolder": str(form.get("subfolder") or ""), "type": "input"})
 
     async def _view(self, _request: web.Request) -> web.StreamResponse:
         return web.Response(body=PICTURE)

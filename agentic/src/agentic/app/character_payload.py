@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from agentic.app.character_requests import CharacterWorkflowRequest
 from agentic.assets.registry import resolve_models_root
-from agentic.app.creative_profiles import resolve_art_recipe, resolve_creative_profile
+from agentic.app.creative_profiles import roll_media_prompt, resolve_art_recipe, resolve_creative_profile
 from agentic.runtime.contracts import (
     DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS,
     normalize_video_duration,
@@ -247,6 +247,19 @@ def build_goal_payload_from_character_config(
         # The writer stages each picture in its own direction, so the run has no single style.
         style_profile, style, style_guidance = {}, "", ""
         creative_profile = {"canvas": canvas_profile, "still_canvas": still_canvas_profile, "style": style_profile}
+    media_prompt: dict[str, Any] = {}
+    if config_generation_type in {"media_prompt", "media_prompt_video"}:
+        # The template brings its own medium and composition, so the run keeps only an upright canvas.
+        recipe = dict(generation.get("media_prompt") or {})
+        media_prompt = roll_media_prompt(recipe, creative_rng or random.Random())
+        media_prompt["use_news"] = bool(media_prompt["use_news"] or news_driven or news_context_override)
+        creative_profile = resolve_creative_profile(
+            {**dict(generation.get("creative_profile") or {}), "canvas": recipe["canvas"], "still_canvas": recipe["still_canvas"]},
+            rng=creative_rng,
+        )
+        canvas_profile, still_canvas_profile = creative_profile["canvas"], creative_profile["still_canvas"]
+        style_profile, style, style_guidance = {}, "", ""
+        creative_profile["style"] = style_profile
     effective_news_driven = bool(
         news_driven
         or (
@@ -327,7 +340,11 @@ def build_goal_payload_from_character_config(
                 routing["count_plan"]["images_per_prompt"] = int(
                     images_policy.get("max") or 1
                 )
-    autonomous_prompt = _resolve_autonomous_prompt(
+    autonomous_prompt = {
+        "prompt": prompt,
+        "source": "template",
+        "prompt_mode": "template",
+    } if media_prompt and not media_prompt["use_news"] else _resolve_autonomous_prompt(
         prompt=prompt,
         character_name=character_name,
         subject_context=subject_context,
@@ -407,6 +424,11 @@ def build_goal_payload_from_character_config(
     ):
         platform_configs.pop("youtube", None)
         skipped_platforms.append("youtube:image_only_route")
+    if config_generation_type in {"media_prompt", "media_prompt_video"}:
+        # The templates themselves are already posted to Facebook by the project they come from.
+        for name in ("facebook", "facebook_profile"):
+            if platform_configs.pop(name, None):
+                skipped_platforms.append(f"{name}:template_route")
     hashtags = [str(tag) for tag in (social_media.get("default_hashtags") or []) if tag]
     native_keyframe_candidate_count = max(
         1, int(native_recipe.get("keyframe_candidate_count") or 1)
@@ -516,6 +538,7 @@ def build_goal_payload_from_character_config(
         "still_canvas_height": int(still_canvas_profile["height"]),
         "visual_style_profile": style_profile,
         "art_directions": art_directions,
+        "media_prompt": media_prompt,
         "identity_reference": identity_reference,
         "seed": int(requested_seed) if requested_seed is not None else None,
         "h3_video_defaults": dict(generation.get("video_defaults") or {}),

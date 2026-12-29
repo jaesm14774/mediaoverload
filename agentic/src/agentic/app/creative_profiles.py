@@ -69,6 +69,17 @@ def resolve_art_recipe(
     return {"canvas": canvas, "art_directions": [{"id": style_id, **profiles[style_id]} for style_id in drawn]}
 
 
+def roll_media_prompt(recipe: dict[str, Any], rng: random.Random) -> dict[str, Any]:
+    """The dice of one media-prompt run: which template comes first, and whether ability and news join in."""
+    rolled: dict[str, Any] = {"template_seed": rng.randrange(2**32)}
+    for extra in ("ability", "news"):
+        chance = recipe.get(f"{extra}_chance")
+        if isinstance(chance, bool) or not isinstance(chance, (int, float)) or not 0 <= chance <= 1:
+            raise ValueError(f"generation.media_prompt.{extra}_chance must be a number from 0 to 1")
+        rolled[f"use_{extra}"] = rng.random() < chance
+    return rolled
+
+
 def _resolve_canvas(
     config: dict[str, Any], *, rng: random.Random | None, kind: str = "canvas"
 ) -> dict[str, Any]:
