@@ -103,7 +103,7 @@ H3 使用 24 FPS、有效 CFG 1、8 步；FastH3 模式為 res_multistep、video
 
 ```powershell
 python -m pytest agentic/tests/test_comfy_h3.py agentic/tests/test_comfy_restart.py agentic/tests/test_comfy_model_gate.py agentic/tests/test_comfyui_restart_hook.py agentic/tests/test_h3_modes.py agentic/tests/test_h3_prompt_delivery.py -q
-python scripts/run_h3_modes_e2e.py --models-root <COMFYUI_MODELS_ROOT，例如 E:\comfyui_extra\models> --output-root <驗收輸出目錄> --mode t2va --smoke
+python scripts/run_h3_modes_e2e.py --models-root <COMFYUI_MODELS_ROOT，例如 D:\comfyui_extra\models> --output-root <驗收輸出目錄> --mode t2va --smoke
 ```
 
 受控 GPU 驗收與本機契約測試分開記錄；本機通過不代表 LLM、Discord、發布或自然排程已驗收。行為契約見 [H3 驗收](comfyui_h3_acceptance.md)。

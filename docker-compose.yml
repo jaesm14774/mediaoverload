@@ -5,7 +5,7 @@ services:
       # 開發模式：掛載整個專案目錄
       - .:/app
       - ./output:/app/output
-      - E:/comfyui_extra/models:/comfyui_models:ro
+      - D:/comfyui_extra/models:/comfyui_models:ro
     env_file:
       - media_overload.env
     restart: always

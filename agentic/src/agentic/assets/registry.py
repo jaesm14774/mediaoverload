@@ -10,7 +10,7 @@ MODELS_ROOT_ENV = "COMFYUI_MODELS_ROOT"
 
 
 def resolve_models_root(explicit: str | Path | None = None) -> Path | None:
-    """The one folder ComfyUI loads models from: the E-drive models folder on the host, its read-only mount in Docker."""
+    """The one folder ComfyUI loads models from: the shared folder on the host, its read-only mount in Docker."""
     configured = str(explicit).strip() if explicit else os.environ.get(MODELS_ROOT_ENV, "").strip()
     return Path(configured).expanduser().resolve() if configured else None
 
