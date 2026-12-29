@@ -156,3 +156,20 @@ def series_prompt_sets(
             }
         )
     return prompt_sets
+
+
+def publish_brief(series: dict[str, Any]) -> str:
+    """What the caption writer is told about the finished set."""
+    pages = "\n".join(
+        f"Page {index}: {item['moment']} (sits at the {item['placement'].replace('-', ' ')} of the frame)"
+        for index, item in enumerate(series["prompt_sets"], start=1)
+    )
+    return "\n".join(
+        [
+            "Series: one shared world, one page per character, each page its own moment.",
+            f"World: {series['scene']}",
+            pages,
+            "Write publish copy about the whole set: say what the pages show together, and only claim "
+            "what these pages and the attached images show.",
+        ]
+    )

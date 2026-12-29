@@ -1,21 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable
-
-
-@dataclass(frozen=True, slots=True)
-class GenerationRoutingRequest:
-    """Inputs required to choose one generation route and its bounded plan."""
-
-    prompt: str
-    character: str
-    style: str
-    generation_type_candidates: tuple[str, ...]
-    workflow_stage_candidates: dict[str, dict[str, list[str]]]
-    count_policies: dict[str, dict[str, Any]]
-    routing_hints: dict[str, Any] = field(default_factory=dict)
-    preferred_generation_type: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

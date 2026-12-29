@@ -19,16 +19,17 @@ from agentic.video_directing import LOOP_MOTION_DIRECTION, VIDEO_MOTION_DIRECTIO
 from agentic.runtime.prompting import LONG_VIDEO_SYSTEM_PROMPT, STORY_VIDEO_SYSTEM_PROMPT
 from agentic.storyboard import merge_native_h3_storyboard
 from agentic.runtime.llm_client import PromptClient, PromptGenerationError
-from agentic.runtime.prompt_tasks.news_fusion import clean_text, reject_missing_features
-from agentic.runtime.prompt_tasks.real_world_intruder import (
+from agentic.runtime.prompt_tasks.scenes import validate_news_grounded_scene_response
+from agentic.runtime.prompt_tasks.story_parts import (
     CAMERA_SHOWN,
     CAMERA_WORDS,
     SMALL_MOTION_SHOWN,
     SMALL_MOTION_WORDS,
     STILLNESS_SHOWN,
     STILLNESS_WORDS,
+    clean_text,
+    reject_missing_features,
 )
-from agentic.runtime.prompt_tasks.scenes import validate_news_grounded_scene_response
 
 # The four 12-19/12-20 news stories (a cold front, a band's ticket date, a hotel gift drive) were all the same clip:
 # the character hops on the spot, pushes or shivers, and the article is a backdrop it watches. The writer was asked to

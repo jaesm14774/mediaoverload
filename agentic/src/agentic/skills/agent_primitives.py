@@ -31,6 +31,7 @@ from agentic.runtime.prompting import (
 )
 from agentic.video_directing import apply_video_opening_frame_direction
 from agentic.runtime.registry import SkillRegistry, ToolRegistry
+from agentic.runtime.strategies import STORY_KEYFRAME_GENERATION_TYPES
 from agentic.runtime.serial_video import store_from_constraints
 from agentic.skills.shared import (
     asset_check_result,
@@ -773,12 +774,7 @@ class AgentMediaSkills:
         else:
             image_counts = [images_per_prompt] * len(prompt_sets)
         media_type = str(context.plan.goal.media_type or "").strip().lower()
-        native_h3_keyframe = media_type in {
-            "native_h3_story",
-            "native_h3_fl2va_story",
-            "native_h3_l2va_story",
-            "native_h3_loop_story",
-        }
+        native_h3_keyframe = media_type in STORY_KEYFRAME_GENERATION_TYPES
         run_dir = self._build_run_dir(context.plan.goal.prompt, str(context.node.inputs.get("suffix", "batch_images")))
         saved_files: list[str] = []
         item_runs: list[dict[str, str]] = []

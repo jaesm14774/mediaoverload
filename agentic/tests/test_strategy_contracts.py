@@ -3,6 +3,7 @@
 External GPU, LLM and social calls are deliberately outside these graph checks.
 """
 
+import random
 from pathlib import Path
 
 import pytest
@@ -11,13 +12,12 @@ from PIL import Image
 
 from agentic.app.main import build_runtime
 from agentic.app.character_payload import build_goal_payload_from_character_config
+from agentic.app.generation_routing import _route_generation_from_character_config
 from character_workflow_helpers import make_character_workflow_request
 from agentic.assets.registry import AssetRegistry
 from agentic.runtime.contracts import GoalRequest
-from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.planner import TaskPlanner
-from agentic.runtime.prompt_requests import GenerationRoutingRequest
-from agentic.runtime.strategies import media_type_for_generation
+from agentic.runtime.strategies import GENERATION_STRATEGIES, media_type_for_generation
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -38,7 +38,8 @@ def runtime(tmp_path_factory):
     return planner, runner
 
 
-@pytest.mark.parametrize("generation_type", ROUTING["workflow_stage_candidates"])
+# serial_video hands over to its own application flow and has its own planning tests.
+@pytest.mark.parametrize("generation_type", [name for name in GENERATION_STRATEGIES if name != "serial_video"])
 def test_user_given_a_configured_strategy_when_planned_then_every_step_can_be_executed(
     generation_type, runtime, tmp_path
 ):
@@ -85,6 +86,50 @@ def test_user_given_a_configured_strategy_when_planned_then_every_step_can_be_ex
             assert node.tool_name in runner.tool_registry.list_names()
 
 
+def test_user_given_a_character_card_when_strategies_are_weighted_then_every_weighted_strategy_can_be_drawn():
+    """User Given a character card with strategy weights When a scheduled run draws a strategy Then every weighted name is one that routing offers, so no weight is silently ignored."""
+    card = yaml.safe_load((REPO / "configs/characters/kirby.yaml").read_text(encoding="utf-8"))
+    weighted = set(card["generation"]["generation_type_weights"])
+    assert weighted <= set(ROUTING["strategy_candidates"]) <= set(GENERATION_STRATEGIES)
+
+
+def test_user_given_a_strategy_missing_from_routing_when_it_is_requested_then_the_error_names_the_missing_entry(tmp_path):
+    """User Given a new strategy without workflows in routing.yaml When it is requested Then the run stops and says which entry to add."""
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "configs/routing.yaml").write_text("routing:\n  workflow_stage_candidates: {}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="no entry for 'media_prompt'"):
+        _route_generation_from_character_config(
+            tmp_path, {"generation": {}}, preferred_generation_type="media_prompt", requested_duration_seconds=None, rng=None,
+        )
+
+
+def test_user_given_no_strategy_request_when_a_run_is_routed_then_the_card_weights_decide():
+    """User Given a character card with strategy weights When a run asks for no strategy, with or without a seed Then only a weighted strategy is ever drawn."""
+    weights = {"text2img": 1, "masterwork": 3, "story_card": 0}
+    for rng in (None, *(random.Random(seed) for seed in range(20))):
+        route = _route_generation_from_character_config(
+            REPO, {"generation": {"generation_type_weights": weights}},
+            preferred_generation_type=None, requested_duration_seconds=None, rng=rng,
+        )
+        assert route["generation_type"] in {"text2img", "masterwork"}
+
+
+@pytest.mark.parametrize("generation_type, never_posted_to", [
+    ("text2image2image", {"youtube"}),
+    ("media_prompt", {"youtube", "facebook", "facebook_profile"}),
+    ("media_prompt_video", {"facebook", "facebook_profile"}),
+])
+def test_user_given_a_strategy_with_platform_limits_when_planned_then_those_platforms_are_left_out(generation_type, never_posted_to):
+    """User Given a strategy whose media a platform cannot or should not take When a run is prepared Then that platform is not posted to."""
+    payload = build_goal_payload_from_character_config(
+        make_character_workflow_request(
+            REPO, REPO / "configs/characters/kirby.yaml", prompt="A hero catches a falling seed", preferred_generation_type=generation_type, seed=1,
+        )
+    )
+    platforms = set(payload["constraints"]["platforms"])
+    assert platforms and not platforms & never_posted_to
+
+
 def test_user_given_an_unknown_media_type_when_planning_then_the_request_is_rejected():
     """User Given an unsupported media type When planning Then it fails clearly before selecting an unrelated generation workflow."""
     planner = TaskPlanner(AssetRegistry(REPO))
@@ -106,42 +151,6 @@ def test_user_given_an_explicit_incompatible_model_when_planning_then_it_is_not_
                 constraints={"workflow_name": selected},
             )
         )
-
-
-def test_user_given_story_cards_when_llm_routes_then_unrelated_video_counts_are_not_required():
-    """User Given an image-only story-card strategy When the LLM returns its applicable counts Then unrelated video policies cannot invalidate the route."""
-
-    # A deterministic ChatModel at the external provider boundary; the same
-    # chat_completion interface is exercised over HTTP by provider contract tests.
-    class RouteModel:
-        def chat_completion(self, messages, **kwargs):
-            return '{"generation_type":"story_card","workflow_plan":{"image_workflow_name":"krea2_turbo","video_workflow_name":"","refine_workflow_name":""},"count_plan":{"image_count":1,"review_selection_limit":1},"reason":"written story cards"}'
-
-    class RouteManager:
-        text_model = RouteModel()
-        vision_model = RouteModel()
-
-    engine = LLMPromptEngine(mode="llm", manager=RouteManager())
-    result = engine.route_generation_strategy(
-        GenerationRoutingRequest(
-            prompt="a story card",
-            character="a hero",
-            style="storybook",
-            generation_type_candidates=("story_card",),
-            workflow_stage_candidates={
-                "story_card": {"image_workflow_name": ["krea2_turbo"]}
-            },
-            count_policies={
-                "story_card": {
-                    "image_count": {"min": 1, "max": 6},
-                    "review_selection_limit": {"min": 1, "max": 6},
-                    "video_count": {"min": 1, "max": 3},
-                }
-            },
-        )
-    )
-    assert result["generation_type"] == "story_card"
-    assert "video_count" not in result["count_plan"]
 
 
 @pytest.mark.parametrize(

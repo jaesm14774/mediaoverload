@@ -13,8 +13,8 @@ python run_media_interface.py --character kirby --generation-type real_world_int
 - 候選策略：`configs/routing.yaml` 的 `routing.strategy_candidates` 列出 `real_world_intruder`；工作流程階段為 `krea2_turbo`（圖片）與 `minimax_h3_i2va`（影片），各只有一個候選。
 - 隨機抽選：Kirby 的 `generation.generation_type_weights.real_world_intruder` 為 2。沒列在權重表的角色抽不到它，但仍可用 `--generation-type real_world_intruder` 指定。
 - 新聞：與 `news_fusion_story` 相同，隨機挑一則，排除政治、選舉、社會、國際與財經類別。場景變化來自新聞，不是寫死的清單。
-- 單一主角：此策略一律只有一個主角，不走雙角色互動。指定本策略時，角色抽選直接只抽一位；排程先抽角色、後路由策略，所以抽到雙角色再被路由到本策略時，只用主要角色與它自己的角色描述（`character_selection.SINGLE_PROTAGONIST_GENERATION_TYPES`，`story_card`、`series_carousel`、`game_sprite` 也一樣）；抽選時的候選名單仍留在 constraints 裡當紀錄，不會進任何提示詞。否則第二個主體（例如維基百科的物種說明）會被當成角色描述，混進故事、關鍵幀與 H3 提示詞：2026-12-17 一支 Waddle Dee 影片的 H3 提示詞就帶著故事裡沒出現的 Tropius。
-- 人工審核：`require_human_review` 開啟時，關鍵幀核准後才渲染影片。
+- 單一主角：此策略一律只有一個主角，不走雙角色互動。指定本策略時，角色抽選直接只抽一位；排程先抽角色、後路由策略，所以抽到雙角色再被路由到本策略時，只用主要角色與它自己的角色描述（`strategies.py` 的 `single_protagonist`，`story_card`、`series_carousel`、`game_sprite` 也一樣）；抽選時的候選名單仍留在 constraints 裡當紀錄，不會進任何提示詞。否則第二個主體（例如維基百科的物種說明）會被當成角色描述，混進故事、關鍵幀與 H3 提示詞：2026-12-17 一支 Waddle Dee 影片的 H3 提示詞就帶著故事裡沒出現的 Tropius。
+- 人工審核：`require_human_review` 開啟時，關鍵幀核准後才渲染影片。目前正式流程沒有替這個策略開啟它，所以只有成品會進 Discord 審核。
 
 ## 流程
 

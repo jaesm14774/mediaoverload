@@ -13,7 +13,7 @@ python run_media_interface.py --character kirby --generation-type game_sprite --
 - 候選策略：`configs/routing.yaml` 的 `routing.strategy_candidates` 列出 `game_sprite`；工作流程階段為 `krea2_turbo`（關鍵幀）與 `minimax_h3_i2va`（影片），各只有一個候選。
 - 隨機抽選：Kirby 的 `generation.generation_type_weights.game_sprite`。沒列在權重表的角色抽不到它，但仍可用 `--generation-type game_sprite` 指定。
 - 新聞：`news_grounded` 加 `news_random_inspiration`，並限定 `LOOP_NEWS_CATEGORIES` 列的日常類別（生活、地方、體育、旅遊、文教、藝文、時尚、科技等）。技能要由實物組成、也要打在實物上：12-21 第一次實跑抽到供應鏈新聞，寫出的材料是抽象的「reusable package」。
-- 單一主角：一律只有一個主角（`character_selection.SINGLE_PROTAGONIST_GENERATION_TYPES`）。
+- 單一主角：一律只有一個主角（`strategies.py` 的 `single_protagonist`）。
 - 畫布：用這次執行選到的畫布（`generation.creative_profile.canvas`），關鍵幀畫成影片畫布的兩倍。影片不再縮到 384 邊長。
 - 沒有自己的設定區塊，也不經過人工關鍵幀審核；最後仍由 Discord 審核決定發不發。
 

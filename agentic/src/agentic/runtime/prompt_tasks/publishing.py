@@ -14,6 +14,7 @@ from agentic.runtime.platform_limits import (
     twitter_weight,
 )
 from agentic.runtime.llm_client import PromptClient
+from agentic.runtime.strategies import GENERATION_STRATEGIES
 
 
 BLOCKED_HASHTAG_KEYS = frozenset(
@@ -130,8 +131,7 @@ def prepare_publish_caption(
     character = str(goal.constraints.get("character", "") or "").strip()
     # Publishing runs as its own goal, so its media type never names the strategy that made the media.
     strategy = goal.constraints.get("source_generation_type")
-    if strategy in {"grand_scene", "media_prompt", "media_prompt_video"}:
-        # The news only led to a place or lent one detail; the media need not show the event, so the post must not name it.
+    if strategy in GENERATION_STRATEGIES and GENERATION_STRATEGIES[strategy].caption_omits_news:
         goal = replace(goal, constraints={**goal.constraints, "news_context": {}, "news_grounding_required": False})
         review_notes = review_notes or "say what the character is living through here"
     manager = client.require_manager()

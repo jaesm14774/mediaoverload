@@ -37,6 +37,7 @@
 
 ## guide
 
+- [adding-a-strategy.md](adding-a-strategy.md)：新增一個生成策略要動哪些檔案、特性寫在哪裡、怎麼驗證
 - [publish-hub-guide.md](publish-hub-guide.md)：部署發文中心、接上助理、讓電腦自動領貼文
 - [krea2_comfyui_best_practice.md](krea2_comfyui_best_practice.md)：Krea2 工作流操作
 - [image_prompt_guide.md](image_prompt_guide.md)：圖片提示指南

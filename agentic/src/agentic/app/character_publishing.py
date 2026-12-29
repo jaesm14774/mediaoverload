@@ -2,9 +2,24 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from agentic.app.character_config import MEDIA_EXTENSIONS, VIDEO_EXTENSIONS
+from agentic.runtime import series_carousel
+from agentic.runtime.prompt_tasks import game_sprite, masterwork, media_prompt, news_fusion, real_world_intruder
+
+# The node that wrote the piece, the strategy it belongs to, and how that strategy tells the caption writer about it.
+# A strategy without an entry is captioned from the run's own prompt.
+PUBLISH_BRIEFS: dict[str, tuple[str, Callable[[dict[str, Any]], str]]] = {
+    "series-prompts": ("series_carousel", series_carousel.publish_brief),
+    "masterwork-write": ("masterwork", masterwork.publish_brief),
+    "grand-scene-write": ("grand_scene", masterwork.publish_brief),
+    "media-prompt-write": ("media_prompt", media_prompt.publish_brief),
+    "fusion-story": ("news_fusion_story", news_fusion.publish_brief),
+    "intruder-story": ("real_world_intruder", real_world_intruder.publish_brief),
+    "sprite-story": ("game_sprite", game_sprite.publish_brief),
+}
 
 
 def collect_media_paths_from_run_result(run_result: dict[str, Any]) -> list[str]:
@@ -193,106 +208,10 @@ def _resolve_publish_prompt(
     state = generation_result.get("state") or {}
     node_outputs = state.get("node_outputs") if isinstance(state, dict) else {}
     if isinstance(node_outputs, dict):
-        series =node_outputs.get("series-prompts")
-        if isinstance(series, dict):
-            pages = "\n".join(
-                f"Page {index}: {item['moment']} (sits at the {item['placement'].replace('-', ' ')} of the frame)"
-                for index, item in enumerate(series["prompt_sets"], start=1)
-            )
-            return (
-                "\n".join(
-                    [
-                        "Series: one shared world, one page per character, each page its own moment.",
-                        f"World: {series['scene']}",
-                        pages,
-                        "Write publish copy about the whole set: say what the pages show together, and only claim "
-                        "what these pages and the attached images show.",
-                    ]
-                ),
-                "series_carousel",
-            )
-        for kind in ("masterwork", "grand_scene"):
-            still_set = node_outputs.get(f"{kind.replace('_', '-')}-write")
-            if isinstance(still_set, dict):
-                takes = "\n".join(
-                    f"Picture {index}: {take['scene']}" for index, take in enumerate(still_set["prompt_sets"], start=1)
-                )
-                return (
-                    "\n".join(
-                        [
-                            f"Idea: {still_set['concept']}",
-                            takes,
-                            "Write publish copy about these illustrations, claiming only what the pictures and attached images show.",
-                        ]
-                    ),
-                    kind,
-                )
-        casting = node_outputs.get("media-prompt-write")
-        if isinstance(casting, dict):
-            events = " ".join(beat["text"] for beat in casting.get("beats") or [])
-            return (
-                "\n".join(
-                    line
-                    for line in (
-                        f"What happens: {casting['idea']}",
-                        f"Moment by moment: {events}" if events else "",
-                        "Write publish copy that lets people enjoy this joke, claiming only what the attached media show. "
-                        "It is a finished work: never mention or quote a prompt or a template.",
-                    )
-                    if line
-                ),
-                "media_prompt_video" if events else "media_prompt",
-            )
-        fusion = node_outputs.get("fusion-story")
-        if isinstance(fusion, dict):
-            news = fusion.get("news_context") or {}
-            scenes = "\n".join(
-                f"Beat {index}: {beat['clip_scene']}" for index, beat in enumerate(fusion["beats"], start=1)
-            )
-            return (
-                "\n".join(
-                    [
-                        f"News that inspired it: {news.get('title', '')}",
-                        f"Premise: {fusion['premise']}",
-                        scenes,
-                        "Write publish copy about this fused story, claiming only what the beats and the video show.",
-                    ]
-                ),
-                "news_fusion_story",
-            )
-        intruder = node_outputs.get("intruder-story")
-        if isinstance(intruder, dict):
-            news = intruder.get("news_context") or {}
-            return (
-                "\n".join(
-                    [
-                        f"News that inspired it: {news.get('title', '')}",
-                        f"Premise: {intruder['premise']}",
-                        f"Real scene: {intruder['real_scene']}",
-                        f"What happens: {' '.join(beat['text'] for beat in intruder['beats'])}",
-                        "Write publish copy about this drawn character wandering into the real world, "
-                        "claiming only what the scene and the video show.",
-                    ]
-                ),
-                "real_world_intruder",
-            )
-        skill = node_outputs.get("sprite-story")
-        if isinstance(skill, dict):
-            news = skill.get("news_context") or {}
-            return (
-                "\n".join(
-                    [
-                        f"News that inspired it: {news.get('title', '')}",
-                        f"Premise: {skill['premise']}",
-                        f"New skill: {skill['skill_name']}, {skill['skill']}",
-                        f"Target: {skill['target']}, which {skill['target_reaction']}",
-                        f"What happens: {skill['windup_beat']} {skill['release_beat']} {skill['impact_beat']}",
-                        "Write publish copy about this new game skill made from the news, "
-                        "claiming only what the story and the video show.",
-                    ]
-                ),
-                "game_sprite",
-            )
+        for node_id, (strategy, publish_brief) in PUBLISH_BRIEFS.items():
+            written = node_outputs.get(node_id)
+            if isinstance(written, dict):
+                return publish_brief(written), strategy
         native_story = node_outputs.get("native-story-prompt")
         if isinstance(native_story, dict):
             generated_storyboard = native_story.get("generated_storyboard")

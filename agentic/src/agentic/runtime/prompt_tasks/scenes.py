@@ -40,7 +40,6 @@ from agentic.runtime.prompting import (
 )
 from agentic.runtime.llm_client import PromptClient
 from agentic.runtime.pair_interaction import pair_interaction_craft, required_pair_names
-# from agentic.runtime.news_grounding import UnsuitableNewsError, is_usable_news_selection
 from agentic.runtime.news_grounding import is_usable_news_selection
 from agentic.runtime.news_themes import season_theme_clause
 
@@ -521,10 +520,6 @@ def _news_premise_contract(*, pair: bool) -> str:
         f"state. The picture shows {cast} and that object or place only: the reported people, officials, "
         "organisations, flags, logos, slogans, numbers, and writing stay out of it. Style controls medium, surface, palette, "
         "and composition only."
-        # Suitability gate disabled; re-enable together with the schema/validate/raise/reselect blocks below.
-        # "and composition only. When the article is about harm, blame, punishment, loss, or a contest between sides, "
-        # f"{'cute characters have' if pair else 'a cute character has'} no gentle place in it: return suitable as false with an empty prompt and no source_anchors. "
-        # "Otherwise return suitable as true."
     )
 
 
@@ -1028,7 +1023,6 @@ def generate_autonomous_scene_prompt(
                 ),
                 "Return the requested JSON directly using the supplied information.",
                 (
-                    # "Return JSON with keys: suitable, prompt, creative_seed, source, source_anchors. Each source_anchors item has exactly source_excerpt and visual_mapping."
                     "Return JSON with keys: prompt, creative_seed, source, source_anchors. Each source_anchors item has exactly source_excerpt and visual_mapping."
                     if news_grounding_required
                     else "Return JSON with keys: prompt, creative_seed, source."
@@ -1059,12 +1053,8 @@ def generate_autonomous_scene_prompt(
                 },
             }
             required_fields.append("source_anchors")
-            # schema_properties["suitable"] = {"type": "boolean"}
-            # required_fields.append("suitable")
         if news_grounding_required:
             def validate_response(payload: Any) -> dict[str, Any]:
-                # if isinstance(payload, dict) and payload.get("suitable") is False:
-                #     return payload
                 return validate_news_grounded_scene_response(
                     payload, normalized_news_context, max_anchors=max_anchors
                 )
@@ -1083,10 +1073,6 @@ def generate_autonomous_scene_prompt(
             },
             validate_response=validate_response,
         )
-        # if news_grounding_required and payload.get("suitable") is False:
-        #     raise UnsuitableNewsError(
-        #         f"No gentle everyday happening in: {normalized_news_context.get('title', '')}"
-        #     )
         result = {
             "prompt": str(payload.get("prompt") or fallback["prompt"]),
             "creative_seed": str(
@@ -1099,8 +1085,6 @@ def generate_autonomous_scene_prompt(
         if news_grounding_required:
             result["source_anchors"] = list(payload["source_anchors"])
         return client.mark_payload(result)
-    # except UnsuitableNewsError:
-    #     raise
     except Exception as exc:
         if news_grounding_required:
             raise client.generation_error("autonomous_scene_prompt", exc) from exc

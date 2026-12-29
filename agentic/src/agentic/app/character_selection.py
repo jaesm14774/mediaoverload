@@ -15,6 +15,7 @@ from agentic.app.character_requests import (
     CONCRETE_SUBJECT_MODES,
     SUPPORTED_SUBJECT_MODES,
 )
+from agentic.runtime.strategies import SINGLE_PROTAGONIST_GENERATION_TYPES
 from agentic.tools.context_services import CharacterGroupSelectionService
 from agentic.app.character_config import load_character_config
 
@@ -167,24 +168,11 @@ def _annotate_subject_selection(
     return resolved
 
 
-# Strategies that tell one protagonist's story. A scheduled run draws its cast before the strategy is routed,
-# so a drawn pair reaching one of these keeps only its primary subject (12-17: an intruder clip described
-# Tropius beside Waddle Dee though the story never used it).
-SINGLE_PROTAGONIST_GENERATION_TYPES = frozenset(
-    {
-        "story_card",
-        "series_carousel",
-        "game_sprite",
-        "real_world_intruder",
-        "masterwork",
-        "native_h3_fl2va_story",
-        "native_h3_l2va_story",
-    }
-)
-
-
 def single_protagonist_selection(selection: dict[str, Any]) -> dict[str, Any]:
-    """The pair's primary subject as a single selection; the partner and its candidates are dropped."""
+    """The pair's primary subject as a single selection; the partner and its candidates are dropped.
+
+    A scheduled run draws its cast before the strategy is routed, so a pair can reach a one-character strategy.
+    """
     primary = dict(selection["subjects"][0])
     single = {
         key: value
@@ -341,12 +329,9 @@ def resolve_character_selection(
     ).strip().lower() == "text2image2video" and bool(
         str(request.generation.reference_video_source or "").strip()
     )
-    one_protagonist_requested = str(request.generation.preferred_generation_type or "").strip().lower() in {
-        "game_sprite",
-        "real_world_intruder",
-        "native_h3_fl2va_story",
-        "native_h3_l2va_story",
-    }
+    one_protagonist_requested = (
+        str(request.generation.preferred_generation_type or "").strip().lower() in SINGLE_PROTAGONIST_GENERATION_TYPES
+    )
     if configured_role_requested:
         # Story cards are writing-first decorative Kirby cards, and a series
         # carousel casts the configured role first. Random or two-character

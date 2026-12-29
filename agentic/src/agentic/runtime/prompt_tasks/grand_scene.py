@@ -7,7 +7,8 @@ from typing import Any
 
 from agentic.runtime.contracts import GoalRequest
 from agentic.runtime.llm_client import PromptClient
-from agentic.runtime.prompt_tasks.masterwork import cast_of, write_takes
+from agentic.runtime.prompt_tasks.masterwork import write_takes
+from agentic.runtime.prompt_tasks.story_parts import cast_of
 
 MIN_SCENE_WORDS = 120
 

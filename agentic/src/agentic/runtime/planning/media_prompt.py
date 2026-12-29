@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import math
-
 from agentic.assets.registry import WorkflowManifest
-from agentic.runtime.contracts import ExecutionNode, ExecutionPlan, GoalRequest
+from agentic.runtime.contracts import ExecutionNode, ExecutionPlan, GoalRequest, h3_video_length
 from agentic.runtime.planning.common import PlanningContext
 from agentic.runtime.prompt_tasks.media_prompt import CLIP_SECONDS
 
-# H3 lengths are 17k+5 frames; this is the shortest one that reaches CLIP_SECONDS at 24 fps.
-CLIP_LENGTH = math.ceil((CLIP_SECONDS * 24 - 5) / 17) * 17 + 5
+CLIP_LENGTH = h3_video_length(CLIP_SECONDS)
 KEYFRAME_SCALE = 2  # Krea draws at twice the video canvas; the video model downsizes it
 TAGS = ["media-prompt"]
 

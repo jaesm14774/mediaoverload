@@ -4,6 +4,8 @@ import math
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
+from agentic.runtime.strategies import VIDEO_MEDIA_TYPES
+
 
 class ContractError(RuntimeError):
     """Raised when execution graph contracts are violated."""
@@ -17,19 +19,7 @@ NOTEBOOK_FPS = 24
 DEFAULT_DISCORD_REVIEW_TIMEOUT_SECONDS = 1800
 VIDEO_OUTPUT_MEDIA_TYPES = frozenset(
     {
-        "text2video",
-        "text2img2video",
-        "long_video",
-        "native_h3_story",
-        "native_h3_t2v_story",
-        "native_h3_fl2va_story",
-        "native_h3_loop_story",
-        "native_h3_l2va_story",
-        "native_h3_ref2va",
-        "news_fusion_story",
-        "real_world_intruder",
-        "game_sprite",
-        "media_prompt_video",
+        *VIDEO_MEDIA_TYPES,
         "image_to_video",
         "image_to_video_audio",
         "video_narrate",
@@ -44,9 +34,14 @@ def minimum_video_duration(media_type: str) -> int:
     return MIN_VIDEO_DURATION_SECONDS
 
 
+def h3_video_length(seconds: float) -> int:
+    """The shortest frame count H3 renders (17k+5 at 24 fps) that lasts this long."""
+    return math.ceil((seconds * 24 - 5) / 17) * 17 + 5
+
+
 def minimum_h3_video_length(media_type: str) -> int:
-    """The shortest frame count H3 renders (17k+5 at 24 fps) that lasts this media type's minimum duration."""
-    return math.ceil((minimum_video_duration(media_type) * 24 - 5) / 17) * 17 + 5
+    """The shortest H3 length that lasts this media type's minimum duration."""
+    return h3_video_length(minimum_video_duration(media_type))
 
 
 def normalize_video_duration(media_type: str, duration_seconds: int) -> int:

@@ -74,7 +74,7 @@ python run_media_interface.py --character kirby --generation-type masterwork --p
 
 ## 角色與抽選
 
-- 一律單一主角（`SINGLE_PROTAGONIST_GENERATION_TYPES`）。
+- 一律單一主角（`strategies.py` 的 `single_protagonist`）。
 - 隨機抽選：Kirby 的 `generation.generation_type_weights.masterwork`。
 - `routing.yaml`：固定 4 張（`count_policies.masterwork`），審核最多挑 4 張。
 

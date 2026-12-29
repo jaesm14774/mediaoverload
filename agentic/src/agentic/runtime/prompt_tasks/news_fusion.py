@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
-from agentic.character_anatomy import FEATURE_ACTIONS, banned_words, missing_features
+from agentic.character_anatomy import missing_features
 from agentic.runtime.llm_client import PromptClient
 from agentic.runtime.news_themes import season_theme_clause
 from agentic.runtime.model_backends import scoped_model_sequence
 from agentic.runtime.prompt_tasks.scenes import validate_news_grounded_scene_response
+from agentic.runtime.prompt_tasks.story_parts import anatomy_rule_lines, clean_text, reject_missing_features
 
 MIN_BEATS = 2
 MAX_BEATS = 5
@@ -23,39 +23,6 @@ SYSTEM_PROMPT = (
     "one or two quotable anchors from the article. Never mock people who are hurt, sick, grieving or in danger. "
     "Every keyframe is a still picture of the instant before its clip's action starts; every clip is one continuous locked-camera shot with constant lively body motion."
 )
-
-
-def clean_text(value: Any) -> str:
-    return " ".join(str(value or "").split())
-
-
-def anatomy_rule_lines(lacks: tuple[str, ...], fields: str) -> list[str]:
-    """The writer-facing rule that keeps a story from naming a part the character lacks; empty when it lacks none."""
-    if not lacks:
-        return []
-    return [
-        f"The character's body is fixed by its profile: it has no {', no '.join(lacks)}. "
-        f"Never write an action, expression, sound or gag that needs the {' or the '.join(lacks)}, not even to deny it. "
-        "A video model draws a mouth for any laughing, singing, shouting, cheering, gasping or voice, and feet for any "
-        "walking, running or stomping, so write none of those. "
-        f"These words are rejected in every {fields}: {banned_words(lacks)}. "
-        "The ban holds for crowds, bystanders and other characters too, and in soundscapes and bridges as much as in beats: "
-        "no cheering crowd, no voices, no laughter, no whistling; use wind, music, props and the world for sound. "
-        "Show feeling through the features it does have and through props and the world."
-    ]
-
-
-def reject_missing_features(parts: dict[str, str], lacks: tuple[str, ...]) -> None:
-    """A video model draws whatever the text asks for, so a story never names a part the character lacks or an act that needs it."""
-    for feature in lacks:
-        words = "|".join((re.escape(feature), *FEATURE_ACTIONS.get(feature, ())))
-        pattern = re.compile(rf"\b(?:{words})\b", re.IGNORECASE)
-        for where, text in parts.items():
-            found = pattern.search(text)
-            if found:
-                raise ValueError(
-                    f"{where} says '{found.group(0)}', but the profile says the character has no {feature}."
-                )
 
 
 def validate_news_fusion_story(
@@ -198,3 +165,16 @@ def generate_news_fusion_story(
         ),
     )
     return client.mark_payload(payload)
+
+
+def publish_brief(fusion: dict[str, Any]) -> str:
+    """What the caption writer is told about the finished story."""
+    scenes = "\n".join(f"Beat {index}: {beat['clip_scene']}" for index, beat in enumerate(fusion["beats"], start=1))
+    return "\n".join(
+        [
+            f"News that inspired it: {(fusion.get('news_context') or {}).get('title', '')}",
+            f"Premise: {fusion['premise']}",
+            scenes,
+            "Write publish copy about this fused story, claiming only what the beats and the video show.",
+        ]
+    )

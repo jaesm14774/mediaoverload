@@ -81,8 +81,13 @@ def build_runtime(
     from agentic.skills.comfy_image import register_comfy_image_skills
     from agentic.skills.comfy_workflow_skills import register_comfy_workflow_skills
     from agentic.skills.editing import register_editing_skills
+    from agentic.skills.game_sprite import register_game_sprite_skills
     from agentic.skills.longvideo import register_longvideo_skills
+    from agentic.skills.media_prompt import register_media_prompt_skills
     from agentic.skills.motion_graphics import register_motion_graphics_skills
+    from agentic.skills.news_fusion import register_news_fusion_skills
+    from agentic.skills.notebook import register_notebook_skills
+    from agentic.skills.real_world_intruder import register_real_world_intruder_skills
     from agentic.skills.reference_video import register_reference_video_skills
     from agentic.tools.comfyui.workflow_assets import register_builtin_tools
     from agentic.tools.comfyui.h3 import register_comfy_h3_tools
@@ -156,6 +161,14 @@ def build_runtime(
         ),
     )
     register_reference_video_skills(skill_registry, tool_registry, resolved_output_root)
+    for register_strategy_skills in (
+        register_news_fusion_skills,
+        register_real_world_intruder_skills,
+        register_media_prompt_skills,
+        register_game_sprite_skills,
+        register_notebook_skills,
+    ):
+        register_strategy_skills(skill_registry, tool_registry, resolved_output_root, llm_engine=llm_engine)
 
     idea_director = IdeaDirector()
     retry_policy = RetryPolicy(max_attempts=3)

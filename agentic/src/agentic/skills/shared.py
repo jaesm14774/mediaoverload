@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from agentic.minimax_prompting import h3_continuation
 from agentic.runtime.contracts import SkillContext, SkillResult
 
 
@@ -32,6 +33,8 @@ def slug_path_component(
 
 
 VIDEO_SUFFIXES = {".mp4", ".mov", ".webm", ".mkv"}
+# Where a picture node, reviewed or not, names the frame a clip starts from.
+FRAME_KEYS = ("selected_frame_path", "selected_assets", "saved_files")
 
 
 def first_file(outputs: Any, keys: tuple[str, ...], suffixes: set[str] | None = None) -> str:
@@ -44,6 +47,15 @@ def first_file(outputs: Any, keys: tuple[str, ...], suffixes: set[str] | None = 
             if isinstance(item, str) and item and (suffixes is None or Path(item).suffix.lower() in suffixes):
                 return item
     return ""
+
+
+def timed_shots(story: dict[str, Any], *, opening: str = "") -> str:
+    """The writer's beats as H3 shots of one unbroken take, each at the second it chose; opening leads the first shot."""
+    shots = []
+    for number, beat in enumerate(story["beats"], start=1):
+        cut = (f"{opening} " if opening else "") if number == 1 else f"{h3_continuation(str(beat['start']))} "
+        shots.append(f"[Shot {number}] {cut}{beat['text']}")
+    return " ".join(shots)
 
 
 def asset_check_result(result: dict[str, object], success_log: str) -> SkillResult:
