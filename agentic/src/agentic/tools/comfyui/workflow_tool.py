@@ -5,6 +5,7 @@ import random
 import time
 import urllib.error
 import urllib.request
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -197,6 +198,9 @@ class ComfyWorkflowToolset:
             if spec.image_binding and image_path
             else None
         )
+        if merged_payload.get("cast_image_path"):
+            portrait = generator.upload_image(str(merged_payload["cast_image_path"])).comfy_path
+            runtime_workflow = self._with_cast_portrait(runtime_workflow, portrait)
         execution_timings["input_upload_seconds"] = time.perf_counter() - phase_started
         saved_files: list[str] = []
         render_attempts: list[dict[str, Any]] = []
@@ -255,6 +259,27 @@ class ComfyWorkflowToolset:
                 }
             )
         return saved_files, render_attempts, memory_retry_count
+
+    @staticmethod
+    def _with_cast_portrait(workflow: dict[str, Any], portrait: str) -> dict[str, Any]:
+        """Let an edit see a second picture, the character on its own, behind the picture it edits."""
+        graph = deepcopy(workflow)
+        nodes = {node["class_type"]: node["inputs"] for node in graph.values()}
+        sampler = nodes["KSampler"]
+        graph["cast_image"] = {"class_type": "LoadImage", "inputs": {"image": portrait}, "_meta": {"title": "Load cast portrait"}}
+        graph["cast_latent"] = {
+            "class_type": "VAEEncode",
+            "inputs": {"pixels": ["cast_image", 0], "vae": nodes["VAEEncode"]["vae"]},
+            "_meta": {"title": "Encode cast portrait"},
+        }
+        for side in ("positive", "negative"):
+            graph[f"cast_{side}"] = {
+                "class_type": "ReferenceLatent",
+                "inputs": {"conditioning": sampler[side], "latent": ["cast_latent", 0]},
+                "_meta": {"title": f"Cast reference {side}"},
+            }
+            sampler[side] = [f"cast_{side}", 0]
+        return graph
 
     @staticmethod
     def _is_memory_error(error: BaseException) -> bool:
@@ -445,7 +470,7 @@ class ComfyWorkflowToolset:
                 count_payload_key="image_count",
                 prompt_binding=NodeBinding(kind="prompt", node_type="PrimitiveString", title="positive"),
                 negative_prompt_binding=NodeBinding(kind="negative_prompt", node_type="PrimitiveString", title="negative"),
-                image_binding=NodeBinding(kind="image", node_type="LoadImage", input_key="image"),
+                image_binding=NodeBinding(kind="image", node_type="LoadImage", title="Load reference image", input_key="image"),
                 steps_binding=NodeBinding(kind="steps", node_type="KSampler", input_key="steps"),
                 denoise_binding=NodeBinding(kind="denoise", node_type="KSampler", input_key="denoise"),
             ),

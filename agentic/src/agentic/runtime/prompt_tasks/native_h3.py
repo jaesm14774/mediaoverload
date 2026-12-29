@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from typing import Any
+from agentic.runtime.contracts import REVEAL_VIDEO_DURATION_SECONDS
 from agentic.runtime.pair_interaction import pair_interaction_craft
 from agentic.runtime.news_themes import season_theme_clause
 from agentic.runtime.model_backends import scoped_model_sequence
@@ -220,9 +221,9 @@ def generate_native_h3_storyboard(
     subject_reference = "; ".join(
         part for part in (", ".join(character_names), canonical_identity) if part
     )
-    if int(duration_seconds) not in {8, 10, 15, 20}:
+    if int(duration_seconds) not in {REVEAL_VIDEO_DURATION_SECONDS, 10, 15, 20}:
         raise PromptGenerationError(
-            "Native H3 storyboard generation currently supports duration_seconds=8, 10, 15 or 20."
+            f"Native H3 storyboard generation currently supports duration_seconds={REVEAL_VIDEO_DURATION_SECONDS}, 10, 15 or 20."
         )
     # Database articles are source material, not bounded creative briefs.
     # Keep an explicit excerpt for H3 without modifying the shared selection.

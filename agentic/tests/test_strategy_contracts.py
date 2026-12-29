@@ -57,7 +57,7 @@ def test_user_given_a_configured_strategy_when_planned_then_every_step_can_be_ex
             duration_seconds={
                 "native_h3_loop_story": 10,
                 "native_h3_fl2va_story": 10,
-                "native_h3_l2va_story": 8,
+                "native_h3_l2va_story": 9,
                 "native_h3_ref2va": 10,
             }.get(generation_type, 15),
         )

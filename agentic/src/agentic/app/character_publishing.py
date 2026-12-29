@@ -227,6 +227,22 @@ def _resolve_publish_prompt(
                     ),
                     kind,
                 )
+        casting = node_outputs.get("media-prompt-write")
+        if isinstance(casting, dict):
+            events = " ".join(beat["text"] for beat in casting.get("beats") or [])
+            return (
+                "\n".join(
+                    line
+                    for line in (
+                        f"What happens: {casting['idea']}",
+                        f"Moment by moment: {events}" if events else "",
+                        "Write publish copy that lets people enjoy this joke, claiming only what the attached media show. "
+                        "It is a finished work: never mention or quote a prompt or a template.",
+                    )
+                    if line
+                ),
+                "media_prompt_video" if events else "media_prompt",
+            )
         fusion = node_outputs.get("fusion-story")
         if isinstance(fusion, dict):
             news = fusion.get("news_context") or {}

@@ -29,6 +29,7 @@ from agentic.runtime.planning.editing import (
     build_video_narrate,
     build_image_sequence_edit,
 )
+from agentic.runtime.planning.media_prompt import build_media_prompt, build_media_prompt_video
 from agentic.runtime.planning.news_fusion import build_news_fusion_story
 from agentic.runtime.planning.real_world_intruder import build_real_world_intruder
 from agentic.runtime.planning.publishing import build_publish_review
@@ -54,6 +55,8 @@ PLAN_BUILDERS = {
     "native_h3_ref2va": build_native_h3_ref2va,
     "news_fusion_story": build_news_fusion_story,
     "real_world_intruder": build_real_world_intruder,
+    "media_prompt": build_media_prompt,
+    "media_prompt_video": build_media_prompt_video,
     "video_narrate": build_video_narrate,
     "image_sequence_edit": build_image_sequence_edit,
     "image": build_image,

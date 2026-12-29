@@ -168,6 +168,23 @@ GENERATION_STRATEGIES = {
         writes_own_scene=True,
         own_art_direction=True,
     ),
+    # A template from the growing AIMediaPrompt collection, played by the characters of the run. The news is a rolled
+    # extra that lends one detail. Two types share one writer because stills and clips publish and count differently.
+    "media_prompt": GenerationStrategy(
+        "media_prompt",
+        (*_IMAGE, "refine_workflow_name"),
+        image_only=True,
+        news_random_inspiration=True,
+        news_categories=LOOP_NEWS_CATEGORIES,
+        writes_own_scene=True,
+    ),
+    "media_prompt_video": GenerationStrategy(
+        "media_prompt_video",
+        _NATIVE,
+        news_random_inspiration=True,
+        news_categories=LOOP_NEWS_CATEGORIES,
+        writes_own_scene=True,
+    ),
     # One fixed scene, one page per group member; the pages publish as one set.
     "series_carousel": GenerationStrategy("carousel", _IMAGE, image_only=True),
 }

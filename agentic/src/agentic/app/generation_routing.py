@@ -643,6 +643,12 @@ def _collect_workflow_stage_candidates(
                     generation_workflows.get("text2image2video"),
                 ],
             }
+        elif generation_type in {"media_prompt", "media_prompt_video"}:
+            inferred = {
+                "image_workflow_name": [generation_workflows.get("text2img")],
+                "refine_workflow_name": [generation.get("identity_refine_workflow_name")],
+                "video_workflow_name": [generation_workflows.get("text2image2video")],
+            }
         elif generation_type == "native_h3_loop_story":
             native_recipe = dict(generation.get("native_h3_loop_story", {}) or {})
             inferred = {
