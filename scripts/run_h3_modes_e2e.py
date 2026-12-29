@@ -57,7 +57,7 @@ def _check_assets(registry: AssetRegistry, workflow_names: list[str]) -> dict[st
         status[name] = entries
         missing.extend(f"{name}: {entry['asset']} -> {entry['target_path']}" for entry in entries if entry["status"] != "ready")
     if missing:
-        raise RuntimeError("Missing/corrupt models on the configured D/E drive:\n" + "\n".join(missing))
+        raise RuntimeError("Missing/corrupt models in the configured models folder:\n" + "\n".join(missing))
     return status
 
 
@@ -276,7 +276,7 @@ def _write_report(report_path: Path, report: dict[str, object]) -> None:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run all canonical MiniMax H3 modes through real ComfyUI (Krea images use ComfyUI)")
-    parser.add_argument("--models-root", required=True, help="ComfyUI models folder (the E-drive extra models root)")
+    parser.add_argument("--models-root", required=True, help="ComfyUI models folder (COMFYUI_MODELS_ROOT)")
     parser.add_argument("--output-root", default=str(REPO_ROOT / "output" / "h3_modes_e2e"))
     parser.add_argument("--comfy-host", default="127.0.0.1")
     parser.add_argument("--comfy-port", type=int, default=8188)

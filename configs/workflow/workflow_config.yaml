@@ -44,7 +44,7 @@ workflows:
     required_assets: *krea2_assets
 
   # FLUX Klein is the reference-edit stage for image changes and story landing frames.
-  # It requires ComfyUI whose CLIPLoader supports the flux3 type; live runtime is v0.41.0.
+  # It requires ComfyUI whose CLIPLoader supports the flux3 type; live runtime is v0.50.0.
   # Commercial output and production use follow the FLUX Kommunity License v1:
   # qualifying users have under US$5M gross annualized revenue including affiliates.
   # Other use requires a separate BFL commercial license.

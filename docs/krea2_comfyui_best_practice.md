@@ -38,9 +38,9 @@ adaptation, rather than an official Krea img2img template.
 ## Verified model assets
 
 ```text
-E:\comfyui_extra\models\diffusion_models\krea2\Krea2-Turbo-W4A4-noLowRank.safetensors
-E:\comfyui_extra\models\text_encoders\krea2\Qwen3VL-4B-Instruct-Q4_K_M.gguf
-E:\comfyui_extra\models\vae\qwen_image_vae.safetensors
+D:\comfyui_extra\models\diffusion_models\krea2\Krea2-Turbo-W4A4-noLowRank.safetensors
+D:\comfyui_extra\models\text_encoders\krea2\Qwen3VL-4B-Instruct-Q4_K_M.gguf
+D:\comfyui_extra\models\vae\qwen_image_vae.safetensors
 ```
 
 The diffusion asset is 8,057,520,008 bytes, SHA-256

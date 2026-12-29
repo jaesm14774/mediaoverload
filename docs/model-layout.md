@@ -1,6 +1,8 @@
 # ComfyUI 模型目錄
 
-所有 ComfyUI 模型只放在一個資料夾：`E:\comfyui_extra\models`。D 槽 `ComfyUI\models` 保持沒有權重檔。ComfyUI 透過 `D:\ComfyUI_windows_portable\ComfyUI\extra_model_paths.yaml` 載入該資料夾（`is_default: true`，新下載也落在 E 槽）。
+所有 ComfyUI 模型只放在一個資料夾：`D:\comfyui_extra\models`。ComfyUI 自己的 `ComfyUI\models` 保持沒有權重檔。ComfyUI 透過 `D:\ComfyUI_windows_portable\ComfyUI\extra_model_paths.yaml` 載入該資料夾（`is_default: true`，新下載也落在這裡）。
+
+這個資料夾必須在 NVMe SSD 上：每次 H3 出片前後都重啟 ComfyUI，檔案快取被擠掉時，約 43 GB 模型要從磁碟重讀。2026-12-29 冷讀實測同一支 5 秒 512x640 I2VA（同 seed、清過檔案快取）：傳統硬碟（E 槽）375–378 秒、NVMe（D 槽）105–110 秒，解碼後的畫面完全相同。
 
 ## 規則
 
@@ -26,11 +28,11 @@
 
 - ComfyUI 在 Windows 上以反斜線列出子資料夾模型，下拉選單的驗證是字串完全相等，所以 workflow JSON 與送給 ComfyUI 的值寫成 `minimax\fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors`。
 - `AssetRegistry` 的需求用 `/` 分隔（容器內是 Linux），`target_dir` 是資料夾鍵，`name` 是其下的路徑；實際檔案是 `COMFYUI_MODELS_ROOT / target_dir / name`，檔案不存在或大小不符就回報 `missing` 或 `corrupt`。`comfy_model_name()` 把 `/` 換成 ComfyUI 接受的 `\`。
-- `COMFYUI_MODELS_ROOT` 是唯一的路徑設定：主機在 `media_overload.env` 設 `E:/comfyui_extra/models`，`docker-compose.yml` 把同一資料夾唯讀掛到 `/comfyui_models` 並覆寫該環境變數。沒設定時所有資產回報 `missing`，不會去別處找。
+- `COMFYUI_MODELS_ROOT` 是唯一的路徑設定：主機在 `media_overload.env` 設 `D:/comfyui_extra/models`，`docker-compose.yml` 把同一資料夾唯讀掛到 `/comfyui_models` 並覆寫該環境變數。沒設定時所有資產回報 `missing`，不會去別處找。
 
 ## 新增模型
 
-1. 放進 `E:\comfyui_extra\models\<資料夾鍵>\<家族>\`，只被單一家族使用就放家族資料夾，共用才放外層。
+1. 放進 `D:\comfyui_extra\models\<資料夾鍵>\<家族>\`，只被單一家族使用就放家族資料夾，共用才放外層。
 2. 資料夾鍵若在 yaml 沒有對應，先加到 `extra_model_paths.yaml`。
 3. workflow 用 `<家族>\<檔名>` 引用；要檢查就在 `workflow_config.yaml` 或 `minimax_h3.py` 宣告 `required_assets` 並更新 [model_sources.md](model_sources.md)。
 4. 重啟 ComfyUI 後，確認值出現在對應載入節點的 `/object_info` 下拉清單。
