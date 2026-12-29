@@ -11,7 +11,6 @@ from agentic.runtime.contracts import GoalRequest
 from provider_fakes import ScriptedLLMManager
 from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.llm_client import PromptGenerationError
-from agentic.runtime.prompt_requests import GenerationRoutingRequest
 from agentic.runtime.observability import RunRecorder
 
 
@@ -78,60 +77,6 @@ class LLMEngineTests(unittest.TestCase):
         self.assertEqual(segments[0]["action"], "leans, hops, and lands beyond the puddle")
         self.assertEqual(segments[0]["camera"], "start wide, track alongside the hop, end with the puddle behind")
         self.assertEqual(segments[0]["effect"], "the hero lands safely and blinks with delight")
-
-    def test_route_generation_strategy_defaults_an_omitted_policy_count(self) -> None:
-        engine = LLMPromptEngine(
-            mode="llm",
-            manager=_FakeManager(
-                [
-                    '{"generation_type":"text2image2video","workflow_plan":{"image_workflow_name":"image-model-a","video_workflow_name":"minimax_h3_i2va","refine_workflow_name":""},"count_plan":{"image_count":2},"reason":"Short character clip."}',
-                ]
-            ),
-        )
-
-        result = engine.route_generation_strategy(GenerationRoutingRequest(
-            prompt="Kirby makes a short animated clip",
-            character="Kirby",
-            style="anime",
-            generation_type_candidates=["text2image2video"],
-            workflow_stage_candidates={
-                "text2image2video": {
-                    "image_workflow_name": ["image-model-a"],
-                    "video_workflow_name": ["minimax_h3_i2va"],
-                }
-            },
-            count_policies={
-                "text2image2video": {
-                    "image_count": {"min": 1, "max": 4},
-                    "video_count": {"min": 1, "max": 4},
-                }
-            },
-        ))
-
-        self.assertEqual(result["count_plan"], {"image_count": 2, "video_count": 1})
-
-    def test_route_generation_strategy_raises_when_manager_unavailable(self) -> None:
-        """User Given an unavailable LLM provider When generating content Then its declared failure policy and diagnostic are preserved."""
-        engine = LLMPromptEngine(mode="llm", manager_factory=_unavailable_manager)
-
-        with self.assertRaises(PromptGenerationError):
-            engine.route_generation_strategy(GenerationRoutingRequest(
-                prompt="Kirby sticker emotions",
-                character="Kirby",
-                style="LINE sticker",
-                generation_type_candidates=["sticker_pack", "text2img"],
-                workflow_stage_candidates={"sticker_pack": {"image_workflow_name": ["image-model-a"]}},
-                count_policies={
-                    "sticker_pack": {
-                        "image_count": {"min": 1, "max": 1},
-                        "video_count": {"min": 1, "max": 1},
-                        "segment_count": {"min": 1, "max": 1},
-                        "review_selection_limit": {"min": 1, "max": 2},
-                        "sticker_expression_count": {"min": 4, "max": 12},
-                        "images_per_prompt": {"min": 1, "max": 4},
-                    }
-                },
-            ))
 
     def test_generate_autonomous_scene_prompt_uses_llm_when_available(self) -> None:
         """User Given a news-driven article is selected for an autonomous scene When the first-stage idea is generated Then it must map an exact source fact to visible scene content and retain that mapping in its metadata."""

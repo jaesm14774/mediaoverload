@@ -4,7 +4,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import yaml
 
 from agentic.app.generation_routing import (
     _load_global_routing_config,
@@ -13,14 +12,6 @@ from agentic.app.generation_routing import (
 
 
 class RoutingContractTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.repo_root = Path(__file__).resolve().parents[2]
-        cls.routing_path = cls.repo_root / "configs" / "routing.yaml"
-        cls.character_path = cls.repo_root / "configs" / "characters" / "kirby.yaml"
-        cls.routing = yaml.safe_load(cls.routing_path.read_text(encoding="utf-8"))["routing"]
-        cls.hints = cls.routing["routing_hints"]
-
     def test_user_given_workflow_names_and_paths_when_routing_resolves_stages_then_both_workflows_are_retained(self) -> None:
         """User Given workflow stages are configured by a workflow name and a file path When routing resolves the stage candidates Then both references identify their existing workflow files."""
         with tempfile.TemporaryDirectory() as directory:
@@ -32,7 +23,6 @@ class RoutingContractTests(unittest.TestCase):
             routing_dir = root / "configs"
             (routing_dir / "routing.yaml").write_text(
                 "routing:\n"
-                "  enabled: true\n"
                 "  workflow_stage_candidates:\n"
                 "    text2image2video:\n"
                 "      image_workflow_name: [image-stage]\n"
@@ -43,9 +33,6 @@ class RoutingContractTests(unittest.TestCase):
             result = _route_generation_from_character_config(
                 root,
                 {"generation": {}, "additional_params": {}},
-                character_name="Kirby",
-                style="storybook",
-                prompt="A short image-to-video scene",
                 preferred_generation_type="text2image2video",
                 requested_duration_seconds=None,
                 rng=None,
@@ -70,7 +57,6 @@ class RoutingContractTests(unittest.TestCase):
             (unrelated_dir / "video-stage.json").write_text("{}", encoding="utf-8")
             (root / "configs" / "routing.yaml").write_text(
                 "routing:\n"
-                "  enabled: true\n"
                 "  workflow_stage_candidates:\n"
                 "    text2image2video:\n"
                 "      video_workflow_name: [other/video-stage.json]\n",
@@ -80,9 +66,6 @@ class RoutingContractTests(unittest.TestCase):
             result = _route_generation_from_character_config(
                 root,
                 {"generation": {}, "additional_params": {}},
-                character_name="Kirby",
-                style="storybook",
-                prompt="A short image-to-video scene",
                 preferred_generation_type="text2image2video",
                 requested_duration_seconds=None,
                 rng=None,
@@ -96,7 +79,7 @@ class RoutingContractTests(unittest.TestCase):
             config_path = Path(directory) / "configs" / "routing.yaml"
             config_path.parent.mkdir(parents=True)
             config_path.write_text(
-                "routing:\n  enabled: true\n  marker: first\n",
+                "routing:\n  marker: first\n",
                 encoding="utf-8",
             )
 
@@ -104,7 +87,7 @@ class RoutingContractTests(unittest.TestCase):
             first["marker"] = "caller mutation"
             unchanged = _load_global_routing_config(Path(directory))
             config_path.write_text(
-                "routing:\n  enabled: true\n  marker: updated\n",
+                "routing:\n  marker: updated\n",
                 encoding="utf-8",
             )
             second = _load_global_routing_config(Path(directory))

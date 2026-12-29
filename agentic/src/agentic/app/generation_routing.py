@@ -10,7 +10,6 @@ from agentic.assets.registry import AssetRegistry
 from agentic.h3_reference import normalize_reference_manifest
 from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.observability import RunRecorder
-from agentic.runtime.prompt_requests import GenerationRoutingRequest
 from agentic.runtime.route_selection import select_weighted_route
 from agentic.runtime.strategies import (
     CONFIG_MEDIA_TYPE_MAP,
@@ -29,7 +28,6 @@ from agentic.runtime.contracts import (
     normalize_video_duration,
 )
 from agentic.runtime.news_grounding import (
-    # UnsuitableNewsError,
     is_usable_news_selection,
 )
 from agentic.tools.context_services import NewsContextService
@@ -147,26 +145,16 @@ def _route_generation_from_character_config(
     repo_root: Path,
     config: dict[str, Any],
     *,
-    character_name: str,
-    style: str,
-    prompt: str,
     preferred_generation_type: str | None,
     requested_duration_seconds: int | None,
     rng: random.Random | None,
-    news_driven: bool = False,
     models_root: Path | None = None,
 ) -> dict[str, Any]:
     generation = dict(config.get("generation", {}) or {})
-    additional_params = dict(config.get("additional_params", {}) or {})
-    strategies = dict(additional_params.get("strategies", {}) or {})
     routing_config = _load_global_routing_config(repo_root)
     preferred_generation_type = _normalize_generation_type(preferred_generation_type)
     routing_overrides = dict(generation.get("routing_overrides", {}) or {})
     merged_routing = _merge_routing_config(routing_config, routing_overrides)
-    if merged_routing.get("enabled", True) is False:
-        raise ValueError(
-            "Global routing is disabled. LLM routing is required for this workflow."
-        )
     routing_runtime_context = _build_h3_reference_runtime_context(repo_root, generation)
     if not preferred_generation_type:
         serial_video_config = generation.get("serial_video", {}) or {}
@@ -174,12 +162,11 @@ def _route_generation_from_character_config(
             raise ValueError("generation.serial_video must be a mapping")
         if not bool(serial_video_config.get("enabled", False)):
             merged_routing = dict(merged_routing)
-            for candidate_key in ("strategy_candidates", "allowed_generation_types"):
-                candidates = merged_routing.get(candidate_key)
-                if isinstance(candidates, list):
-                    merged_routing[candidate_key] = [
-                        candidate for candidate in candidates if candidate != "serial_video"
-                    ]
+            merged_routing["strategy_candidates"] = [
+                candidate
+                for candidate in merged_routing.get("strategy_candidates") or []
+                if candidate != "serial_video"
+            ]
     generation_type_candidates = _collect_generation_type_candidates(
         merged_routing,
         preferred_generation_type,
@@ -187,8 +174,6 @@ def _route_generation_from_character_config(
     )
     workflow_stage_candidates = _collect_workflow_stage_candidates(
         repo_root,
-        generation,
-        strategies,
         merged_routing,
         generation_type_candidates,
     )
@@ -253,15 +238,11 @@ def _route_generation_from_character_config(
             "workflow_selection_mode": "weighted_random"
             if rng is not None
             else "first_qualified",
-            "llm_backend": {},
             "workflow_stage_candidates": workflow_stage_candidates,
             "generation_type_candidates": generation_type_candidates,
             "count_policies": count_policies,
             "routing_runtime_context": routing_runtime_context,
             "pre_video_review": dict(merged_routing.get("pre_video_review", {}) or {}),
-            "strategy_context": _strategy_context_for_route(
-                merged_routing, selected_generation_type
-            ),
         }
 
     if preferred_generation_type:
@@ -285,71 +266,24 @@ def _route_generation_from_character_config(
             prompt_mode="duration_policy",
         )
 
-    if rng is not None:
-        selected_generation_type = _weighted_candidate_choice(
-            dict(generation.get("generation_type_weights", {}) or {}),
-            generation_type_candidates,
-            rng=rng,
-        )
-        return build_fixed_route(
-            selected_generation_type,
-            f"weighted random selected {selected_generation_type} from character generation_type_weights",
-            selection_source="weighted_random",
-            prompt_mode="weighted_random",
-        )
-
-    route_prompt = str(prompt).strip() or character_name
-    engine = LLMPromptEngine(mode=os.environ.get("AGENTIC_LLM_MODE", "llm"))
-    raw_routing_hints = merged_routing.get("routing_hints", {})
-    routing_hints = (
-        dict(raw_routing_hints) if isinstance(raw_routing_hints, dict) else {}
+    selected_generation_type = _weighted_candidate_choice(
+        dict(generation.get("generation_type_weights", {}) or {}),
+        generation_type_candidates,
+        rng=rng,
     )
-    routing_hints["runtime_context"] = routing_runtime_context
-    result = engine.route_generation_strategy(
-        GenerationRoutingRequest(
-            prompt=route_prompt,
-            character=character_name,
-            style=style,
-            generation_type_candidates=tuple(generation_type_candidates),
-            workflow_stage_candidates=workflow_stage_candidates,
-            count_policies=count_policies,
-            routing_hints=routing_hints if isinstance(routing_hints, dict) else {},
-            preferred_generation_type=preferred_generation_type,
-        )
+    return build_fixed_route(
+        selected_generation_type,
+        f"weighted random selected {selected_generation_type} from character generation_type_weights",
+        selection_source="weighted_random",
+        prompt_mode="weighted_random",
     )
-    selected_generation_type = str(result["generation_type"]).strip()
-    workflow_plan = {
-        str(key): str(value or "").strip()
-        for key, value in dict(result["workflow_plan"]).items()
-    }
-    count_plan = {
-        str(key): int(value) for key, value in dict(result["count_plan"]).items()
-    }
-    return {
-        "generation_type": selected_generation_type,
-        "workflow_name": primary_workflow_name(selected_generation_type, workflow_plan),
-        "workflow_plan": workflow_plan,
-        "count_plan": count_plan,
-        "reason": str(result.get("reason") or "").strip(),
-        "prompt_mode": str(result["prompt_mode"]),
-        "selection_source": "llm",
-        "llm_backend": result.get("llm_backend") or engine.backend_info(),
-        "workflow_stage_candidates": workflow_stage_candidates,
-        "generation_type_candidates": generation_type_candidates,
-        "count_policies": count_policies,
-        "routing_runtime_context": routing_runtime_context,
-        "pre_video_review": dict(merged_routing.get("pre_video_review", {}) or {}),
-        "strategy_context": _strategy_context_for_route(
-            merged_routing, selected_generation_type
-        ),
-    }
 
 
 def _build_h3_reference_runtime_context(
     repo_root: Path,
     generation: dict[str, Any],
 ) -> dict[str, Any]:
-    """Expose only safe reference availability facts to the routing LLM.
+    """Say whether an automatic draw may pick Ref2VA, without exposing reference paths.
 
     Ref2VA can be selected explicitly and receive assets later from the
     planner's review stage, but automatic routing must not treat an empty or
@@ -454,11 +388,7 @@ def _collect_generation_type_candidates(
     preferred_generation_type: str | None,
     routing_runtime_context: dict[str, Any] | None = None,
 ) -> list[str]:
-    explicit = (
-        routing_config.get("strategy_candidates")
-        or routing_config.get("allowed_generation_types")
-        or []
-    )
+    explicit = routing_config.get("strategy_candidates") or []
     candidates: list[str] = []
     if preferred_generation_type:
         candidate = str(preferred_generation_type).strip()
@@ -482,244 +412,26 @@ def _collect_generation_type_candidates(
     return ordered
 
 
-def _strategy_context_for_route(
-    routing_config: dict[str, Any],
-    generation_type: str,
-) -> dict[str, Any]:
-    """Return the selected strategy's runtime creative context."""
-
-    contexts = routing_config.get("strategy_contexts", {}) or {}
-    if not isinstance(contexts, dict):
-        return {}
-    context = contexts.get(generation_type, {})
-    return dict(context) if isinstance(context, dict) else {}
-
-
 def _collect_workflow_stage_candidates(
     repo_root: Path,
-    generation: dict[str, Any],
-    strategies: dict[str, Any],
     routing_config: dict[str, Any],
     generation_type_candidates: list[str],
 ) -> dict[str, dict[str, list[str]]]:
+    """Resolve the workflows routing.yaml offers each candidate strategy; a character card may still name its own."""
+    configured = routing_config.get("workflow_stage_candidates") or {}
     workflow_stage_candidates: dict[str, dict[str, list[str]]] = {}
-    explicit_candidates = routing_config.get(
-        "workflow_stage_candidates", {}
-    ) or routing_config.get("workflow_candidates", {})
-    if not isinstance(explicit_candidates, dict):
-        explicit_candidates = {}
-    generation_workflows = dict(generation.get("workflows", {}) or {})
-
     for generation_type in generation_type_candidates:
-        explicit = explicit_candidates.get(generation_type, {})
-        strategy = dict(strategies.get(generation_type, {}) or {})
-        if isinstance(explicit, list):
-            explicit = {"image_workflow_name": explicit}
-        if not isinstance(explicit, dict):
-            explicit = {}
-
-        inferred: dict[str, list[Any]] = {}
-        if generation_type == "serial_video":
-            inferred = {}
-        elif generation_type == "story_card":
-            story_card_config = dict(generation.get("story_card", {}) or {})
-            page_stage = dict(story_card_config.get("page_stage", {}) or {})
-            inferred = {
-                "image_workflow_name": [
-                    page_stage.get("workflow_name"),
-                    page_stage.get("workflow_path"),
-                    generation_workflows.get("text2img"),
-                ],
-            }
-        elif generation_type == "sticker_pack":
-            inferred = {
-                "image_workflow_name": [
-                    _nested_get(strategy, "static_config", "workflow_name"),
-                    _nested_get(strategy, "static_config", "workflow_path"),
-                    generation_workflows.get("sticker_pack"),
-                    generation_workflows.get("text2img"),
-                ],
-                "video_workflow_name": [
-                    _nested_get(strategy, "animated_config", "workflow_name"),
-                    _nested_get(strategy, "animated_config", "i2v_workflow_path"),
-                ],
-            }
-        elif generation_type == "text2image2video":
-            inferred = {
-                "image_workflow_name": [
-                    _nested_get(strategy, "first_stage", "workflow_name"),
-                    _nested_get(strategy, "first_stage", "t2i_workflow_path"),
-                    _nested_get(strategy, "first_stage", "workflow_path"),
-                    generation_workflows.get("text2img"),
-                ],
-                "video_workflow_name": [
-                    _nested_get(strategy, "video", "workflow_name"),
-                    _nested_get(strategy, "video", "i2v_workflow_path"),
-                    generation_workflows.get("text2image2video"),
-                ],
-            }
-        elif generation_type == "text2image2image":
-            inferred = {
-                "image_workflow_name": [
-                    _nested_get(strategy, "first_stage", "workflow_name"),
-                    _nested_get(strategy, "first_stage", "workflow_path"),
-                    generation_workflows.get("text2img"),
-                ],
-                "refine_workflow_name": [
-                    _nested_get(strategy, "second_stage", "workflow_name"),
-                    _nested_get(strategy, "second_stage", "workflow_path"),
-                ],
-            }
-        elif generation_type == "native_h3_story":
-            native_recipe = dict(generation.get("native_h3_story", {}) or {})
-            inferred = {
-                "image_workflow_name": [
-                    native_recipe.get("keyframe_workflow_name"),
-                    generation.get("keyframe_workflow_name"),
-                    generation_workflows.get("text2img"),
-                ],
-                "video_workflow_name": [
-                    native_recipe.get("workflow_name"),
-                    generation_workflows.get("native_h3_story"),
-                    generation_workflows.get("text2image2video"),
-                ],
-            }
-        elif generation_type == "native_h3_t2v_story":
-            native_recipe = dict(generation.get("native_h3_t2v_story", {}) or {})
-            inferred = {
-                "video_workflow_name": [
-                    native_recipe.get("workflow_name"),
-                    generation_workflows.get("native_h3_t2v_story"),
-                    generation_workflows.get("text2video"),
-                ],
-            }
-        elif generation_type == "native_h3_fl2va_story":
-            native_recipe = dict(generation.get("native_h3_fl2va_story", {}) or {})
-            inferred = {
-                "image_workflow_name": [
-                    native_recipe.get("keyframe_workflow_name"),
-                    generation.get("keyframe_workflow_name"),
-                    generation_workflows.get("text2img"),
-                ],
-                "video_workflow_name": [
-                    native_recipe.get("workflow_name"),
-                    generation_workflows.get("native_h3_fl2va_story"),
-                    generation_workflows.get("text2image2video"),
-                ],
-                "refine_workflow_name": [
-                    native_recipe.get("identity_refine_workflow_name"),
-                    generation.get("identity_refine_workflow_name"),
-                ],
-            }
-        elif generation_type == "news_fusion_story":
-            native_recipe = dict(generation.get("news_fusion_story", {}) or {})
-            inferred = {
-                "image_workflow_name": [
-                    native_recipe.get("keyframe_workflow_name"),
-                    generation.get("keyframe_workflow_name"),
-                    generation_workflows.get("text2img"),
-                ],
-                "video_workflow_name": [
-                    native_recipe.get("workflow_name"),
-                    generation_workflows.get("news_fusion_story"),
-                    generation_workflows.get("text2image2video"),
-                ],
-                "refine_workflow_name": [
-                    native_recipe.get("identity_refine_workflow_name"),
-                    generation.get("identity_refine_workflow_name"),
-                ],
-            }
-        elif generation_type == "real_world_intruder":
-            native_recipe = dict(generation.get("real_world_intruder", {}) or {})
-            inferred = {
-                "image_workflow_name": [
-                    native_recipe.get("keyframe_workflow_name"),
-                    generation.get("keyframe_workflow_name"),
-                    generation_workflows.get("text2img"),
-                ],
-                "video_workflow_name": [
-                    native_recipe.get("workflow_name"),
-                    generation_workflows.get("real_world_intruder"),
-                    generation_workflows.get("text2image2video"),
-                ],
-            }
-        elif generation_type in {"media_prompt", "media_prompt_video"}:
-            inferred = {
-                "image_workflow_name": [generation_workflows.get("text2img")],
-                "refine_workflow_name": [generation.get("identity_refine_workflow_name")],
-                "video_workflow_name": [generation_workflows.get("text2image2video")],
-            }
-        elif generation_type == "native_h3_loop_story":
-            native_recipe = dict(generation.get("native_h3_loop_story", {}) or {})
-            inferred = {
-                "image_workflow_name": [
-                    native_recipe.get("keyframe_workflow_name"),
-                    generation.get("keyframe_workflow_name"),
-                    generation_workflows.get("text2img"),
-                ],
-                "video_workflow_name": [
-                    native_recipe.get("workflow_name"),
-                    generation_workflows.get("native_h3_loop_story"),
-                    generation_workflows.get("text2image2video"),
-                ],
-            }
-        elif generation_type == "native_h3_l2va_story":
-            native_recipe = dict(generation.get("native_h3_l2va_story", {}) or {})
-            inferred = {
-                "image_workflow_name": [
-                    native_recipe.get("keyframe_workflow_name"),
-                    generation.get("keyframe_workflow_name"),
-                    generation_workflows.get("text2img"),
-                ],
-                "video_workflow_name": [
-                    native_recipe.get("workflow_name"),
-                    generation_workflows.get("native_h3_l2va_story"),
-                    generation_workflows.get("text2image2video"),
-                ],
-            }
-        elif generation_type == "native_h3_ref2va":
-            native_recipe = dict(generation.get("native_h3_ref2va", {}) or {})
-            inferred = {
-                "image_workflow_name": [
-                    native_recipe.get("keyframe_workflow_name"),
-                    generation.get("keyframe_workflow_name"),
-                    generation_workflows.get("text2img"),
-                ],
-                "video_workflow_name": [
-                    native_recipe.get("workflow_name"),
-                    generation_workflows.get("native_h3_ref2va"),
-                ],
-            }
-        elif generation_type == "text2video":
-            inferred = {
-                "image_workflow_name": [
-                    generation_workflows.get("text2img"),
-                ],
-            }
-        else:
-            inferred = {
-                "image_workflow_name": [
-                    _nested_get(strategy, "workflow_name"),
-                    _nested_get(strategy, "workflow_path"),
-                    generation_workflows.get(generation_type),
-                ],
-            }
-
-        for stage_key in WORKFLOW_STAGE_KEYS:
-            stage_references: list[Any] = []
-            explicit_stage = explicit.get(stage_key, [])
-            if explicit_stage:
-                if isinstance(explicit_stage, list):
-                    stage_references.extend(explicit_stage)
-                else:
-                    stage_references.append(explicit_stage)
-            stage_references.extend(inferred.get(stage_key, []))
-            resolved = _resolve_workflow_references(repo_root, stage_references)
-            if resolved:
-                workflow_stage_candidates.setdefault(generation_type, {})[stage_key] = (
-                    resolved
-                )
-        workflow_stage_candidates.setdefault(generation_type, {})
+        # serial_video hands over to its own application flow, so it routes no workflow here.
+        if generation_type not in configured and generation_type != "serial_video":
+            raise ValueError(
+                f"routing.workflow_stage_candidates has no entry for '{generation_type}' in configs/routing.yaml"
+            )
+        stages = configured.get(generation_type) or {}
+        resolved = {
+            stage_key: _resolve_workflow_references(repo_root, stages.get(stage_key) or [])
+            for stage_key in WORKFLOW_STAGE_KEYS
+        }
+        workflow_stage_candidates[generation_type] = {key: names for key, names in resolved.items() if names}
     return workflow_stage_candidates
 
 
@@ -838,15 +550,6 @@ def _native_recipe_for_generation(
     return dict(generation.get("native_h3_story", {}) or {})
 
 
-def _nested_get(data: dict[str, Any], *keys: str) -> Any:
-    current: Any = data
-    for key in keys:
-        if not isinstance(current, dict):
-            return None
-        current = current.get(key)
-    return current
-
-
 def _resolve_duration_seconds(
     config_generation_type: str,
     generation: dict[str, Any] | None = None,
@@ -925,14 +628,6 @@ def _build_routing_summary(
         for key, value in dict(routing.get("count_plan", {}) or {}).items()
         if value not in {None, ""}
     }
-    backend = dict(routing.get("llm_backend", {}) or {})
-    backend_summary = {
-        "mode": str(backend.get("mode", "")),
-        "text_provider": str(backend.get("text_provider", "")),
-        "text_model": str(backend.get("text_model", "")),
-        "vision_provider": str(backend.get("vision_provider", "")),
-        "vision_model": str(backend.get("vision_model", "")),
-    }
     return {
         "character": character_name,
         "prompt": prompt,
@@ -947,7 +642,6 @@ def _build_routing_summary(
         "routing_runtime_context": dict(
             routing.get("routing_runtime_context", {}) or {}
         ),
-        "llm_backend": backend_summary,
         "duration_seconds": int(duration_seconds),
         "output_dir": output_dir,
     }
@@ -956,9 +650,6 @@ def _build_routing_summary(
 def _build_default_prompt(character_name: str, media_type: str, style: str) -> str:
     media_label = media_type.replace("_", " ")
     return f"{character_name} in a {style} {media_label} concept"
-
-
-NEWS_RESELECT_ATTEMPTS = 3
 
 
 def news_selection_options(generation_type: str) -> dict[str, Any]:
@@ -1014,81 +705,69 @@ def _resolve_autonomous_prompt(
             "source_anchors": [],
         }
 
-    picks_own_news = not news_context
-    for attempt in range(NEWS_RESELECT_ATTEMPTS):
-        if picks_own_news:
-            news_context = {}
-            resolved_news_driven = bool(news_driven)
-        if not news_context:
-            try:
-                news_service = NewsContextService()
-                selected_news = news_service.select_news(
-                    **news_selection_options(generation_type)
-                )
-                if selected_news is not None:
-                    selected_context = selected_news.to_dict()
-                    selected_title = str(selected_context.get("title") or "")
-                    selected_keyword = str(selected_context.get("keyword") or "")
-                    if is_usable_news_selection(selected_title, selected_keyword):
-                        news_context = selected_context
-                        resolved_news_driven = True
-            except Exception as exc:
-                if news_driven:
-                    raise
-                news_context = {"error": f"{type(exc).__name__}: {exc}"}
-
-        news_grounding_required = resolved_news_driven
-        if resolved_news_driven and not is_usable_news_selection(
-            news_context.get("title", ""), news_context.get("keyword", "")
-        ):
-            raise RuntimeError(
-                "News-driven generation did not receive a usable news context."
+    if not news_context:
+        try:
+            news_service = NewsContextService()
+            selected_news = news_service.select_news(
+                **news_selection_options(generation_type)
             )
+            if selected_news is not None:
+                selected_context = selected_news.to_dict()
+                selected_title = str(selected_context.get("title") or "")
+                selected_keyword = str(selected_context.get("keyword") or "")
+                if is_usable_news_selection(selected_title, selected_keyword):
+                    news_context = selected_context
+                    resolved_news_driven = True
+        except Exception as exc:
+            if news_driven:
+                raise
+            news_context = {"error": f"{type(exc).__name__}: {exc}"}
 
-        if generation_type in OWN_SCENE_GENERATION_TYPES:
-            # Any hook from the article is a springboard for the strategy's own writer; the
-            # article is never a fact contract, so grounding is not required.
-            return {
-                "prompt": "",
-                "source": "news",
-                "prompt_mode": "news",
-                "creative_seed": "",
-                "news_context": news_context,
-                "news_driven": False,
-                "news_grounding_required": False,
-                "source_anchors": [],
-            }
-
-        if generation_type in NEWS_GROUNDED_GENERATION_TYPES:
-            return {
-                "prompt": "",
-                "source": "news",
-                "prompt_mode": "news",
-                "creative_seed": "",
-                "news_context": news_context,
-                "news_driven": resolved_news_driven,
-                "news_grounding_required": news_grounding_required,
-                "source_anchors": [],
-            }
-
-        # try:
-        bundle = LLMPromptEngine(
-            mode=os.environ.get("AGENTIC_LLM_MODE", "llm"),
-            recorder=recorder,
-        ).generate_autonomous_scene_prompt(
-            character=character_name,
-            subject_context=subject_context,
-            style=style,
-            media_type=media_type,
-            news_context=news_context,
-            news_grounding_required=news_grounding_required,
+    news_grounding_required = resolved_news_driven
+    if resolved_news_driven and not is_usable_news_selection(
+        news_context.get("title", ""), news_context.get("keyword", "")
+    ):
+        raise RuntimeError(
+            "News-driven generation did not receive a usable news context."
         )
-        break
-        # except UnsuitableNewsError:
-        #     # Another article may hold a gentler happening; an article the
-        #     # caller supplied, or a last failed attempt, is an error.
-        #     if not picks_own_news or attempt == NEWS_RESELECT_ATTEMPTS - 1:
-        #         raise
+
+    if generation_type in OWN_SCENE_GENERATION_TYPES:
+        # Any hook from the article is a springboard for the strategy's own writer; the
+        # article is never a fact contract, so grounding is not required.
+        return {
+            "prompt": "",
+            "source": "news",
+            "prompt_mode": "news",
+            "creative_seed": "",
+            "news_context": news_context,
+            "news_driven": False,
+            "news_grounding_required": False,
+            "source_anchors": [],
+        }
+
+    if generation_type in NEWS_GROUNDED_GENERATION_TYPES:
+        return {
+            "prompt": "",
+            "source": "news",
+            "prompt_mode": "news",
+            "creative_seed": "",
+            "news_context": news_context,
+            "news_driven": resolved_news_driven,
+            "news_grounding_required": news_grounding_required,
+            "source_anchors": [],
+        }
+
+    bundle = LLMPromptEngine(
+        mode=os.environ.get("AGENTIC_LLM_MODE", "llm"),
+        recorder=recorder,
+    ).generate_autonomous_scene_prompt(
+        character=character_name,
+        subject_context=subject_context,
+        style=style,
+        media_type=media_type,
+        news_context=news_context,
+        news_grounding_required=news_grounding_required,
+    )
     bundle.setdefault("prompt_mode", "template")
     bundle.setdefault("source", "autonomous_fallback")
     bundle["news_context"] = news_context

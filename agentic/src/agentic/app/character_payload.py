@@ -19,6 +19,8 @@ from agentic.runtime.prompting import visual_style_profile_direction
 from agentic.runtime.strategies import (
     GENERATION_STRATEGIES,
     IMAGE_ONLY_GENERATION_TYPES,
+    SINGLE_PROTAGONIST_GENERATION_TYPES,
+    STORY_KEYFRAME_GENERATION_TYPES,
     NEWS_GROUNDED_GENERATION_TYPES,
     NATIVE_STORY_GENERATION_TYPES,
     OWN_SCENE_GENERATION_TYPES,
@@ -27,7 +29,6 @@ from agentic.runtime.strategies import (
 from agentic.runtime.series_carousel import select_series_members
 from agentic.runtime.story_cards import STORY_CARD_PAGE_COUNT_DEFAULT, story_card_canvas
 from agentic.app.character_selection import (
-    SINGLE_PROTAGONIST_GENERATION_TYPES,
     single_protagonist_selection,
     _fixed_character_selection,
     _replace_character_identity,
@@ -194,12 +195,8 @@ def build_goal_payload_from_character_config(
     routing = _route_generation_from_character_config(
         repo_root,
         config,
-        character_name=character_name,
-        style=style,
-        prompt=prompt,
         preferred_generation_type=preferred_generation_type,
         requested_duration_seconds=requested_duration_seconds,
-        news_driven=news_driven,
         rng=rng,
         models_root=models_root,
     )
@@ -424,24 +421,16 @@ def build_goal_payload_from_character_config(
     ):
         platform_configs.pop("youtube", None)
         skipped_platforms.append("youtube:image_only_route")
-    if config_generation_type in {"media_prompt", "media_prompt_video"}:
-        # The templates themselves are already posted to Facebook by the project they come from.
-        for name in ("facebook", "facebook_profile"):
-            if platform_configs.pop(name, None):
-                skipped_platforms.append(f"{name}:template_route")
+    for name in GENERATION_STRATEGIES[config_generation_type].skipped_platforms:
+        if platform_configs.pop(name, None):
+            skipped_platforms.append(f"{name}:strategy_rule")
     hashtags = [str(tag) for tag in (social_media.get("default_hashtags") or []) if tag]
     native_keyframe_candidate_count = max(
         1, int(native_recipe.get("keyframe_candidate_count") or 1)
     )
     if (
         pre_video_review_enabled
-        and config_generation_type
-        in {
-            "native_h3_story",
-            "native_h3_fl2va_story",
-            "native_h3_loop_story",
-            "native_h3_l2va_story",
-        }
+        and config_generation_type in STORY_KEYFRAME_GENERATION_TYPES
         and (not no_review or stage_probe)
     ):
         native_keyframe_candidate_count = pre_video_candidate_count
@@ -644,15 +633,7 @@ def build_goal_payload_from_character_config(
         "require_human_review": bool(
             (
                 native_recipe.get("require_human_review", True)
-                if config_generation_type
-                in {
-                    "native_h3_story",
-                    "native_h3_t2v_story",
-                    "native_h3_fl2va_story",
-                    "native_h3_loop_story",
-                    "native_h3_l2va_story",
-                    "native_h3_ref2va",
-                }
+                if config_generation_type in NATIVE_STORY_GENERATION_TYPES
                 else False
             )
             if not no_review and not stage_probe
@@ -696,7 +677,6 @@ def build_goal_payload_from_character_config(
         ),
         "image_count": routing.get("count_plan", {}).get("image_count"),
         "video_count": routing.get("count_plan", {}).get("video_count"),
-        "segment_count": routing.get("count_plan", {}).get("segment_count"),
         "review_selection_limit": routing.get("count_plan", {}).get(
             "review_selection_limit"
         ),
@@ -709,7 +689,6 @@ def build_goal_payload_from_character_config(
         "routing_runtime_context": dict(
             routing.get("routing_runtime_context", {}) or {}
         ),
-        "strategy_context": dict(routing.get("strategy_context", {}) or {}),
         "routing_prompt_mode": routing.get("prompt_mode", ""),
         "workflow_stage_candidates": routing.get("workflow_stage_candidates", {}),
         "generation_type_candidates": routing.get("generation_type_candidates", []),

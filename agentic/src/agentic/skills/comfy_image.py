@@ -10,6 +10,7 @@ from agentic.runtime.prompting import (
     include_visual_style_profile,
 )
 from agentic.runtime.registry import SkillRegistry, ToolRegistry
+from agentic.runtime.strategies import STORY_KEYFRAME_GENERATION_TYPES
 from agentic.skills.shared import asset_check_result, build_run_dir
 
 
@@ -73,20 +74,12 @@ class ComfyImageSkills:
     @staticmethod
     def _resolve_prompt_bundle(context: SkillContext) -> dict[str, str]:
         media_type = str(context.plan.goal.media_type or "").strip().lower()
-        renders_native_h3_keyframe = media_type in {
-            "native_h3_story",
-            "native_h3_fl2va_story",
-            "native_h3_loop_story",
-            "native_h3_l2va_story",
-        }
+        renders_native_h3_keyframe = media_type in STORY_KEYFRAME_GENERATION_TYPES
         uses_opening_frame = media_type in {
             "text2img2video",
             "image_to_video",
             "image_to_video_audio",
-            "native_h3_story",
-            "native_h3_fl2va_story",
-            "native_h3_loop_story",
-            "native_h3_l2va_story",
+            *STORY_KEYFRAME_GENERATION_TYPES,
         } or (
             str(context.node.inputs.get("anchor_position") or "").strip().casefold() == "first"
             and context.node.inputs.get("segment_index") == 0

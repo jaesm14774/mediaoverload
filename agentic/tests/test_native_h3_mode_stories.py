@@ -17,7 +17,7 @@ from PIL import Image
 
 from agentic.app.generation_routing import news_selection_options
 from agentic.app.character_payload import build_goal_payload_from_character_config
-from agentic.app.character_selection import SINGLE_PROTAGONIST_GENERATION_TYPES
+from agentic.runtime.strategies import SINGLE_PROTAGONIST_GENERATION_TYPES
 from agentic.app.main import build_runtime
 from agentic.runtime.contracts import RunState, SkillContext
 from agentic.runtime.llm_client import PromptGenerationError

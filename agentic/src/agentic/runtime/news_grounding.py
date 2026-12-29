@@ -5,10 +5,6 @@ from __future__ import annotations
 import re
 
 
-class UnsuitableNewsError(ValueError):
-    """The scene writer found nothing in the article a cute character can gently live through."""
-
-
 # A tone-fit pick feeds cute characters. Harm, crime, scandal and disaster are not light material even in an
 # allowed category, and neither are fortune-telling, drugs and treatments, or a roundup with no event of its own
 # (12-16: a sexual-harassment drama, a weight-loss injection and "today's front pages" became loop props).

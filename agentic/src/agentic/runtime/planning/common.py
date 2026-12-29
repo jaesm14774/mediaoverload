@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-import math
 from agentic.runtime.contracts import (
     MIN_VIDEO_DURATION_SECONDS,
     NOTEBOOK_FPS,
     ExecutionNode,
     GoalRequest,
+    h3_video_length,
     minimum_h3_video_length,
 )
 from agentic.assets.registry import AssetRegistry, WorkflowManifest
 from agentic.runtime.creativity import IdeaDirector
+from agentic.runtime.strategies import STILL_MEDIA_TYPES
 
 
 class PlanningContext:
@@ -104,7 +105,7 @@ class PlanningContext:
             goal.constraints.get("native_h3_length")
             or max(
                 107,
-                math.ceil((min(15, goal.duration_seconds) * 24 - 5) / 17) * 17 + 5,
+                h3_video_length(min(15, goal.duration_seconds)),
             )
         )
         return {
@@ -118,9 +119,6 @@ class PlanningContext:
             "video_count": PlanningContext.constraint_int(goal, "video_count", 1),
         }
 
-    # Goal media types, not strategy names: the series_carousel strategy plans as "carousel".
-    STILL_IMAGE_MEDIA_TYPES = frozenset({"image", "text2img2img", "carousel", "sticker_pack", "masterwork", "grand_scene", "media_prompt"})
-
     @classmethod
     def canvas_dimensions(
         cls,
@@ -128,7 +126,7 @@ class PlanningContext:
         manifest: WorkflowManifest,
     ) -> tuple[int, int]:
         defaults = dict(manifest.recommended_defaults or {})
-        use_still = str(goal.media_type or "").strip().lower() in cls.STILL_IMAGE_MEDIA_TYPES
+        use_still = str(goal.media_type or "").strip().lower() in STILL_MEDIA_TYPES
         width = (
             goal.constraints.get("still_canvas_width")
             if use_still and goal.constraints.get("still_canvas_width")

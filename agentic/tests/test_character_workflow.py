@@ -13,6 +13,7 @@ from agentic.app.generation_routing import _asset_qualified_workflow_candidates
 from agentic.app.character_payload import build_goal_payload_from_character_config
 from agentic.app.character_selection import resolve_character_selection
 from agentic.runtime.contracts import MIN_VIDEO_DURATION_SECONDS
+from agentic.runtime.strategies import SINGLE_PROTAGONIST_GENERATION_TYPES
 from character_workflow_helpers import make_character_workflow_request
 
 
@@ -59,6 +60,18 @@ class CharacterWorkflowRoutingTests(unittest.TestCase):
             selection = resolve_character_selection(request)
             self.assertEqual(selection["subject_mode"], "single", f"seed {seed}")
             self.assertFalse(selection.get("subjects") and len(selection["subjects"]) > 1, f"seed {seed}")
+
+    def test_user_given_a_card_that_always_draws_pairs_when_a_one_character_strategy_is_requested_then_one_character_is_drawn(self) -> None:
+        """User Given a character card that always draws two characters When a strategy that tells one character's story is requested Then only one character is drawn."""
+        config = {"character": {"name": "Kirby"}, "generation": {"subject_mode": "two_character_interaction"}}
+        for strategy in sorted(SINGLE_PROTAGONIST_GENERATION_TYPES):
+            with self.subTest(strategy=strategy):
+                request = make_character_workflow_request(
+                    self.repo_root, self.kirby_config, prompt="", preferred_generation_type=strategy, rng=random.Random(1)
+                )
+                selection = resolve_character_selection(request, config=config)
+                self.assertEqual(selection["subject_mode"], "single")
+                self.assertEqual(selection["selected_character"], "Kirby")
 
     def test_user_given_a_game_sprite_request_when_the_payload_is_built_then_it_is_a_video_route_on_the_run_canvas(self) -> None:
         """User Given a game-sprite route and a selected run canvas When its payload is built Then it is a video of at least the pipeline's minimum length that renders on the run canvas."""

@@ -24,6 +24,8 @@ class GenerationStrategy:
     native_story: bool = False
     # The clip ends where it began, so it replays without a seam.
     replayable_loop: bool = False
+    # The clip is held to a keyframe that is drawn first; its prompt is finished by the story writer.
+    story_keyframe: bool = False
     # Pick one random tone-fit item as inspiration instead of the hottest event.
     news_random_inspiration: bool = False
     # Only these news categories, when the strategy needs everyday material (a loop needs a drawable thing).
@@ -34,6 +36,13 @@ class GenerationStrategy:
     writes_own_scene: bool = False
     # Canvas and art style come from the strategy's own recipe instead of the run's video-sized draw.
     own_art_direction: bool = False
+    # Tells one character's story: a drawn pair keeps only its primary subject (12-17: an intruder clip described
+    # Tropius beside Waddle Dee though the story never used it).
+    single_protagonist: bool = False
+    # The news only led to a place or lent one detail, so the post must not name the event.
+    caption_omits_news: bool = False
+    # Platforms this strategy never posts to.
+    skipped_platforms: tuple[str, ...] = ()
 
 
 # Everyday news with drawable things in it; business, markets, politics and celebrity news gave loop props
@@ -44,6 +53,8 @@ LOOP_NEWS_CATEGORIES = (
 )
 _IMAGE = ("image_workflow_name",)
 _NATIVE = ("video_workflow_name", "image_workflow_name", "refine_workflow_name")
+# The templates themselves are already posted to Facebook by the project they come from.
+_TEMPLATE_HOME = ("facebook", "facebook_profile")
 GENERATION_STRATEGIES = {
     "text2img": GenerationStrategy("image", _IMAGE, image_only=True),
     "text2video": GenerationStrategy(
@@ -53,7 +64,7 @@ GENERATION_STRATEGIES = {
         "text2img2video", (*_IMAGE, "video_workflow_name")
     ),
     "text2image2image": GenerationStrategy(
-        "text2img2img", (*_IMAGE, "refine_workflow_name")
+        "text2img2img", (*_IMAGE, "refine_workflow_name"), image_only=True
     ),
     # Strategy selection dispatches this route to the serial application flow.
     "serial_video": GenerationStrategy("long_video", ()),
@@ -64,6 +75,7 @@ GENERATION_STRATEGIES = {
         ("video_workflow_name", "image_workflow_name"),
         news_grounded=True,
         native_story=True,
+        story_keyframe=True,
         news_random_inspiration=True,
         news_categories=LOOP_NEWS_CATEGORIES,
     ),
@@ -80,8 +92,10 @@ GENERATION_STRATEGIES = {
         _NATIVE,
         news_grounded=True,
         native_story=True,
+        story_keyframe=True,
         news_random_inspiration=True,
         news_categories=LOOP_NEWS_CATEGORIES,
+        single_protagonist=True,
     ),
     # One approved keyframe is both the first and last frame, so the clip
     # replays seamlessly. News is only a springboard for the gag, not a fact
@@ -91,6 +105,7 @@ GENERATION_STRATEGIES = {
         "native_h3_loop_story",
         ("video_workflow_name", "image_workflow_name"),
         native_story=True,
+        story_keyframe=True,
         replayable_loop=True,
         news_random_inspiration=True,
         news_categories=LOOP_NEWS_CATEGORIES,
@@ -102,8 +117,10 @@ GENERATION_STRATEGIES = {
         ("video_workflow_name", "image_workflow_name"),
         news_grounded=True,
         native_story=True,
+        story_keyframe=True,
         news_random_inspiration=True,
         news_categories=LOOP_NEWS_CATEGORIES,
+        single_protagonist=True,
     ),
     # A short edited film of one event: reference pictures hold every cast character and the news thing across cuts.
     "native_h3_ref2va": GenerationStrategy(
@@ -129,6 +146,7 @@ GENERATION_STRATEGIES = {
         ("video_workflow_name", "image_workflow_name"),
         news_grounded=True,
         news_random_inspiration=True,
+        single_protagonist=True,
     ),
     "sticker_pack": GenerationStrategy(
         "sticker_pack", (*_IMAGE, "video_workflow_name"), image_only=True
@@ -140,6 +158,7 @@ GENERATION_STRATEGIES = {
         news_grounded=True,
         news_random_inspiration=True,
         news_categories=LOOP_NEWS_CATEGORIES,
+        single_protagonist=True,
     ),
     # A fiction card: the news is only the seed of a human situation, so it takes a light random pick about people.
     "story_card": GenerationStrategy(
@@ -149,6 +168,7 @@ GENERATION_STRATEGIES = {
         news_grounded=True,
         news_random_inspiration=True,
         news_human_situation=True,
+        single_protagonist=True,
     ),
     # Very high quality phone-format stills: composed large, in its own art styles, never used for video.
     "masterwork": GenerationStrategy(
@@ -158,6 +178,7 @@ GENERATION_STRATEGIES = {
         news_random_inspiration=True,
         writes_own_scene=True,
         own_art_direction=True,
+        single_protagonist=True,
     ),
     # The characters of the run inside a large real place, at feed size.
     "grand_scene": GenerationStrategy(
@@ -167,6 +188,7 @@ GENERATION_STRATEGIES = {
         news_random_inspiration=True,
         writes_own_scene=True,
         own_art_direction=True,
+        caption_omits_news=True,
     ),
     # A template from the growing AIMediaPrompt collection, played by the characters of the run. The news is a rolled
     # extra that lends one detail. Two types share one writer because stills and clips publish and count differently.
@@ -177,6 +199,8 @@ GENERATION_STRATEGIES = {
         news_random_inspiration=True,
         news_categories=LOOP_NEWS_CATEGORIES,
         writes_own_scene=True,
+        caption_omits_news=True,
+        skipped_platforms=_TEMPLATE_HOME,
     ),
     "media_prompt_video": GenerationStrategy(
         "media_prompt_video",
@@ -184,15 +208,20 @@ GENERATION_STRATEGIES = {
         news_random_inspiration=True,
         news_categories=LOOP_NEWS_CATEGORIES,
         writes_own_scene=True,
+        caption_omits_news=True,
+        skipped_platforms=_TEMPLATE_HOME,
     ),
     # One fixed scene, one page per group member; the pages publish as one set.
-    "series_carousel": GenerationStrategy("carousel", _IMAGE, image_only=True),
+    "series_carousel": GenerationStrategy("carousel", _IMAGE, image_only=True, single_protagonist=True),
 }
 CONFIG_MEDIA_TYPE_MAP = {
     name: strategy.media_type for name, strategy in GENERATION_STRATEGIES.items()
 }
 NATIVE_STORY_GENERATION_TYPES = frozenset(
     name for name, strategy in GENERATION_STRATEGIES.items() if strategy.native_story
+)
+STORY_KEYFRAME_GENERATION_TYPES = frozenset(
+    name for name, strategy in GENERATION_STRATEGIES.items() if strategy.story_keyframe
 )
 NEWS_GROUNDED_GENERATION_TYPES = frozenset(
     name for name, strategy in GENERATION_STRATEGIES.items() if strategy.news_grounded
@@ -203,8 +232,19 @@ REPLAYABLE_LOOP_GENERATION_TYPES = frozenset(
 OWN_SCENE_GENERATION_TYPES = frozenset(
     name for name, strategy in GENERATION_STRATEGIES.items() if strategy.writes_own_scene
 )
+SINGLE_PROTAGONIST_GENERATION_TYPES = frozenset(
+    name for name, strategy in GENERATION_STRATEGIES.items() if strategy.single_protagonist
+)
 IMAGE_ONLY_GENERATION_TYPES = frozenset(
     name for name, strategy in GENERATION_STRATEGIES.items() if strategy.image_only
+)
+# Goal media types, not strategy names: series_carousel plans as "carousel". A goal can also be made without a
+# strategy (editing, image-to-video), so the consumers add those types themselves.
+STILL_MEDIA_TYPES = frozenset(
+    strategy.media_type for strategy in GENERATION_STRATEGIES.values() if strategy.image_only
+)
+VIDEO_MEDIA_TYPES = frozenset(
+    strategy.media_type for strategy in GENERATION_STRATEGIES.values() if not strategy.image_only
 )
 
 

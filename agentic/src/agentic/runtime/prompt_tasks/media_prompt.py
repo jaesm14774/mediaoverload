@@ -11,9 +11,7 @@ from agentic.native_h3_plays import names_character, sentences_only_about
 from agentic.runtime.contracts import GoalRequest
 from agentic.runtime.llm_client import PromptClient
 from agentic.runtime.model_backends import scoped_model_sequence
-from agentic.runtime.prompt_tasks.masterwork import cast_of
-from agentic.runtime.prompt_tasks.news_fusion import clean_text, reject_missing_features
-from agentic.runtime.prompt_tasks.real_world_intruder import validated_beats
+from agentic.runtime.prompt_tasks.story_parts import cast_of, clean_text, reject_missing_features, validated_beats
 from agentic.runtime.prompting import selected_ability, visual_identity_phrase
 
 CLIP_SECONDS = 10
@@ -311,3 +309,15 @@ def _template_lines(template: MediaTemplate, lead: str) -> list[str]:
         "example is never taken. Looks are added elsewhere, so give only what it does, wears or holds. Where a slot lists "
         "choices, take the funniest one or a better one of the same kind. A slot that holds only technical notes is copied without its brackets.",
     ]
+
+
+def publish_brief(casting: dict[str, Any]) -> str:
+    """What the caption writer is told about the finished stills or clip."""
+    lines = [f"What happens: {casting['idea']}"]
+    if casting.get("beats"):
+        lines.append(f"Moment by moment: {' '.join(beat['text'] for beat in casting['beats'])}")
+    lines.append(
+        "Write publish copy that lets people enjoy this joke, claiming only what the attached media show. "
+        "It is a finished work: never mention or quote a prompt or a template."
+    )
+    return "\n".join(lines)

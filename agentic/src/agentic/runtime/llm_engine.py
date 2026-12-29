@@ -3,11 +3,9 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Callable
 from agentic.runtime.contracts import GoalRequest
-from agentic.runtime.prompt_requests import GenerationRoutingRequest
 from agentic.runtime.observability import RunRecorder
 from agentic.runtime.llm_client import PromptClient
 from agentic.runtime.prompt_tasks import (
-    routing,
     native_h3,
     scenes,
     graphics,
@@ -37,15 +35,6 @@ class LLMPromptEngine:
             manager_factory=manager_factory,
         )
         self.recorder = recorder
-
-    def backend_info(self) -> dict[str, Any]:
-        return self.client.backend_info()
-
-    def route_generation_strategy(
-        self,
-        request: GenerationRoutingRequest,
-    ) -> dict[str, Any]:
-        return routing.route_generation_strategy(self.client, request)
 
     def generate_native_h3_storyboard(
         self,

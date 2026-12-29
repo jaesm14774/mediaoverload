@@ -9,12 +9,8 @@ from agentic.character_anatomy import anatomy_canon, missing_features
 from agentic.runtime.llm_client import PromptClient
 from agentic.runtime.model_backends import scoped_model_sequence
 from agentic.runtime.news_themes import season_theme_clause
-from agentic.runtime.prompt_tasks.news_fusion import (
-    anatomy_rule_lines,
-    clean_text,
-    reject_missing_features,
-)
-from agentic.runtime.prompt_tasks.real_world_intruder import (
+from agentic.runtime.prompt_tasks.scenes import validate_news_grounded_scene_response
+from agentic.runtime.prompt_tasks.story_parts import (
     CAMERA_SHOWN,
     CAMERA_WORDS,
     FLAT_OBJECT_SHOWN,
@@ -23,8 +19,10 @@ from agentic.runtime.prompt_tasks.real_world_intruder import (
     SMALL_MOTION_WORDS,
     STILLNESS_SHOWN,
     STILLNESS_WORDS,
+    anatomy_rule_lines,
+    clean_text,
+    reject_missing_features,
 )
-from agentic.runtime.prompt_tasks.scenes import validate_news_grounded_scene_response
 
 CLIP_SECONDS = 10
 # Wind-up, then the release that travels to the target, then what the target does and how the character reacts.
@@ -197,3 +195,18 @@ def generate_game_sprite_story(
         ),
     )
     return client.mark_payload(payload)
+
+
+def publish_brief(skill: dict[str, Any]) -> str:
+    """What the caption writer is told about the finished clip."""
+    return "\n".join(
+        [
+            f"News that inspired it: {(skill.get('news_context') or {}).get('title', '')}",
+            f"Premise: {skill['premise']}",
+            f"New skill: {skill['skill_name']}, {skill['skill']}",
+            f"Target: {skill['target']}, which {skill['target_reaction']}",
+            f"What happens: {skill['windup_beat']} {skill['release_beat']} {skill['impact_beat']}",
+            "Write publish copy about this new game skill made from the news, "
+            "claiming only what the story and the video show.",
+        ]
+    )

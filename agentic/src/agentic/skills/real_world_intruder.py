@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
 
 from agentic.character_anatomy import anatomy_canon
-from agentic.minimax_prompting import format_h3_video_prompt, h3_continuation
+from agentic.minimax_prompting import format_h3_video_prompt
 from agentic.runtime.contracts import SkillContext, SkillResult
 from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.news_grounding import is_usable_news_selection
@@ -18,9 +17,8 @@ from agentic.runtime.prompt_tasks.real_world_intruder import (
 )
 from agentic.runtime.prompting import include_role_description, selected_ability, selected_role_description
 from agentic.runtime.registry import SkillRegistry, ToolRegistry
-from agentic.skills.shared import VIDEO_SUFFIXES, build_run_dir, first_file
+from agentic.skills.shared import FRAME_KEYS, VIDEO_SUFFIXES, build_run_dir, first_file, timed_shots
 
-FRAME_KEYS = ("selected_frame_path", "selected_assets", "saved_files")
 # The reference clips lose their charm when the camera drifts or the intruder swells to fill the frame.
 # The lock holds for the whole clip: when it covered only the first two shots, 3 of 5 clips reframed onto
 # the character as the payoff began at ten seconds. The 12-20 and 12-21 clips still reframed (Kracko jumped at 5 s and
@@ -35,15 +33,6 @@ LOCKED_SCENE = (
     "the character stays small, about one fifth of the frame height, for the whole clip, and stays near its own patch of floor; "
     "the character's body shows what it feels at each moment, and the real things it touches visibly respond."
 )
-
-
-def timed_shots(story: dict[str, Any], *, opening: str = "") -> str:
-    """The writer's beats as H3 shots of one unbroken take, each at the second it chose; opening leads the first shot."""
-    shots = []
-    for number, beat in enumerate(story["beats"], start=1):
-        cut = (f"{opening} " if opening else "") if number == 1 else f"{h3_continuation(str(beat['start']))} "
-        shots.append(f"[Shot {number}] {cut}{beat['text']}")
-    return " ".join(shots)
 
 
 class RealWorldIntruderSkills:

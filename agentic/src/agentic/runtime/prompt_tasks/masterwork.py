@@ -11,8 +11,9 @@ from agentic.runtime.contracts import GoalRequest
 from agentic.runtime.llm_client import PromptClient, PromptGenerationError
 from agentic.runtime.model_backends import scoped_model_sequence
 from agentic.runtime.news_themes import season_theme_clause
-from agentic.runtime.prompt_tasks.news_fusion import (
+from agentic.runtime.prompt_tasks.story_parts import (
     anatomy_rule_lines,
+    cast_of,
     clean_text,
     reject_missing_features,
 )
@@ -112,13 +113,6 @@ def validate_takes(
                 (feature,),
             )
     return {"subject": subject, "concept": concept, "takes": staged}
-
-
-def cast_of(goal: GoalRequest) -> tuple[str, ...]:
-    """The one or two characters this run drew, by name."""
-    subjects = (goal.constraints.get("subject_context") or {}).get("subjects") or []
-    names = tuple(name for subject in subjects if (name := clean_text(subject.get("name"))))
-    return names or (clean_text(goal.constraints.get("character")) or "the protagonist",)
 
 
 @scoped_model_sequence
@@ -280,4 +274,16 @@ def build_masterwork(client: PromptClient, goal: GoalRequest, take_count: int) -
             "quality, 8k, ultra detailed, award winning) are rejected. The art direction's medium is added elsewhere, so the "
             "scene does not name it.",
         ),
+    )
+
+
+def publish_brief(still_set: dict[str, Any]) -> str:
+    """What the caption writer is told about the finished pictures; grand_scene shares this writer and its brief."""
+    takes = "\n".join(f"Picture {index}: {take['scene']}" for index, take in enumerate(still_set["prompt_sets"], start=1))
+    return "\n".join(
+        [
+            f"Idea: {still_set['concept']}",
+            takes,
+            "Write publish copy about these illustrations, claiming only what the pictures and attached images show.",
+        ]
     )

@@ -18,8 +18,7 @@ from agentic.runtime.contracts import SkillContext, SkillResult
 from agentic.runtime.llm_engine import LLMPromptEngine
 from agentic.runtime.prompt_tasks.media_prompt import can_play, cast_template, introduce, looks_of
 from agentic.runtime.registry import SkillRegistry, ToolRegistry
-from agentic.skills.real_world_intruder import FRAME_KEYS, timed_shots
-from agentic.skills.shared import build_run_dir, first_file
+from agentic.skills.shared import FRAME_KEYS, build_run_dir, first_file, timed_shots
 
 TEMPLATES_TRIED = 5  # a template may have no part for a character; the run then takes the next one
 MOST_CROPPED = 0.1  # a film does not open on a published picture that would lose more than this on its canvas

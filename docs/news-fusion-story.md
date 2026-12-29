@@ -9,7 +9,7 @@ python run_media_interface.py --character kirby --generation-type news_fusion_st
 ## 設定
 
 - 候選策略：`configs/routing.yaml` 的 `routing.strategy_candidates` 列出 `news_fusion_story`；工作流程階段為 `krea2_turbo`（圖片）、`minimax_h3_i2va`（影片）、`flux3_image_klein_img2img`（Klein 編輯），三個階段各只有一個候選。
-- 隨機抽選：不指定 `--generation-type` 時，入口依角色 YAML 的 `generation.generation_type_weights` 抽策略。Kirby 的 `news_fusion_story` 權重為 0.5；權重表有列其他策略但沒列它的角色不會抽到它，但仍可用 `--generation-type news_fusion_story` 指定；權重表沒有任何有效項目時，會在所有候選策略間平均抽選。
+- 隨機抽選：不指定 `--generation-type` 時，入口依角色 YAML 的 `generation.generation_type_weights` 抽策略。Kirby 的 `news_fusion_story` 權重為 1；權重表有列其他策略但沒列它的角色不會抽到它，但仍可用 `--generation-type news_fusion_story` 指定；權重表沒有任何有效項目時，會在所有候選策略間平均抽選。
 - 段落數：`news_fusion_beat_count`（2 到 5，預設 3）。
 
 ## 流程
@@ -17,7 +17,7 @@ python run_media_interface.py --character kirby --generation-type news_fusion_st
 N 個關鍵幀段落（預設 3，`news_fusion_beat_count` 可設 2 到 5），N 段 I2VA 影片，N-1 個銜接點：
 
 1. 故事作者一次寫完 N 個段落和 N-1 個銜接，沒有模板備援，格式或錨點不合就停止。每段的 `keyframe_prompt` 是該段第一個動作開始前的一刻（前面段落造成的改變保留），這段的高潮由 `clip_scene` 在影片裡演出來。2026-12-27 以前要求關鍵幀是高潮瞬間，首幀就已經是結果；指示要求只寫畫面上已經有的東西：畫圖模型看到「彩帶還沒出現」反而會畫出彩帶。首幀圖 2026-12-27 畫過，影片還沒算。
-2. 每張關鍵幀都由 Krea2 依自己的 `keyframe_prompt` 單獨畫，所以指示要求每段寫全地點、角色顏色和穿著。2026-12-27 以前第 2 張起由 FLUX Klein 改前一張，實際成品常停在前一段的場景。單獨畫的代價是角色服裝只靠文字維持一致。開啟人工審核時，所有關鍵幀核准後才開始渲染影片。
+2. 每張關鍵幀都由 Krea2 依自己的 `keyframe_prompt` 單獨畫，所以指示要求每段寫全地點、角色顏色和穿著。2026-12-27 以前第 2 張起由 FLUX Klein 改前一張，實際成品常停在前一段的場景。單獨畫的代價是角色服裝只靠文字維持一致。開啟人工審核時，所有關鍵幀核准後才開始渲染影片；目前正式流程沒有替這個策略開啟，所以只有成品會進 Discord 審核。
 3. 每段 I2VA 從自己的關鍵幀出發（約 5.2 秒）。
 4. 每個銜接點：取前一段實際的最後一幀，由 Klein 畫出「走到一半」的連接圖，再用兩段 FL2VA（各約 4.5 秒）分別走完「結尾到連接圖」和「連接圖到下一張關鍵幀」。每一半只需要跨過一半的落差。連接圖要等前一段渲染完才存在，所以無法事先審核，只能在成品裡判斷。
 5. 所有片段依故事順序合併，做技術 QA 並產生預覽 GIF。合併時（重新編碼，`method=filter`，CRF 14）每個接縫只留一張銜接畫面，聲音同步裁掉並加 10 毫秒淡入淡出避免爆音：每一段（第一段除外）砍掉首幀，因為它從前一段的最後一幀出發，開頭是那張畫面的重複（`trim_head_frames=1`）；`collapse_seam_holds` 再收掉接縫兩側仍停在同一張畫面的連續幀，也就是前一段結尾「慢慢貼近最後一幀」的停頓（與最後一幀的平均亮度差 ≤ 1）和下一段開頭仍是同一張圖的幀（≤ 4，因為影片模型重新解碼的首幀會有些微差異）。單段最多被裁掉 40%，靜止的片段不會被吃光。以 12-20 的實際素材重合併，800 幀變 709 幀，三段影片約 29.5 秒（原本約 33 秒），其中銜接約 15 秒；最長的靜止段從約 28 幀降到 5 幀。

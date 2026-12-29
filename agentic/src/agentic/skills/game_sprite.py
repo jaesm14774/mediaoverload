@@ -19,9 +19,8 @@ from agentic.runtime.prompt_tasks.game_sprite import (
 )
 from agentic.runtime.prompting import include_role_description, selected_ability, selected_role_description, style_profile_direction
 from agentic.runtime.registry import SkillRegistry, ToolRegistry
-from agentic.skills.shared import build_run_dir, first_file
+from agentic.skills.shared import FRAME_KEYS, build_run_dir, first_file
 
-FRAME_KEYS = ("selected_frame_path", "selected_assets", "saved_files")
 # The video model follows a travelling character with the camera and swells it to fill the frame, so the whole clip is one
 # locked shot and the big motion is played in place while the skill, not the character, crosses the stage.
 LOCKED_STAGE = (
