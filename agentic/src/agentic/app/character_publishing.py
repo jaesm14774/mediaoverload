@@ -15,6 +15,8 @@ PUBLISH_BRIEFS: dict[str, tuple[str, Callable[[dict[str, Any]], str]]] = {
     "series-prompts": ("series_carousel", series_carousel.publish_brief),
     "masterwork-write": ("masterwork", masterwork.publish_brief),
     "grand-scene-write": ("grand_scene", masterwork.publish_brief),
+    # A film run knows which casting it played; stills only know all of them.
+    "media-prompt-clip": ("media_prompt", media_prompt.publish_brief),
     "media-prompt-write": ("media_prompt", media_prompt.publish_brief),
     "fusion-story": ("news_fusion_story", news_fusion.publish_brief),
     "intruder-story": ("real_world_intruder", real_world_intruder.publish_brief),
@@ -231,6 +233,24 @@ def _resolve_publish_prompt(
             if native_prompt:
                 return native_prompt, "native_h3_render"
     return str(fallback_prompt or "").strip(), "goal_prompt"
+
+
+def _media_prompt_leads(generation_result: dict[str, Any]) -> list[str]:
+    """Who plays in a media prompt run's media: the clip's one casting, or every casting of the stills."""
+    node_outputs = (generation_result.get("state") or {}).get("node_outputs") or {}
+    written = node_outputs.get("media-prompt-clip") or node_outputs.get("media-prompt-write") or {}
+    return [cast["lead"] for cast in written.get("casts") or []]
+
+
+def _resolve_publish_character(generation_result: dict[str, Any], *, fallback: str) -> str:
+    """Who is in the media: a media prompt run casts other characters of the group than the one the run drew."""
+    return ", ".join(_media_prompt_leads(generation_result)) or fallback
+
+
+def _resolve_run_character(generation_result: dict[str, Any], *, fallback: str) -> str:
+    """The one character a run is recorded under; candidates of several characters leave it with the run's own."""
+    leads = _media_prompt_leads(generation_result)
+    return leads[0] if len(leads) == 1 else fallback
 
 
 def _extract_publish_visual_grounding(run_result: dict[str, Any]) -> dict[str, Any]:

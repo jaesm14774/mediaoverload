@@ -37,7 +37,9 @@ from agentic.app.character_publishing import (
     _publish_review_scope,
     _publish_selection_limit,
     _publish_stage_status,
+    _resolve_publish_character,
     _resolve_publish_prompt,
+    _resolve_run_character,
     _review_stage_status,
     collect_media_paths_from_run_result,
 )
@@ -405,7 +407,9 @@ def _run_character_workflow(
                     "platforms": list(platform_configs.keys()),
                     "platform_configs": dict(platform_configs),
                     "hashtags": list(payload["constraints"].get("hashtags", [])),
-                    "character": payload["character_name"],
+                    "character": _resolve_publish_character(
+                        generation_dict, fallback=payload["character_name"]
+                    ),
                     "dry_run": dry_run_publish,
                     "publish_mode": str(
                         payload["constraints"].get("publish_mode") or ""
@@ -568,7 +572,7 @@ def _run_character_workflow(
             )
         )
         discord_lines = [
-            f"MediaOverload | {payload['character_name']} | run {run_id}",
+            f"MediaOverload | {_resolve_run_character(generation_dict, fallback=payload['character_name'])} | run {run_id}",
             f"Publish: {publish_summary}",
             f"Platforms: {json.dumps(platform_results, ensure_ascii=False)}",
         ]
@@ -607,7 +611,7 @@ def _run_character_workflow(
         "config_path": str(Path(config_path).resolve()),
         "source_generation_type": payload["source_generation_type"],
         "agentic_media_type": payload["media_type"],
-        "character": payload["character_name"],
+        "character": _resolve_run_character(generation_dict, fallback=payload["character_name"]),
         "prompt": payload["prompt"],
         "news_context": dict(payload["constraints"].get("news_context") or {}),
         "character_selection": payload.get("character_selection", {}),

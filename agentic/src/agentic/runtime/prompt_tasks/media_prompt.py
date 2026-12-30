@@ -1,8 +1,10 @@
-"""Media prompt: a template that already works, played by the characters of the run."""
+"""Media prompt: a template that already works, played by the characters of the run's group, one casting per candidate."""
 
 from __future__ import annotations
 
+import random
 import re
+from dataclasses import replace
 from typing import Any
 
 from agentic.character_anatomy import anatomy_canon, body_rules, missing_features
@@ -16,6 +18,7 @@ from agentic.runtime.prompting import selected_ability, visual_identity_phrase
 
 CLIP_SECONDS = 10
 MAX_FILL_WORDS = 30  # a fill names a thing or a pose; a longer one buries the template's own sentence
+PINNED_SELECTIONS = {"fixed_config", "fixed_config_role", "prompt_named_role"}  # the character was asked for by name
 
 SYSTEM_PROMPT = (
     "You cast cartoon characters into ideas that already made people laugh or stop scrolling. A template is a finished "
@@ -34,6 +37,43 @@ def looks_of(goal: GoalRequest) -> dict[str, str]:
     cards = {clean_text(subject.get("name")): (subject.get("profile") or {}) for subject in subjects}
     single = goal.constraints.get("character_profile") or {}
     return {name: clean_text((cards.get(name) or single).get("role_description")) for name in cast_of(goal)}
+
+
+def leads_of(goal: GoalRequest, rng: random.Random) -> list[dict[str, Any]]:
+    """Who can lead a candidate: the run's own lead, then the rest of its group in a random order that follows their weights.
+
+    One template drawn with one character gives near-identical pictures whatever the seed, so the candidates differ by who plays.
+    """
+    first = goal.constraints["subject_context"]["subjects"][0]
+    selection = goal.constraints.get("character_selection") or {}
+    if selection.get("selection_source") in PINNED_SELECTIONS:
+        return [first]
+    members = selection.get("candidates") or []
+    # A brief that names somebody was written about this run's cast, not about whoever else could play.
+    if any(names_character(member["name"], goal.prompt) for member in (first, *members)):
+        return [first]
+    others = [member for member in members if member["name"] != first["name"]]
+    others.sort(key=lambda member: rng.random() ** (1 / member["weight"]), reverse=True)
+    return [
+        first,
+        *({"name": member["name"], "profile": {key: member.get(key, "") for key in ("role_description", "keywords", "ability")}} for member in others),
+    ]
+
+
+def with_lead(goal: GoalRequest, lead: dict[str, Any]) -> GoalRequest:
+    """The same run with another character in the lead; its partner stays, and the run's lead steps in when the two would be one."""
+    context = goal.constraints["subject_context"]
+    first, *partners = context["subjects"]
+    subjects = [lead, *(first if partner["name"] == lead["name"] else partner for partner in partners)]
+    return replace(
+        goal,
+        constraints={
+            **goal.constraints,
+            "character": lead["name"],
+            "character_profile": lead["profile"],
+            "subject_context": {**context, "subjects": subjects},
+        },
+    )
 
 
 def introduce(text: str, looks: dict[str, str]) -> str:
@@ -311,11 +351,20 @@ def _template_lines(template: MediaTemplate, lead: str) -> list[str]:
     ]
 
 
-def publish_brief(casting: dict[str, Any]) -> str:
+def publish_brief(written: dict[str, Any]) -> str:
     """What the caption writer is told about the finished stills or clip."""
-    lines = [f"What happens: {casting['idea']}"]
-    if casting.get("beats"):
-        lines.append(f"Moment by moment: {' '.join(beat['text'] for beat in casting['beats'])}")
+    casts = written["casts"]
+    if len(casts) == 1:
+        lines = [f"What happens: {casts[0]['idea']}"]
+        if casts[0].get("beats"):
+            lines.append(f"Moment by moment: {' '.join(beat['text'] for beat in casts[0]['beats'])}")
+    else:
+        # The caption is written before the reviewer picks, so it has to be true of whatever is kept.
+        lines = [
+            "Several pictures of one joke, each played by another character. Only the ones the reviewer keeps are posted:",
+            *(f"- {cast['lead']}: {cast['idea']}" for cast in casts),
+            "Tell the joke they share so that it is true of any one of these pictures, and name no character in the text or the hashtags.",
+        ]
     lines.append(
         "Write publish copy that lets people enjoy this joke, claiming only what the attached media show. "
         "It is a finished work: never mention or quote a prompt or a template."

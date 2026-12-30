@@ -18,12 +18,18 @@ from PIL import Image
 
 from agentic.app.character_payload import build_goal_payload_from_character_config
 from agentic.app.creative_profiles import roll_media_prompt
-from agentic.app.character_publishing import _resolve_publish_prompt, collect_media_paths_from_run_result
+from agentic.app.character_publishing import (
+    _resolve_publish_character,
+    _resolve_publish_prompt,
+    _resolve_run_character,
+    collect_media_paths_from_run_result,
+)
 from agentic.assets.registry import AssetRegistry
 from agentic.minimax_prompting import extract_h3_scene_description
 from agentic.runtime.contracts import RunState, SkillContext
 from agentic.runtime.creativity import RetryPolicy
 from agentic.runtime.llm_engine import LLMPromptEngine
+from agentic.runtime.model_backends import ProviderRequestError
 from agentic.runtime.planner import TaskPlanner
 from agentic.runtime.registry import SkillRegistry, ToolRegistry
 from agentic.runtime.runner import WorkflowRunner
@@ -218,21 +224,47 @@ class QuickRestarts(ComfyAdapter):
         return generator
 
 
-def draw(tmp_path, *answers, profile=None, **values):
+def draw(tmp_path, *answers, profile=None, group=None, selection=None, **values):
     """One stills run: its result, the words of every picture ComfyUI was asked for, and the scripted writer."""
     writer = ScriptedLLMManager(list(answers), repeat_last=True)
-    result, graphs = run_stills(tmp_path, writer, cast=dict([profile]) if profile else None, **values)
+    result, graphs = run_stills(tmp_path, writer, cast=dict([profile]) if profile else None, group=group, selection=selection, **values)
     return result, [asked_for(graph) for graph in graphs], writer
 
 
-def run_stills(tmp_path, writer, *, cast=None, **values):
+def group_of(goal, looks, **selection):
+    """Make `looks` (name -> what the character looks like) the run's character group; the first one leads the run."""
+    lead = next(iter(looks))
+    candidates = [
+        {"name": name, "role_description": look, "keywords": "", "ability": "", "status": 1, "weight": 1.0} for name, look in looks.items()
+    ]
+    goal.constraints.update(
+        character=lead,
+        subject_context={"subjects": [{"name": lead, "profile": {"role_description": looks[lead]}}]},
+        character_selection={"candidates": candidates, "selection_source": "group_weighted_random", **selection},
+    )
+
+
+GROUP = {
+    "Kirby": "Kirby is a round pink puffball.",
+    "MetaKnight": "MetaKnight is a round masked swordsman.",
+    "KingDedede": "KingDedede is a portly blue penguin.",
+    "Magolor": "Magolor is a small floating wizard.",
+    "Kracko": "Kracko is a fluffy one-eyed cloud.",
+}
+
+
+def run_stills(tmp_path, writer, *, cast=None, group=None, selection=None, **values):
     """The real plan, template draw, writer checks and render steps for stills; only the LLM and ComfyUI are fakes."""
     if isinstance(writer, list):
         writer = ScriptedLLMManager(writer, repeat_last=True)
     goal = goal_for(payload_for(**values))
     if cast:
+        # A fixed cast is the whole group: every character of it already is in the picture.
+        group_of(goal, {name: cast[name] for name in [next(iter(cast))]}, **(selection or {}))
         subjects = [{"name": name, "profile": {"role_description": look}} for name, look in cast.items()]
-        goal.constraints.update(character=next(iter(cast)), subject_context={"subjects": subjects})
+        goal.constraints.update(subject_context={"subjects": subjects})
+    else:
+        group_of(goal, group or {"Kirby": "Kirby is a round pink puffball."}, **(selection or {}))
     registry = AssetRegistry(REPO)
     tools, skills = ToolRegistry(), SkillRegistry()
     register_media_service_tools(tools, tmp_path)
@@ -608,9 +640,8 @@ def test_user_given_a_pack_with_its_own_movement_when_a_film_is_written_then_the
 def brief(tmp_path, *, use_ability, use_news, kind="media_prompt"):
     goal = goal_for(payload_for(kind), use_ability=use_ability, use_news=use_news)
     goal.constraints["news_context"] = NEWS if use_news else {}
-    goal.constraints["subject_context"] = {
-        "subjects": [{"name": "Kirby", "profile": {"role_description": "Kirby is a round pink puffball.", "ability": "Inhales anything and copies it."}}]
-    }
+    group_of(goal, {"Kirby": "Kirby is a round pink puffball."})
+    goal.constraints["subject_context"]["subjects"][0]["profile"]["ability"] = "Inhales anything and copies it."
     writer = ScriptedLLMManager([{**fills("Kirby", "strawberries"), **film()}], repeat_last=True)
     skills = MediaPromptSkills(ToolRegistry(), tmp_path, llm_engine=LLMPromptEngine(mode="llm", manager=writer))
     planner = TaskPlanner(AssetRegistry(REPO))
@@ -657,9 +688,7 @@ def film_payload(canvas):
 def shoot(tmp_path, answer, *, canvas=4 / 5, **media_prompt):
     """Write the film and render its clip; the frame drawing itself is the same step the stills use."""
     goal = goal_for(film_payload(canvas), **media_prompt)
-    goal.constraints.update(
-        character="Kirby", subject_context={"subjects": [{"name": "Kirby", "profile": {"role_description": "Kirby is a round pink puffball."}}]}
-    )
+    group_of(goal, {"Kirby": "Kirby is a round pink puffball."})
     plan = TaskPlanner(AssetRegistry(REPO)).build_plan(goal)
     nodes = {node.node_id: node for node in plan.nodes}
     h3, tools = RecordingH3(), ToolRegistry()
@@ -670,6 +699,8 @@ def shoot(tmp_path, answer, *, canvas=4 / 5, **media_prompt):
     state = RunState(goal={}, metadata={}, node_outputs={clip.inputs["anchor_node"]: {"selected_assets": ["frame.png"]}})
     story = skills.write(SkillContext(plan=plan, node=nodes["media-prompt-write"], state=state)).outputs
     state.node_outputs["media-prompt-write"] = story
+    drawn = {"items": [{"label": story["prompt_sets"][0]["label"], "saved_files": ["frame.png"]}]}
+    state.node_outputs.setdefault("media-prompt-picture", {}).update(drawn)
     skills.render_clip(SkillContext(plan=plan, node=clip, state=state))
     return story, h3.payload
 
@@ -727,6 +758,7 @@ def test_user_given_a_finished_run_when_the_caption_is_briefed_then_it_is_about_
 
     text, kind = _resolve_publish_prompt(result.to_dict(), fallback_prompt="")
     assert kind == "media_prompt"
+    assert _resolve_publish_character(result.to_dict(), fallback="?") == "Kirby"
     assert "turns gym day into a buffet" in text and "woodblock" not in text
 
     goal = TaskPlanner(AssetRegistry(REPO)).create_goal(
@@ -737,3 +769,189 @@ def test_user_given_a_finished_run_when_the_caption_is_briefed_then_it_is_about_
     LLMPromptEngine(mode="llm", manager=writer).prepare_publish_caption(goal, "", [], ["instagram_graph"])
     briefs = str([request["messages"] for request in writer.text_model.requests])
     assert "turns gym day into a buffet" in briefs and "草莓冰沙" not in briefs
+
+
+# ---- every candidate is played by someone else of the group ----
+
+
+class CastingWriter(ScriptedLLMManager):
+    """Answers each casting request with the answer prepared for the lead it names."""
+
+    def __init__(self, answers):
+        super().__init__([], repeat_last=True)
+        scripted = self.text_model
+
+        def answer(messages, images=None, **kwargs):
+            lead = str(messages).split("Lead: ", 1)[1].split(".", 1)[0]
+            scripted.responses = [answers[lead]]
+            return type(scripted).chat_completion(scripted, messages, images, **kwargs)
+
+        scripted.chat_completion = answer
+
+
+def played(result):
+    """Who leads each prompt the stills run asked for, in the order of the run's group."""
+    return [prompt_set["label"] for prompt_set in result.state.node_outputs["media-prompt-write"]["prompt_sets"]]
+
+
+def test_user_given_a_character_group_when_stills_are_drawn_then_each_candidate_is_the_same_joke_with_another_character(tmp_path, collection):
+    """User Given a character with a group, When a template is drawn, Then every picture to choose from is the template played by a different character of the group, the run's own character among them."""
+    collection("treadmill", pack())
+
+    result, graphs = run_stills(tmp_path, CastingWriter({name: fills(name, "strawberries") for name in GROUP}), group=GROUP)
+    pictures = [asked_for(graph) for graph in graphs]
+
+    assert result.status == "success", result.to_dict()
+    assert len(set(pictures)) == len(pictures) == 4
+    leads = [name for text in pictures for name in GROUP if f"lazy {name} (" in text]
+    assert len(set(leads)) == 4 and "Kirby" in leads
+    assert all("A short gym coach hides their face in one hand." in text for text in pictures)
+
+
+def test_user_given_a_character_group_when_each_character_is_cast_then_the_writer_hears_of_that_characters_own_look_and_ability(tmp_path, collection):
+    """User Given characters with their own abilities, When the template is cast for each, Then the writer is told the look and ability of that character, not the run's first one."""
+    collection("treadmill", pack())
+    goal = goal_for(payload_for(), use_ability=True, use_news=False)
+    group_of(goal, {"Kirby": GROUP["Kirby"], "Magolor": GROUP["Magolor"]})
+    goal.constraints["subject_context"]["subjects"][0]["profile"]["ability"] = "Inhales anything."
+    goal.constraints["character_selection"]["candidates"][0]["ability"] = "Inhales anything."
+    goal.constraints["character_selection"]["candidates"][1]["ability"] = "Opens star portals."
+    writer = CastingWriter({name: fills(name, "strawberries") for name in ("Kirby", "Magolor")})
+    skills = MediaPromptSkills(ToolRegistry(), tmp_path, llm_engine=LLMPromptEngine(mode="llm", manager=writer))
+    plan = TaskPlanner(AssetRegistry(REPO)).build_plan(goal)
+    node = next(node for node in plan.nodes if node.node_id == "media-prompt-write")
+
+    skills.write(SkillContext(plan=plan, node=node, state=RunState(goal={}, metadata={}, node_outputs={})))
+
+    first, second = [str(request["messages"]) for request in writer.text_model.requests]
+    assert "Inhales anything" in first and "Opens star portals" not in first
+    assert "Opens star portals" in second and "floating wizard" in second and "Inhales anything" not in second
+
+
+def test_user_given_a_group_member_without_the_part_a_template_needs_when_stills_are_drawn_then_somebody_else_plays_it(tmp_path, collection):
+    """User Given a template that needs a mouth and a mouthless member of the group, When stills are drawn, Then that member is left out and the others still play it."""
+    collection("laughing", pack("A <lazy_animal> laughing at <snack>."))
+    group = {"Kirby": GROUP["Kirby"], "Waddle Dee": "Waddle Dee is a tan round creature with no mouth.", "Magolor": GROUP["Magolor"]}
+
+    result, graphs = run_stills(tmp_path, CastingWriter({name: fills(name, "strawberries") for name in ("Kirby", "Magolor")}), group=group)
+    pictures = [asked_for(graph) for graph in graphs]
+
+    assert result.status == "success", result.to_dict()
+    assert sorted(played(result)) == ["kirby", "magolor"]
+    assert len(pictures) == 4 and not any("Waddle Dee" in text for text in pictures)
+
+
+def test_user_given_a_character_named_in_the_request_when_stills_are_drawn_then_only_that_character_plays(tmp_path, collection):
+    """User Given a run that asks for one character by name, When stills are drawn, Then nobody else of the group takes a candidate."""
+    collection("treadmill", pack())
+
+    result, pictures, writer = draw(tmp_path, fills("Kirby", "strawberries"), group=GROUP, selection={"selection_source": "prompt_named_role"})
+
+    assert result.status == "success", result.to_dict()
+    assert played(result) == ["kirby"] and len(writer.text_model.requests) == 1
+    assert len(set(pictures)) == 1
+
+
+def test_user_given_a_published_picture_and_a_group_when_stills_are_drawn_then_each_edit_is_shown_its_own_newcomer(tmp_path, collection):
+    """User Given a published picture and a group, When stills are drawn, Then each edit brings in another character and is shown that character's portrait beside the picture."""
+    published(collection)
+    group = {"Kirby": GROUP["Kirby"], "Magolor": GROUP["Magolor"]}
+    answers = [swap(swaps=[{"slot": 1, "who": "the corgi puppy", "character": name, "doing": "naps"}]) for name in group]
+
+    result, graphs = run_stills(tmp_path, CastingWriter(dict(zip(group, answers, strict=True))), group=group)
+
+    assert result.status == "success", result.to_dict()
+    portraits = [asked_for(graph) for graph in graphs if not asked_for(graph).startswith("Replace")]
+    edits = [graph for graph in graphs if asked_for(graph).startswith("Replace")]
+    assert sorted(text.split(" (")[0] for text in portraits) == ["Kirby", "Magolor"]
+    references = {}
+    for graph in edits:
+        name = asked_for(graph).split("Replace the corgi puppy with ")[1].split(" ")[0]
+        assert f"shows exactly how {name} looks" in asked_for(graph)
+        references[name] = {node["inputs"]["image"] for node in graph.values() if node["class_type"] == "LoadImage"}
+    assert set(references) == {"Kirby", "Magolor"} and references["Kirby"] != references["Magolor"]
+
+
+def test_user_given_candidates_of_several_characters_when_the_caption_is_briefed_then_it_fits_whichever_is_kept(tmp_path, collection):
+    """User Given candidates played by several characters, When the caption is briefed before the reviewer picks, Then every one of them is listed and the writer is told to name none."""
+    collection("treadmill", pack())
+    group = {"Kirby": GROUP["Kirby"], "Magolor": GROUP["Magolor"]}
+    result, _ = run_stills(tmp_path, CastingWriter({name: fills(name, "strawberries") for name in group}), group=group)
+
+    text, _ = _resolve_publish_prompt(result.to_dict(), fallback_prompt="")
+    characters = _resolve_publish_character(result.to_dict(), fallback="?")
+
+    assert "name no character" in text
+    assert "Kirby" in characters and "Magolor" in characters
+
+
+def test_user_given_first_frames_of_different_characters_when_one_is_approved_then_the_clip_and_caption_are_about_that_character(tmp_path, collection):
+    """User Given first frames played by different characters, When the reviewer approves one, Then the clip plays that character's beats and the caption is about it."""
+    collection("treadmill", pack())
+    goal = goal_for(film_payload(4 / 5), use_ability=False, use_news=False)
+    group_of(goal, {"Kirby": GROUP["Kirby"], "Magolor": GROUP["Magolor"]})
+    plan = TaskPlanner(AssetRegistry(REPO)).build_plan(goal)
+    nodes = {node.node_id: node for node in plan.nodes}
+    answers = {
+        name: {**fills(name, "strawberries"), **film(beats=[{"start": 0, "text": f"{name} {act}."}, {"start": 5, "text": f"{name} waits."}])}
+        for name, act in (("Kirby", "gulps"), ("Magolor", "juggles"))
+    }
+    h3, tools = RecordingH3(), ToolRegistry()
+    tools.register("comfy.render_h3", h3, "records the clip request")
+    skills = MediaPromptSkills(tools, tmp_path, llm_engine=LLMPromptEngine(mode="llm", manager=CastingWriter(answers)))
+    state = RunState(goal={}, metadata={}, node_outputs={})
+    story = skills.write(SkillContext(plan=plan, node=nodes["media-prompt-write"], state=state)).outputs
+    state.node_outputs["media-prompt-write"] = story
+    state.node_outputs["media-prompt-picture"] = {
+        "items": [{"label": prompt_set["label"], "saved_files": [f"{prompt_set['label']}.png"]} for prompt_set in story["prompt_sets"]]
+    }
+    state.node_outputs[nodes["media-prompt-clip"].inputs["anchor_node"]] = {"selected_assets": ["magolor.png"]}
+
+    clip = skills.render_clip(SkillContext(plan=plan, node=nodes["media-prompt-clip"], state=state))
+    state.node_outputs["media-prompt-clip"] = clip.outputs
+    run = {"state": {"node_outputs": state.node_outputs}}
+
+    scene = extract_h3_scene_description(h3.payload["prompt"])
+    assert "Magolor juggles" in scene and "floating wizard" in scene and "Kirby" not in scene
+    text, _ = _resolve_publish_prompt(run, fallback_prompt="")
+    assert "Magolor juggles" in text and "gulps" not in text
+    assert _resolve_publish_character(run, fallback="Kirby") == "Magolor"
+    assert _resolve_run_character(run, fallback="Kirby") == "Magolor"
+
+
+def test_user_given_a_brief_that_names_a_character_when_stills_are_drawn_then_nobody_else_takes_a_candidate(tmp_path, collection):
+    """User Given a brief written about one character, When stills are drawn, Then no other character of the group is handed that brief."""
+    collection("treadmill", pack())
+
+    result, _, writer = draw(tmp_path, fills("Kirby", "strawberries"), group=GROUP, prompt="Kirby is very hungry today.")
+
+    assert result.status == "success", result.to_dict()
+    assert played(result) == ["kirby"] and len(writer.text_model.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [fills("a corgi", "strawberries"), ProviderRequestError("All configured LLM providers failed: rejected")],
+    ids=["a-rejected-answer", "what-the-real-model-chain-raises"],
+)
+def test_user_given_one_character_whose_casting_is_unusable_when_stills_are_drawn_then_the_others_are_still_offered(tmp_path, collection, failure):
+    """User Given a group member the writer cannot cast, When stills are drawn, Then the pictures come from the others instead of the whole run being lost."""
+    collection("treadmill", pack())
+    group = {name: GROUP[name] for name in ("Kirby", "MetaKnight", "Magolor")}
+    writer = CastingWriter({"Kirby": fills("Kirby", "strawberries"), "MetaKnight": failure, "Magolor": fills("Magolor", "strawberries")})
+
+    result, graphs = run_stills(tmp_path, writer, group=group)
+
+    assert result.status == "success", result.to_dict()
+    assert sorted(played(result)) == ["kirby", "magolor"] and len(graphs) == 4
+
+
+def test_user_given_the_runs_own_character_cannot_be_cast_when_stills_are_drawn_then_the_run_stops(tmp_path, collection):
+    """User Given the run's own character gets an unusable casting, When stills are drawn, Then the run fails and nothing is rendered."""
+    collection("treadmill", pack())
+    writer = CastingWriter({"Kirby": fills("a corgi", "strawberries"), "Magolor": fills("Magolor", "strawberries")})
+
+    result, graphs = run_stills(tmp_path, writer, group={name: GROUP[name] for name in ("Kirby", "Magolor")})
+
+    assert result.status != "success"
+    assert graphs == []
