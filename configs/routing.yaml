@@ -171,7 +171,7 @@ routing:
       review_selection_limit:
         min: 1
         max: 2
-    # Several draws of one cast template; the reviewer picks the one where the joke lands.
+    # One template, each candidate played by another character of the group; the reviewer picks where the joke lands.
     media_prompt:
       image_count:
         min: 4

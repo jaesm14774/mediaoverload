@@ -26,12 +26,12 @@ def _image_manifests(context: PlanningContext, goal: GoalRequest) -> tuple[Workf
 def _opening_nodes(
     draw: WorkflowManifest, edit: WorkflowManifest, *, film: bool, width: int, height: int, candidates: int
 ) -> list[ExecutionNode]:
-    """Cast one template, then render the same finished prompt from several seeds so a person can pick the one that lands."""
+    """Cast one template once per candidate, each with another character of the group, so a person has different pictures to pick from."""
     return [
         ExecutionNode(
             node_id="media-prompt-write",
             skill_name="media_prompt.write",
-            inputs={"film": film, "width": width, "height": height},
+            inputs={"film": film, "width": width, "height": height, "candidates": candidates},
             tags=["creative", *TAGS],
             stage="prompting",
         ),
@@ -75,7 +75,7 @@ def _opening_nodes(
 
 
 def build_media_prompt(context: PlanningContext, goal: GoalRequest) -> ExecutionPlan:
-    """Stills: the reviewer picks among several draws of one cast template."""
+    """Stills: the reviewer picks among one template played by different characters."""
     image, edit = _image_manifests(context, goal)
     width, height = context.canvas_dimensions(goal, image)
     nodes = _opening_nodes(
@@ -156,6 +156,7 @@ def build_media_prompt_video(context: PlanningContext, goal: GoalRequest) -> Exe
                 "workflow_name": video.name,
                 "story_node": "media-prompt-write",
                 "anchor_node": anchor,
+                "picture_node": "media-prompt-picture",
                 "width": width,
                 "height": height,
                 "length": CLIP_LENGTH,
